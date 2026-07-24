@@ -28,7 +28,7 @@ public static class WorldContainerLootSpawner
     private static readonly HashSet<int> _processed = new();
 
     /// <summary>针剂权重表（仅医疗箱，权重总和=100）</summary>
-    private static readonly (string itemKey, int weight)[] WeightedStims =
+    internal static readonly (string itemKey, int weight)[] WeightedStims =
     {
         (EtgCItemSystem.EtgItemKey, 4),
         (BluebloodItemSystem.ItemKey, 5),
@@ -37,6 +37,7 @@ public static class WorldContainerLootSpawner
         (MuleItemSystem.ItemKey, 5),
         (ObdolbosItemSystem.ItemKey, 6),
         (Obdolbos2ItemSystem.ItemKey, 7),
+        (R1EItemSystem.ItemKey, 5),
         (PnbItemSystem.ItemKey, 9),
         (PropitalItemSystem.ItemKey, 6),
         (Sj1ItemSystem.ItemKey, 8),
@@ -62,9 +63,11 @@ public static class WorldContainerLootSpawner
         (SalewaKitItemSystem.ItemKey, 8),
         (MultiToolItemSystem.ItemKey, 5),
         (CmsKitItemSystem.ItemKey, 10),
+        (AluSplintItemSystem.ItemKey, 6),
+        (TigzresqItemSystem.ItemKey, 4),
     };
 
-    private static readonly int TotalStimWeight;
+    internal static int TotalStimWeight { get; }
     private static readonly int TotalMedicineWeight;
     private static Dictionary<string, System.Action<Item>>? _configurators;
     private static bool _configuratorsBuilt;
@@ -106,7 +109,7 @@ public static class WorldContainerLootSpawner
         {
             // 医疗箱：17% 掉 1~2 针剂
             bool droppedStims = false;
-            if (Random.value <= 0.17f)
+            if (Random.value <= 0.25f)
             {
                 droppedStims = true;
                 int count = Random.Range(1, 3);
@@ -119,7 +122,7 @@ public static class WorldContainerLootSpawner
             }
 
             // 医疗箱：20% 掉 1~2 药品（与针剂互斥，刷到针剂则不刷药品）
-            if (!droppedStims && Random.value <= 0.2f)
+            if (!droppedStims && Random.value <= 0.30f)
             {
                 int count = Random.Range(1, 3);
                 Plugin.Log.LogInfo($"[WorldLoot] Medcrate broken, dropping {count} medicine(s).");
@@ -148,7 +151,7 @@ public static class WorldContainerLootSpawner
         }
     }
 
-    private static string PickWeighted((string itemKey, int weight)[] table, int totalWeight)
+    internal static string PickWeighted((string itemKey, int weight)[] table, int totalWeight)
     {
         int roll = Random.Range(1, totalWeight + 1);
         int accum = 0;
@@ -166,7 +169,7 @@ public static class WorldContainerLootSpawner
         return "bruisekit";
     }
 
-    private static void SpawnItem(string itemKey, Vector3 position, string prefabName)
+    internal static void SpawnItem(string itemKey, Vector3 position, string prefabName)
     {
         try
         {
@@ -266,6 +269,14 @@ public static class WorldContainerLootSpawner
             ObdolbosItemSystem.ConfigureSpawnedItem(item, req);
         else if (Obdolbos2ItemSystem.IsObdolbos2Request(req))
             Obdolbos2ItemSystem.ConfigureSpawnedItem(item, req);
+        else if (R1EItemSystem.IsR1ERequest(req))
+            R1EItemSystem.ConfigureSpawnedItem(item, req);
+        else if (InjectorBoxItemSystem.IsInjectorBoxRequest(req))
+            InjectorBoxItemSystem.ConfigureSpawnedItem(item, req);
+        else if (AluSplintItemSystem.IsAluSplintRequest(req))
+            AluSplintItemSystem.ConfigureSpawnedItem(item, req);
+        else if (TigzresqItemSystem.IsTigzresqRequest(req))
+            TigzresqItemSystem.ConfigureSpawnedItem(item, req);
         // 药品
         else if (AI2ItemSystem.IsAi2Request(req))
             AI2ItemSystem.ConfigureSpawnedItem(item, req);
@@ -298,6 +309,64 @@ public static class WorldContainerLootSpawner
 }
 
 /// <summary>
+/// 空投舱(LifePod)和空投胶囊(DropCapsule)的针剂掉落。
+/// LifePod: 15% 掉 1 针剂；DropCapsule: 20% 掉 1 针剂。
+/// 通过 WorldGeneration.GenerateLifePods / GenerateDropCapsules 期间的 Container.Awake 触发。
+/// </summary>
+public static class PodStimSpawner
+{
+    internal static bool InLifePodGen = false;
+    internal static bool InDropCapsuleGen = false;
+
+    private static readonly HashSet<int> _processed = new();
+
+    [HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.GenerateLifePods))]
+    public static class GenerateLifePodsPatch
+    {
+        [HarmonyPrefix]
+        public static void Prefix() => InLifePodGen = true;
+        [HarmonyPostfix]
+        public static void Postfix() => InLifePodGen = false;
+    }
+
+    [HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.GenerateDropCapsules))]
+    public static class GenerateDropCapsulesPatch
+    {
+        [HarmonyPrefix]
+        public static void Prefix() => InDropCapsuleGen = true;
+        [HarmonyPostfix]
+        public static void Postfix() => InDropCapsuleGen = false;
+    }
+
+    [HarmonyPatch(typeof(Container), nameof(Container.Awake))]
+    public static class ContainerAwakePatch
+    {
+        [HarmonyPostfix]
+        public static void Postfix(Container __instance)
+        {
+            if (!InLifePodGen && !InDropCapsuleGen) return;
+            if (!KrokMpHelper.ShouldSpawnLoot) return;
+
+            int id = __instance.GetInstanceID();
+            if (_processed.Contains(id)) return;
+            _processed.Add(id);
+
+            var pos = __instance.transform.position;
+            float chance = InDropCapsuleGen ? 0.20f : 0.15f;
+
+            if (Random.value <= chance)
+            {
+                string key = WorldContainerLootSpawner.PickWeighted(
+                    WorldContainerLootSpawner.WeightedStims,
+                    WorldContainerLootSpawner.TotalStimWeight);
+                WorldContainerLootSpawner.SpawnItem(key, pos, "syringe");
+                Plugin.Log.LogInfo($"[PodStim] Spawned {key} at {pos} ({(InDropCapsuleGen ? "DropCapsule" : "LifePod")})");
+            }
+        }
+    }
+}
+
+/// <summary>
 /// 尸体战利品刷新（CorpseScript.Start 时触发）。
 /// 尸体生成时，在其附近掉落 0~2 药品。
 /// </summary>
@@ -317,6 +386,8 @@ public static class CorpseLootSpawner
         (SalewaKitItemSystem.ItemKey, 8),
         (MultiToolItemSystem.ItemKey, 5),
         (CmsKitItemSystem.ItemKey, 10),
+        (AluSplintItemSystem.ItemKey, 6),
+        (TigzresqItemSystem.ItemKey, 4),
     };
 
     private static readonly int TotalMedicineWeight;
@@ -339,7 +410,7 @@ public static class CorpseLootSpawner
         try
         {
             // 尸体：10% 掉 1 药品
-            if (Random.value > 0.1f) return;
+            if (Random.value > 0.15f) return;
 
             int count = 1;
 
@@ -451,6 +522,10 @@ public static class CorpseLootSpawner
             MultiToolItemSystem.ConfigureSpawnedItem(item, req);
         else if (CmsKitItemSystem.IsCmsRequest(req))
             CmsKitItemSystem.ConfigureSpawnedItem(item, req);
+        else if (AluSplintItemSystem.IsAluSplintRequest(req))
+            AluSplintItemSystem.ConfigureSpawnedItem(item, req);
+        else if (TigzresqItemSystem.IsTigzresqRequest(req))
+            TigzresqItemSystem.ConfigureSpawnedItem(item, req);
         else
         {
             item.id = itemKey;

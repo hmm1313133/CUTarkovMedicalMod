@@ -136,10 +136,10 @@ public static class KrokMpStateBridge
             }
 
             var pid = _npGetPersistentId.Invoke(__instance, null) as string;
-            if (string.IsNullOrEmpty(pid) || pid == null) return;
+            if (string.IsNullOrEmpty(pid)) return;
 
             var json = Eff.Ser(body);
-            _savedEffects[pid] = json ?? "";
+            _savedEffects[pid!] = json ?? "";
 
             Plugin.Log.LogInfo($"[KrokMpStateBridge] Saved medical effects for player {pid} (json length={json?.Length ?? 0}).");
         }
@@ -348,21 +348,21 @@ public static class KrokMpStateBridge
             if (_plrGetPersistentId == null) return;
 
             var pid = _plrGetPersistentId.Invoke(plr, null) as string;
-            if (string.IsNullOrEmpty(pid) || pid == null) return;
+            if (string.IsNullOrEmpty(pid)) return;
 
             var restored = false;
 
             // 优先检查临时断线重连数据（同一服务器会话内的内存暂存）
-            if (_savedEffects.TryGetValue(pid, out var json) && !string.IsNullOrEmpty(json))
+            if (_savedEffects.TryGetValue(pid!, out var json) && !string.IsNullOrEmpty(json))
             {
                 Eff.Res(json, body);
-                _savedEffects.Remove(pid);
+                _savedEffects.Remove(pid!);
                 Plugin.Log.LogInfo($"[KrokMpStateBridge] Restored medical effects for player {pid} (from temp reconnect).");
                 restored = true;
             }
 
             // 然后检查持久化存档数据（CUCoreLib 全局存档提供者暂存）
-            if (MultiPlayerStateSaveProvider.TryConsumePending(pid, out var data))
+            if (MultiPlayerStateSaveProvider.TryConsumePending(pid!, out var data))
             {
                 string? restoredEffectsJson = null;
                 // 恢复医疗效果（如果临时数据已恢复则跳过效果部分）
@@ -415,25 +415,25 @@ public static class KrokMpStateBridge
                 // 恢复背包（inventory）
                 var inventory = data["inventory"] as JArray;
                 if (inventory != null && inventory.Count > 0)
-                    RestoreInventory(body, inventory, pid);
+                    RestoreInventory(body, inventory, pid!);
 
                 restored = true;
 
                 // 通过网络将存档效果发送给客户端，使客户端本地 Body 也能恢复
                 if (!string.IsNullOrEmpty(restoredEffectsJson))
-                    EffectSyncNetwork.BroadcastEffects(pid, restoredEffectsJson);
+                    EffectSyncNetwork.BroadcastEffects(pid!, restoredEffectsJson!);
             }
 
             if (!restored)
             {
                 // 3. EffectBackup 后备恢复（换层、或回档时 Restore() 未调用）
-                var backup = EffectBackup.TryGetBackup(pid);
+                var backup = EffectBackup.TryGetBackup(pid!);
                 if (!string.IsNullOrEmpty(backup))
                 {
-                    Eff.Res(backup, body);
+                    Eff.Res(backup!, body);
                     Plugin.Log.LogInfo($"[KrokMpStateBridge] Restored medical effects for player {pid} (from EffectBackup fallback).");
                     restored = true;
-                    EffectSyncNetwork.BroadcastEffects(pid, backup);
+                    EffectSyncNetwork.BroadcastEffects(pid!, backup!);
                 }
             }
 

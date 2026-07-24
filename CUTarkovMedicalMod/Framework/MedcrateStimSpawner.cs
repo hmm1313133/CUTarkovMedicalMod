@@ -24,6 +24,7 @@ public static class MedcrateStimSpawner
         (PnbItemSystem.ItemKey, 7),
         (ObdolbosItemSystem.ItemKey, 5),
         (Obdolbos2ItemSystem.ItemKey, 4),
+        (R1EItemSystem.ItemKey, 3),
         (SJ12ItemSystem.ItemKey, 8),
         (BluebloodItemSystem.ItemKey, 5),
         (MuleItemSystem.ItemKey, 5),
@@ -183,6 +184,8 @@ public static class MedcrateStimSpawner
             ObdolbosItemSystem.ConfigureSpawnedItem(item, req);
         else if (Obdolbos2ItemSystem.IsObdolbos2Request(req))
             Obdolbos2ItemSystem.ConfigureSpawnedItem(item, req);
+        else if (R1EItemSystem.IsR1ERequest(req))
+            R1EItemSystem.ConfigureSpawnedItem(item, req);
         else
         {
             item.id = itemKey;

@@ -33,6 +33,28 @@ public static class StimBuffIndicator
     private static string? _cachedUnrecName;
     private static string? _cachedUnrecDesc;
 
+    /// <summary>
+    /// 检查当前层级是否存在太阳耀斑(IonizedModifier)或无芯片模式(UnchippedModifier)。
+    /// 存在时，即使智力达标也只显示针剂名称，不显示效果描述。
+    /// </summary>
+    private static bool IsEffectDisplaySuppressed()
+    {
+        try
+        {
+            var modifiers = LayerModifier.availableModifiers;
+            if (modifiers == null) return false;
+            foreach (var mod in modifiers)
+            {
+                if (mod == null || !mod.active) continue;
+                var name = mod.GetType().Name;
+                if (name == "IonizedModifier" || name == "UnchippedModifier")
+                    return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
     public static void ShowBuff(
         string key, string displayName, Sprite? icon,
         float remainingSeconds, float totalSeconds, Color tintColor,
@@ -142,6 +164,7 @@ public static class StimBuffIndicator
             InjectIcon(icons, MildronateItemSystem.ItemKey);
             InjectIcon(icons, TwoATwoBTGItemSystem.ItemKey);
             InjectIcon(icons, Obdolbos2ItemSystem.ItemKey);
+            InjectIcon(icons, R1EItemSystem.ItemKey);
             InjectIcon(icons, GrizzlyKitItemSystem.ItemKey);
             InjectIcon(icons, AfakKitItemSystem.ItemKey);
             InjectIcon(icons, IfakKitItemSystem.ItemKey);
@@ -171,6 +194,7 @@ public static class StimBuffIndicator
             InjectIconAlias(icons, MildronateItemSystem.ItemKey);
             InjectIconAlias(icons, TwoATwoBTGItemSystem.ItemKey);
             InjectIconAlias(icons, Obdolbos2ItemSystem.ItemKey);
+            InjectIconAlias(icons, R1EItemSystem.ItemKey);
             InjectIconAlias(icons, GrizzlyKitItemSystem.ItemKey);
             InjectIconAlias(icons, AfakKitItemSystem.ItemKey);
             InjectIconAlias(icons, IfakKitItemSystem.ItemKey);
@@ -220,6 +244,7 @@ public static class StimBuffIndicator
                 _ when key == MildronateItemSystem.ItemKey => typeof(MildronateItemSystem),
                 _ when key == TwoATwoBTGItemSystem.ItemKey => typeof(TwoATwoBTGItemSystem),
                 _ when key == Obdolbos2ItemSystem.ItemKey => typeof(Obdolbos2ItemSystem),
+                _ when key == R1EItemSystem.ItemKey => typeof(R1EItemSystem),
                 _ when key == GrizzlyKitItemSystem.ItemKey => typeof(GrizzlyKitItemSystem),
                 _ when key == AfakKitItemSystem.ItemKey => typeof(AfakKitItemSystem),
                 _ when key == IfakKitItemSystem.ItemKey => typeof(IfakKitItemSystem),
@@ -365,6 +390,12 @@ public static class StimBuffIndicator
                     _cachedUnrecDesc ??= I18n.Tr("fw.unrecognized_desc");
                     name = $"{_cachedUnrecName} ({mins}:{secs:D2})";
                     desc = _cachedUnrecDesc;
+                }
+                else if (IsEffectDisplaySuppressed())
+                {
+                    // 太阳耀斑/无芯片模式：显示正确名称，但不显示效果描述
+                    name = $"{buff.DisplayName} ({mins}:{secs:D2})";
+                    desc = "";
                 }
                 else
                 {

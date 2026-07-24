@@ -2,9 +2,9 @@
 
 > `未知伤亡（Casualties: Unknown）：塔科夫医疗模组`
 >
-> **v0.3.1**
+> **v0.3.5**
 
-一个为 **Casualties: Unknown Demo** 开发的 BepInEx 模组，将《逃离塔科夫》中的 16 种战斗兴奋剂注射器、12 种医疗物品及其完整医疗系统引入游戏。
+一个为 **Casualties: Unknown Demo** 开发的 BepInEx 模组，将《逃离塔科夫》中的 17 种战斗兴奋剂注射器、14 种医疗物品及其完整医疗系统引入游戏。
 
 > **相关模组：** 枪械/弹药/弹匣系统已拆分至独立模组 [CUTarkovWeaponMod](https://github.com/hmm1313133/CUTarkovWeaponMod)（`com.yourname.cu.tarkovweaponmod`）。
 > 武器模组依赖本医疗模组，需同时安装。
@@ -28,7 +28,8 @@
 | 功能 | 说明 |
 |------|------|
 | 16 种自定义针剂 | 每种针剂有独立的 ItemKey、ItemInfo、useAction 委托和效果控制器；无临时技能等级增加 |
-| 12 种医疗物品 | 急救包（BandageMinigame）、手术包（自动检测）、药膏/药片（液体系统） |
+| 14 种医疗物品 | 急救包（BandageMinigame）、手术包（自动检测）、药膏/药片（液体系统）、骨折夹板 |
+| 可穿戴容器 | 注射器收纳盒（手臂槽位，100% 负重减免，只收纳 mod 针剂） |
 | 开局发放 | 默认不发放（可通过配置 MinItems/MaxItems 开启）；MaxItems=0 时完全跳过（含保证针剂） |
 | 世界战利品 | 医疗物品在世界中刷新 |
 | 容器掉落 | 医疗箱/物资箱/尸体破坏时按概率掉落针剂、药品 |
@@ -42,7 +43,7 @@
 | 控制台 Spawn | 控制台 `spawn` 命令支持所有自定义物品 ID |
 | 多人兼容 | 自动检测 KrokMP，安全模式下仅启用开局发放 |
 
-## 16 种针剂一览
+## 17 种针剂一览
 
 | # | 针剂 | ItemKey | 定位 | 增益 | 副作用 | 持续 |
 |---|------|---------|------|------|--------|------|
@@ -57,13 +58,14 @@
 | 9 | **SJ9** | `sj9` | 体温抑制 | 体温锁定 31°C | +15 患病，RES 永久 -2；10min 后胸口疼痛+肌肉损伤 10min | 1200s（20min） |
 | 10 | **PNB** | `pnb` | 肌肉修复 | 指甲恢复满值，2min 内 +0.2 肌肉/s | 增益后 STR 永久 -1，震颤 60s | 300s + 60s debuff |
 | 11 | **Obdolbos** | `obdolbos` | 赌命鸡尾酒 | 随机触发 8 种效果之一（含猝死），体温渐进变化 0.05°C/s | 每次不同 | 随机 |
-| 12 | **Obdolbos 2** | `obdolbos2` | 永久强化 | 永久 STR/RES/INT +8，负重 +10u（30min） | -20% 耐力恢复，-20% 耐力上限（30min）；5min 后饱食/水分 -0.1/s + 头/胸肌肉 -0.5/s（5min） | 1800s（30min） |
+| 12 | **Obdolbos 2** | `obdolbos2` | 永久强化 | 永久 STR/RES/INT +8，负重 +10u（永久） | -20% 耐力恢复，-20% 耐力上限（30min）；5min 后饱食/水分 -0.1/s + 头/胸肌肉 -0.5/s（5min） | 1800s（30min） |
 | 13 | **Blue Blood** | `blueblood` | 人造血/解毒 | 止血+防出血 120s，毒素 -70%，辐射 -10Gy | 延迟 3min 后免疫力 -40（60s），33% 呕吐，-0.3 饱食/s | 120s + 60s debuff |
 | 14 | **xTG-12** | `xtg12` | 解毒剂 | +70 免疫力，毒素清零，感染 -80%（2min），败血 -20%（2min） | 3min 时 20% 呕吐；5min 后颤栗 1min | 300s + 60s debuff |
 | 15 | **Mildronate** | `mildronate` | 心脏保护 | 纤颤 -20%，+10% 耐力上限，+50% 耐力恢复 | 前 15min 每秒 -0.1 饱食/水分 | 1500s（25min） |
 | 16 | **2A2-(b-TG)** | `2a2btg` | 负重增强 | 负重 +7u，心情 +5 | 前 15min 每秒 -0.1 水分 | 1200s（20min） |
+| 17 | **R1E** | `r1e` | 军用兴奋剂 | 心情+15；3min 内脑部治疗（大脑完整度+30、创伤-40）；1min 内患病-65、听力损失-50；5min 内治疗中风-200 | 延迟30s后饱食-1/s、体重-0.04kg/s（1min）；延迟2min后20%几率心脏纤颤+10 | 300s（5min） |
 
-## 12 种医疗物品一览
+## 14 种医疗物品一览
 
 | # | 物品 | ItemKey | 模板 | 使用方式 | 效果 | 副作用 |
 |---|------|---------|------|----------|------|--------|
@@ -79,6 +81,14 @@
 | 10 | **凡士林** | `vaseline` | bruisekit | 贴肢（10ml，每次2ml） | 脏污度 -2，表皮 +5，手部使用爪子 +10 | - |
 | 11 | **力百汀** | `libatine` | bruisekit | 物品栏饮用（2ml，1次） | 抵抗力 +80 持续5min，1min内感染降至60% | 心情 -3，5/7/10min各5%概率呕吐 |
 | 12 | **布洛芬** | `ibuprofen` | bruisekit | 物品栏饮用（10ml，每次2ml） | 抵抗力+50%/感染降至15%/体温-2°C/止痛/耐力恢复+20% 持续7min | 心情-3，7/10min各10%呕吐；10min内二次服用触发过量（可能致死） |
+| 13 | **铝固定夹板** | `alusplint` | splint | 贴肢 | 骨折夹板5min，骨折愈合加快约三倍（4次使用） | 取下不返还物品 |
+| 14 | **Tigzresq 夹板** | `tigzresq` | splint | 贴肢 | 骨折夹板6min，骨折愈合加快约三倍（6次使用） | 取下不返还物品 |
+
+### 可穿戴容器
+
+| # | 物品 | ItemKey | 模板 | 装备槽位 | 效果 |
+|---|------|---------|------|----------|------|
+| 1 | **注射器收纳盒** | `injectorbox` | bruisekit | 手臂（arms） | 负重减免100%，容量1u，只收纳 mod 针剂；不腐坏不消耗耐久；合成配方需 INT 10 |
 
 ## 项目结构
 
@@ -122,6 +132,10 @@ CasualtiesUnknownTarkovMedicalMod/
         ├── Xtg12ItemSystem.cs                   # xTG-12 解毒剂
         ├── MildronateItemSystem.cs              # 米屈肼
         ├── TwoATwoBTGItemSystem.cs              # 2A2-(b-TG) 负重针
+        ├── R1EItemSystem.cs                     # R1E 军用兴奋剂
+        ├── InjectorBoxItemSystem.cs             # 注射器收纳盒（可穿戴容器）
+        ├── AluSplintItemSystem.cs               # 铝固定夹板
+        ├── TigzresqItemSystem.cs                # Tigzresq 夹板
         ├── AI2ItemSystem.cs                     # AI-2 急救组合注射器
         ├── GrizzlyKitItemSystem.cs              # Grizzly 急救包
         ├── AfakKitItemSystem.cs                 # AFAK 急救包

@@ -258,7 +258,7 @@ public sealed class Obdolbos2EffectController : MonoBehaviour
     private bool _sideEffectCompleted;
     private int _injectionCount;
 
-    internal bool IsCarryWeightActive => _injectionCount == 1 && _buffStarted && _phaseTimer > 0f;
+    internal bool IsCarryWeightActive => _injectionCount == 1 && _buffStarted;
 
     public static Obdolbos2EffectController Attach(Body body)
     {
@@ -311,12 +311,23 @@ public sealed class Obdolbos2EffectController : MonoBehaviour
             return;
         }
 
+        // 永久模式：所有定时效果结束后，仅保留负重加成和状态栏显示
+        if (_phaseTimer <= 0f && _sideEffectCompleted)
+        {
+            ShowPermanentStatus();
+            return;
+        }
+
         _phaseTimer -= Time.deltaTime;
 
         if (_phaseTimer <= 0f)
         {
-            Cleanup();
-            return;
+            // 定时效果结束，但副作用可能还未完成
+            if (_sideEffectCompleted)
+            {
+                ShowPermanentStatus();
+                return;
+            }
         }
 
         if (!_buffStarted && _phaseTimer <= BuffDuration)
@@ -381,6 +392,20 @@ public sealed class Obdolbos2EffectController : MonoBehaviour
 
         // 状态栏显示
         ShowStatus();
+    }
+
+    private void ShowPermanentStatus()
+    {
+        // 永久增益：仅显示负重+10u，无倒计时
+        StimBuffIndicator.ShowBuff(
+            Obdolbos2ItemSystem.ItemKey,
+            I18n.Tr("obdolbos2.buff"),
+            TryGetIcon(),
+            1f,   // remaining > 0 保持显示
+            1f,   // total = remaining，不显示进度条
+            new Color(1f, 0.55f, 0f),
+            positiveDescs: new[] { I18n.TrFmt("obdolbos2.ot.1", CarryWeightBonus) },
+            negativeDescs: Array.Empty<string>());
     }
 
     private void ShowStatus()

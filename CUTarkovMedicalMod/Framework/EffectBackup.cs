@@ -106,24 +106,15 @@ public static class EffectBackup
 
         if (!hadPreviousBody) return;
 
-        // 不再用 EffectBackup 备份恢复，也不主动请求主机。
-        // 完全依赖主机的 Broadcast（立即 + 延迟3秒）来恢复效果+健康+技能。
+        // 不再用 EffectBackup 备份恢复。
+        // 完全依赖主机的 Broadcast（立即 + 延迟3秒）+ ClientRequestState 兜底来恢复效果+健康+技能。
         // 备份会在主机广播到达后被更新或清空。
-    }
 
-    private static IEnumerator DelayedRestore(Body body, string json)
-    {
-        for (int i = 0; i < 5; i++) yield return null;
-        if (body == null) yield break;
-        try
-        {
-            Eff.Res(json, body);
-            Plugin.Log.LogInfo("[EffectBackup] Restored effects to client body.");
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[EffectBackup] Client restore failed: {ex.Message}");
-        }
+        // Body 变化时清除去重缓存，防止新 Body 收到相同效果 JSON 时被误判为重复
+        EffectSyncNetwork.ClearLastRestored();
+
+        // 兜底：主动向主机请求状态（解决回档时客户端重连晚于广播的问题）
+        EffectSyncNetwork.ClientRequestState();
     }
 
     public static string? TryGetBackup(string pid)
@@ -226,8 +217,14 @@ public static class EffectSyncNetwork
             // 客户端注册 handler：接收主机广播的状态
             MultiplayerApi.RegisterClientHandler(Channel, OnReceiveState);
 
+            // 主机注册 handler：响应客户端的状态请求（兜底机制）
+            if (KrokMpHelper.IsHost || KrokMpHelper.IsServer)
+            {
+                MultiplayerApi.RegisterServerHandler(RequestChannel, OnClientRequestState);
+            }
+
             _installed = true;
-            Plugin.Log.LogInfo("[EffectSyncNetwork] Installed client handler for state sync.");
+            Plugin.Log.LogInfo("[EffectSyncNetwork] Installed handlers for state sync.");
         }
         catch (Exception ex)
         {
@@ -401,7 +398,7 @@ public static class EffectSyncNetwork
         catch (Exception ex)
         {
             Plugin.Log.LogWarning($"[EffectSyncNetwork] OnClientRequestState failed: {ex.Message}");
-            return null!;
+            return new JArray();
         }
     }
 
@@ -409,6 +406,15 @@ public static class EffectSyncNetwork
     /// 客户端：接收主机发送的状态，恢复到本地 Body。
     /// </summary>
     private static string? _lastRestoredEffectsJson;
+
+    /// <summary>
+    /// 清除去重缓存，使下次接收的状态不会被跳过。
+    /// 在 Body 变化（换层/重连）时调用。
+    /// </summary>
+    public static void ClearLastRestored()
+    {
+        _lastRestoredEffectsJson = null;
+    }
 
     private static void OnReceiveState(JToken payload)
     {
@@ -448,7 +454,7 @@ public static class EffectSyncNetwork
             var skills = myData["skills"] as JObject;
 
             // 跳过重复的效果恢复（延迟广播会发送相同数据，不需要重复处理）
-            if (effectsJson == _lastRestoredEffectsJson && health == null && skills == null)
+            if (effectsJson == _lastRestoredEffectsJson)
             {
                 Plugin.Log.LogInfo("[EffectSyncNetwork] Skipping duplicate state (same effects JSON).");
                 return;
@@ -478,9 +484,9 @@ public static class EffectSyncNetwork
                 // 不调用 ClearAllBuffs() - Eff.Res 会销毁旧控制器并创建新的，
                 // 新控制器的 Update() 会自动调用 ShowBuff 添加 buff 条目。
                 // ClearAllBuffs 会导致几帧内状态栏为空（延迟广播重复触发时更明显）。
-                Eff.Res(effectsJson, body);
-                Plugin.Log.LogInfo($"[EffectSyncNetwork] Restored effects from host (len={effectsJson.Length}).");
-                EffectBackup.UpdateLocalBackup(effectsJson);
+                Eff.Res(effectsJson!, body);
+                Plugin.Log.LogInfo($"[EffectSyncNetwork] Restored effects from host (len={effectsJson!.Length}).");
+                EffectBackup.UpdateLocalBackup(effectsJson!);
             }
 
             // 恢复健康状态

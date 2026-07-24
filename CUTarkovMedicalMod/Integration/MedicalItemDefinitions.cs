@@ -15,6 +15,8 @@ public enum BasePrefabType
     Syringe,
     /// <summary>急救包类（基于 bruisekit/bandage，不含 WaterContainerItem）</summary>
     Bruisekit,
+    /// <summary>夹板类（基于 splint，对肢体使用）</summary>
+    Splint,
 }
 
 /// <summary>
@@ -97,6 +99,14 @@ public static class MedicalItemDefinitions
         Add("mildronate", BasePrefabType.Syringe, 0, null, typeof(MildronateItemSystem));
         Add("2a2btg", BasePrefabType.Syringe, 0, null, typeof(TwoATwoBTGItemSystem));
         Add("obdolbos2", BasePrefabType.Syringe, 0, null, typeof(Obdolbos2ItemSystem));
+        Add("r1e", BasePrefabType.Syringe, 0, null, typeof(R1EItemSystem));
+
+        // === 可穿戴容器 ===
+        Add("injectorbox", BasePrefabType.Bruisekit, 0, null, typeof(InjectorBoxItemSystem), 1f);
+
+        // === 医疗工具 ===
+        Add("alusplint", BasePrefabType.Splint, 0, null, typeof(AluSplintItemSystem));
+        Add("tigzresq", BasePrefabType.Splint, 0, null, typeof(TigzresqItemSystem));
 
         // === 多剂量注射器（1个，capacity=100，含液体）===
         Add("ai2", BasePrefabType.Syringe, 100, AI2ItemSystem.LiquidId, typeof(AI2ItemSystem));

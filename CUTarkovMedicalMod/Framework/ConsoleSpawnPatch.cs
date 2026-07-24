@@ -40,6 +40,7 @@ public static class ConsoleSpawnPatch
         { MildronateItemSystem.ItemKey, "syringe" },
         { TwoATwoBTGItemSystem.ItemKey, "syringe" },
         { Obdolbos2ItemSystem.ItemKey, "syringe" },
+        { R1EItemSystem.ItemKey, "syringe" },
         // 药品类（bruisekit 预制体）
         { AI2ItemSystem.ItemKey, "syringe" },
         { GoldenStarItemSystem.ItemKey, "bruisekit" },
@@ -52,6 +53,11 @@ public static class ConsoleSpawnPatch
         { SalewaKitItemSystem.ItemKey, "bruisekit" },
         { MultiToolItemSystem.ItemKey, "bruisekit" },
         { CmsKitItemSystem.ItemKey, "bruisekit" },
+        // 容器类（bruisekit 预制体）
+        { InjectorBoxItemSystem.ItemKey, "bruisekit" },
+        // 夹板类（splint 预制体）
+        { AluSplintItemSystem.ItemKey, "splint" },
+        { TigzresqItemSystem.ItemKey, "splint" },
     };
 
     /// <summary>判断是否为自定义物品 ID</summary>

@@ -154,6 +154,17 @@ public sealed class CUCoreLibMode
                     customInfo.defaultContents = null;
                 }
 
+                // 注射器收纳盒：设置容器属性（100% 负重减免）
+                if (def.ItemId == InjectorBoxItemSystem.ItemKey)
+                {
+                    customInfo.Container = new ContainerProperties
+                    {
+                        Capacity = InjectorBoxItemSystem.ContainerMaxWeight,
+                        MaxWeightPerItem = InjectorBoxItemSystem.ContainerMaxWeightPerItem,
+                        EncumbranceReduction = 0f,
+                    };
+                }
+
                 ItemRegistry.Register(def.ItemId, customInfo, icon);
                 // 捕获 ItemInfo 引用，语言切换时刷新 fullName/description
                 ItemI18nRegistry.CaptureItemInfo(def.ItemId, customInfo);
@@ -165,6 +176,16 @@ public sealed class CUCoreLibMode
         }
 
         Plugin.Log.LogInfo($"[CUCoreLib] Registered {registered} medical items with ItemRegistry ({fallback} fallback).");
+
+        // 注册注射器收纳盒的合成配方
+        try
+        {
+            InjectorBoxItemSystem.RegisterRecipe();
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning($"[CUCoreLib] Failed to register InjectorBox recipe: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -195,7 +216,8 @@ public sealed class CUCoreLibMode
 
         try
         {
-            var prefabName = basePrefab == BasePrefabType.Syringe ? "syringe" : "bruisekit";
+            var prefabName = basePrefab == BasePrefabType.Syringe ? "syringe"
+                : basePrefab == BasePrefabType.Splint ? "splint" : "bruisekit";
             var prefab = Resources.Load<GameObject>(prefabName);
             if (prefab == null) return icon;
 

@@ -188,6 +188,25 @@
     "obdolbos2.ot.1": "Carry weight +{0}u permanent",
     "obdolbos2.ot.2": "Second injection: no positive gain",
 
+    "r1e.name": "R1E Stimulant Injector [R1E]",
+    "r1e.desc": "A military injector from the 22nd century, still potent today. Contains multiple ingredients that can greatly treat known diseases and maintain the nervous system; though unconfirmed, some components seem to have efficacy in treating brain diseases (such as PTSD, cognitive disorders) and nurturing the nervous system. Developers remain tight-lipped about the formula. Field tests show this drug causes severe calorie depletion and may induce cardiovascular disease.\n\n<color=#54ff9f>Effect: Mood +15; brain health +30 over 3 min; trauma -40 over 3 min; sickness -65 over 1 min; hearing loss -50 over 1 min; stroke -200 over 5 min.</color>\n<color=#ff6666>Side effect: After 30s delay, hunger -1/s and weight -0.04kg/s for 1 min; after 2 min, 20% chance of heart fibrillation.</color>",
+    "r1e.buff": "R1E Stimulant",
+    "r1e.pos.brain_treatment": "Brain treatment",
+    "r1e.pos.stroke": "Stroke treatment",
+    "r1e.pos.sickness": "Sickness -{0}",
+    "r1e.pos.hearing": "Hearing loss -{0}",
+    "r1e.neg.hunger": "Hunger -{0}/s",
+    "r1e.neg.weight": "Weight -{0}kg/s",
+
+    "injectorbox.name": "Injector Storage Box [Injectors]",
+    "injectorbox.desc": "A storage box for injectors, hormones, and other specific medicines. Equipped in the arm slot, provides 100% weight reduction, does not decay or lose durability. Only stores mod injectors.",
+
+    "alusplint.name": "Aluminum Splint [Alu Splint]",
+    "alusplint.desc": "Emergency medical aluminum splint, reusable. Using on a limb consumes 25% durability (4 uses total), applying splint status for 5 minutes. Accelerates bone healing ~3x. Not returned when removed.",
+
+    "tigzresq.name": "Tigzresq Splint [Tigzresq]",
+    "tigzresq.desc": "In emergencies, nothing beats a readily available fracture splint. Tigz, founder of Tigzresq, knows this firsthand. 6 uses, 6 minutes duration. Accelerates bone healing ~3x. Not returned when removed.",
+
     "ibuprofen.name": "Ibuprofen Painkiller [Ibuprofen]",
     "ibuprofen.desc": "A non-steroidal anti-inflammatory drug (NSAID) used to treat pain, fever, and inflammation.\n\nBut... this stuff seems somewhat toxic to you. Better not use it unless necessary.\n\n<color=#54ff9f>Effect: +50% resistance for 7 min; significantly suppresses and reduces systemic infections within 1 min; pain relief, -20 sepsis; body temp -2°C; +20% stamina recovery for 7 min.</color>\n<color=#ff6666>Side effect: Mood -3; chance of vomiting after taking.</color>\n<color=#cc0000>Warning: Taking a second dose within 10 minutes triggers overdose reaction; consecutive overdoses after the second WILL be fatal!</color>",
     "ibuprofen.buff": "Triple Overdose",

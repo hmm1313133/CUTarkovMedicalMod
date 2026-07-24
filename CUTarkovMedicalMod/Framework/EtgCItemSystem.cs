@@ -334,6 +334,10 @@ public static class EtgStimRegistryPatch
         safeCall(MildronateItemSystem.EnsureRegisteredInItemTable, "mildronate");
         safeCall(TwoATwoBTGItemSystem.EnsureRegisteredInItemTable, "2a2btg");
         safeCall(Obdolbos2ItemSystem.EnsureRegisteredInItemTable, "obdolbos2");
+        safeCall(R1EItemSystem.EnsureRegisteredInItemTable, "r1e");
+        safeCall(InjectorBoxItemSystem.EnsureRegisteredInItemTable, "injectorbox");
+        safeCall(AluSplintItemSystem.EnsureRegisteredInItemTable, "alusplint");
+        safeCall(TigzresqItemSystem.EnsureRegisteredInItemTable, "tigzresq");
         safeCall(GrizzlyKitItemSystem.EnsureRegisteredInItemTable, "grizzly");
         safeCall(AfakKitItemSystem.EnsureRegisteredInItemTable, "afak");
         safeCall(IfakKitItemSystem.EnsureRegisteredInItemTable, "ifak");
@@ -497,6 +501,7 @@ public sealed class EtgStimEffectController : MonoBehaviour
 
             if (_debuffRemaining <= 0f)
             {
+                StimBuffIndicator.HideBuff(EtgCItemSystem.EtgItemKey);
                 enabled = false;
             }
         }

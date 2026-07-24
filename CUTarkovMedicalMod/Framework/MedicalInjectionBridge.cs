@@ -181,12 +181,7 @@ public sealed class DefaultMedicalItemGrantSink : IMedicalItemGrantSink
     /// 不作为地面掉落物生成。
     /// </summary>
     private static bool IsCustomItem(MedicalGrantRequest request)
-        => IsInjectorRequest(request)
-           || AI2ItemSystem.IsAi2Request(request)
-           || GrizzlyKitItemSystem.IsGrizzlyKitRequest(request)
-           || AfakKitItemSystem.IsAfakKitRequest(request)
-           || IfakKitItemSystem.IsIfakKitRequest(request)
-           || SalewaKitItemSystem.IsSalewaKitRequest(request);
+        => true;  // 所有医疗模组物品都通过容器/尸体系统生成，不作为地面掉落
 
     /// <summary>
     /// 发放一个 medkit，并将所有针剂装入其中（通过原生 Container.LoadItem）。
