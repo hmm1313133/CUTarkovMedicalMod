@@ -313,7 +313,8 @@ public sealed class SJ6EffectController : MonoBehaviour
     internal const float ActivationDelay = 1f;
     internal const float BuffDuration = 900f;               // 15 分钟
     internal const float StaminaCapBonus = 1.20f;           // 耐力上限 +20%
-    internal const float StaminaRecoveryBoost = 1.20f;      // 耐力恢复 +120%（额外恢复比例）
+    internal const float SpeedBoost = 0.20f;                 // 移动速度 +20%（stimulantMultiplier）
+    internal const float JumpBoost = 0.20f;                  // 跳跃速度 +20%（jumpSpeed）
     internal const float SicknessOnUse = 25f;                // 立即患病 +25
     internal const float DebuffDelay = 600f;                 // 10 分钟后触发管视+震颤
     internal const float DebuffDuration = 300f;              // 管视+震颤持续 5 分钟
@@ -326,6 +327,7 @@ public sealed class SJ6EffectController : MonoBehaviour
     private float _phaseTimer;
     private float _elapsed;                    // 已生效时间（不含延迟）
     private float _staminaCapBaseline;         // 追踪峰值耐力，用于计算 +20% 上限
+    private float _jumpSpeedBaseline;          // 原始跳跃速度，用于恢复
     private bool _tunnelTremorActive;          // 管视+震颤是否激活中
     private float _tunnelTremorRemaining;      // 管视+震颤剩余时间
 
@@ -416,11 +418,14 @@ public sealed class SJ6EffectController : MonoBehaviour
             // 以当前耐力值为基准
             _staminaCapBaseline = _body!.stamina;
 
-            // 注册耐力恢复和耐力上限加成到多来源叠加管理器
-            StaminaBonusManager.AddBonus(_body, StaminaRecoveryBoost, BuffDuration, SJ6ItemSystem.ItemKey);
+            // 保存原始跳跃速度并提升 20%
+            _jumpSpeedBaseline = _body.jumpSpeed;
+            _body.jumpSpeed = _jumpSpeedBaseline * (1f + JumpBoost);
+
+            // 注册耐力上限加成到多来源叠加管理器
             StaminaCapBonusManager.AddBonus(_body, StaminaCapBonus - 1f, BuffDuration, SJ6ItemSystem.ItemKey);
 
-            Plugin.Log.LogInfo($"[SJ6] Buff phase: stamina cap +{(StaminaCapBonus-1f)*100}%, recovery +{StaminaRecoveryBoost*100}% for {BuffDuration}s");
+            Plugin.Log.LogInfo($"[SJ6] Buff phase: stamina cap +{(StaminaCapBonus-1f)*100}%, move speed +{SpeedBoost*100}%, jump +{JumpBoost*100}% for {BuffDuration}s");
         }
     }
 
@@ -451,22 +456,9 @@ public sealed class SJ6EffectController : MonoBehaviour
             }
         }
 
-        // 2. 耐力恢复 +120%
-        if (StaminaBonusManager.IsTopSource(_body!, SJ6ItemSystem.ItemKey))
-        {
-            try
-            {
-                if (_body!.staminaStrength != null)
-                {
-                    var extraRecovery = _body.staminaStrength.Evaluate(_body.energy * 0.01f) * dt * StaminaRecoveryBoost;
-                    _body.stamina += extraRecovery;
-                }
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log.LogWarning($"[SJ6] Stamina recovery boost failed: {ex.Message}");
-            }
-        }
+        // 2. 移动速度 +20%（仅本地玩家，防止远程 Body 影响主机）
+        if (_body == PlayerCamera.main?.body)
+            _body!.stimulantMultiplier = SpeedBoost;
 
         // 延迟 10 分钟：管视 + 兴奋剂震颤（持续 5 分钟）
         if (!_tunnelTremorActive && _elapsed >= DebuffDelay)
@@ -514,8 +506,11 @@ public sealed class SJ6EffectController : MonoBehaviour
             SkillEffectHelper.ClearTunnelVision(_body);
             if (_body != null)
             {
-                StaminaBonusManager.ClearBonus(_body, SJ6ItemSystem.ItemKey);
                 StaminaCapBonusManager.ClearBonus(_body, SJ6ItemSystem.ItemKey);
+                // 恢复跳跃速度和清除移动速度加成
+                if (_jumpSpeedBaseline > 0f)
+                    _body.jumpSpeed = _jumpSpeedBaseline;
+                _body.stimulantMultiplier = 0f;
             }
             StimBuffIndicator.HideBuff(SJ6ItemSystem.ItemKey);
             enabled = false;
@@ -558,6 +553,14 @@ public sealed class SJ6EffectController : MonoBehaviour
     {
         _tunnelTremorActive = false;
         _tunnelTremorRemaining = 0f;
+        // 清除耐力上限、移动速度和跳跃速度加成
+        if (_body != null)
+        {
+            StaminaCapBonusManager.ClearBonus(_body, SJ6ItemSystem.ItemKey);
+            if (_jumpSpeedBaseline > 0f)
+                _body.jumpSpeed = _jumpSpeedBaseline;
+            _body.stimulantMultiplier = 0f;
+        }
         // 注意：不在此处 ClearTunnelVision，原因同 Propital。
     }
 

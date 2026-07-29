@@ -107,7 +107,7 @@ public static class EtgCItemSystem
             clone.description = EtgDescription;
             clone.category = "ModStim";
             clone.weight = 0.1f;
-            clone.value = 17;
+            clone.value = 32;
             clone.usable = true;
             clone.usableOnLimb = false;
             clone.usableWithLMB = false;
@@ -174,7 +174,7 @@ public static class EtgCItemSystem
             destroyAtZeroCondition = true,
             scaleWeightWithCondition = false,
             weight = 0.1f,
-            value = 17,
+            value = 32,
             tags = "drug,medicine,medical,stim,combine,craft",
             rec = new Recognition(13)
         };
@@ -335,6 +335,7 @@ public static class EtgStimRegistryPatch
         safeCall(TwoATwoBTGItemSystem.EnsureRegisteredInItemTable, "2a2btg");
         safeCall(Obdolbos2ItemSystem.EnsureRegisteredInItemTable, "obdolbos2");
         safeCall(R1EItemSystem.EnsureRegisteredInItemTable, "r1e");
+        safeCall(TrimadolItemSystem.EnsureRegisteredInItemTable, "trimadol");
         safeCall(InjectorBoxItemSystem.EnsureRegisteredInItemTable, "injectorbox");
         safeCall(AluSplintItemSystem.EnsureRegisteredInItemTable, "alusplint");
         safeCall(TigzresqItemSystem.EnsureRegisteredInItemTable, "tigzresq");
@@ -374,10 +375,10 @@ public sealed class EtgStimItemMarker : MonoBehaviour
 /// </summary>
 public sealed class EtgStimEffectController : MonoBehaviour
 {
-    private const float HealPerSecondPerLimb = 2f;
+    private const float HealPerSecondPerLimb = 1f;
     private const float DurationSeconds = 60f;
-    private const float TargetBloodVolume = 5.0f;
-    private const float BloodAdjustPerSecond = 0.05f;
+    private const float TargetBloodVolume = 100f;           // 100 = 5升满血（游戏单位：-100=0升, 100=5升）
+    private const float BloodAdjustPerSecond = 0.8f;         // 20ml/s（0.8单位/s = 0.02升/s）
     private const float MaxLimbHealth = 100f;
 
     private const float DebuffDurationSeconds = 20f;
@@ -585,11 +586,9 @@ public sealed class EtgStimEffectController : MonoBehaviour
     {
         if (amount <= 0f) return;
 
+        // 仅恢复肌肉耐久度
         var muscleMissing = Mathf.Max(0f, MaxLimbHealth - limb.muscleHealth);
         limb.muscleHealth += Mathf.Min(amount, muscleMissing);
-
-        var skinMissing = Mathf.Max(0f, MaxLimbHealth - limb.skinHealth);
-        limb.skinHealth += Mathf.Min(amount, skinMissing);
     }
 }
 

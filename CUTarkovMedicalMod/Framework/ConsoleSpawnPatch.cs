@@ -41,6 +41,7 @@ public static class ConsoleSpawnPatch
         { TwoATwoBTGItemSystem.ItemKey, "syringe" },
         { Obdolbos2ItemSystem.ItemKey, "syringe" },
         { R1EItemSystem.ItemKey, "syringe" },
+        { TrimadolItemSystem.ItemKey, "syringe" },
         // 药品类（bruisekit 预制体）
         { AI2ItemSystem.ItemKey, "syringe" },
         { GoldenStarItemSystem.ItemKey, "bruisekit" },

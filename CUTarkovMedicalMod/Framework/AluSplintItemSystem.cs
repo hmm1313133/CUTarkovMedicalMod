@@ -130,7 +130,7 @@ namespace CUTarkovMedicalMod.Framework
                     }
 
                     // 消耗 25% 耐久
-                    item.condition -= DurabilityCostPerUse;
+                    item.condition = Mathf.Max(0f, item.condition - DurabilityCostPerUse);
                     if (item.condition <= 0f)
                     {
                         UnityEngine.Object.Destroy(item.gameObject);

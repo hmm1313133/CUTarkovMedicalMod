@@ -30,7 +30,7 @@ public static class WorldContainerLootSpawner
     /// <summary>针剂权重表（仅医疗箱，权重总和=100）</summary>
     internal static readonly (string itemKey, int weight)[] WeightedStims =
     {
-        (EtgCItemSystem.EtgItemKey, 4),
+        (EtgCItemSystem.EtgItemKey, 3),
         (BluebloodItemSystem.ItemKey, 5),
         (MildronateItemSystem.ItemKey, 7),
         (MorphineItemSystem.ItemKey, 9),
@@ -38,6 +38,7 @@ public static class WorldContainerLootSpawner
         (ObdolbosItemSystem.ItemKey, 6),
         (Obdolbos2ItemSystem.ItemKey, 7),
         (R1EItemSystem.ItemKey, 5),
+        (TrimadolItemSystem.ItemKey, 5),
         (PnbItemSystem.ItemKey, 9),
         (PropitalItemSystem.ItemKey, 6),
         (Sj1ItemSystem.ItemKey, 8),
@@ -271,6 +272,8 @@ public static class WorldContainerLootSpawner
             Obdolbos2ItemSystem.ConfigureSpawnedItem(item, req);
         else if (R1EItemSystem.IsR1ERequest(req))
             R1EItemSystem.ConfigureSpawnedItem(item, req);
+        else if (TrimadolItemSystem.IsTrimadolRequest(req))
+            TrimadolItemSystem.ConfigureSpawnedItem(item, req);
         else if (InjectorBoxItemSystem.IsInjectorBoxRequest(req))
             InjectorBoxItemSystem.ConfigureSpawnedItem(item, req);
         else if (AluSplintItemSystem.IsAluSplintRequest(req))

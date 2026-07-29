@@ -276,6 +276,7 @@ public static class KrokMpStateBridge
                 }
 
                 var slot = itemData["slot"]?.Value<int>() ?? -1;
+                var isWearable = itemData["isWearable"]?.Value<bool>() ?? false;
                 if (slot >= 0 && slot < body.slots.Length && !body.HoldingItem(slot))
                 {
                     body.PickUpItem(item, slot, true);
@@ -283,6 +284,28 @@ public static class KrokMpStateBridge
                     var container = item.GetComponent<Container>();
                     if (container != null)
                         containersBySlot[slot] = container;
+                }
+                else if (isWearable)
+                {
+                    // 穿戴装备：创建物品并穿戴到对应肢体
+                    var wearLimb = itemData["wearLimb"]?.ToString();
+                    if (!string.IsNullOrEmpty(wearLimb))
+                    {
+                        try
+                        {
+                            body.WearWearable(item);
+                            Plugin.Log.LogInfo($"[KrokMpStateBridge] Restored wearable '{id}' on limb '{wearLimb}'.");
+                        }
+                        catch (Exception ex)
+                        {
+                            Plugin.Log.LogWarning($"[KrokMpStateBridge] Failed to wear item '{id}': {ex.Message}");
+                            body.AutoPickUpItem(item);
+                        }
+                    }
+                    else
+                    {
+                        body.AutoPickUpItem(item);
+                    }
                 }
                 else
                 {

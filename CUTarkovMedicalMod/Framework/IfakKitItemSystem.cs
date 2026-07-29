@@ -55,10 +55,11 @@ public static class IfakKitItemSystem
             if (sr != null && sr.sprite != null)
             {
                 var baseSpr = sr.sprite;
+                var basePpu = baseSpr.pixelsPerUnit > 0f ? baseSpr.pixelsPerUnit : 32f;
                 var scaledTex = ScaleTextureUniform(icon.texture, 1f);
                 var scaledSprite = Sprite.Create(scaledTex,
                     new Rect(0, 0, scaledTex.width, scaledTex.height),
-                    new Vector2(0.5f, 0.5f), baseSpr.pixelsPerUnit > 0f ? baseSpr.pixelsPerUnit : 32f);
+                    new Vector2(0.5f, 0.5f), basePpu);
                 scaledSprite.name = "ifak-icon";
                 sr.sprite = scaledSprite;
             }
@@ -120,7 +121,7 @@ public static class IfakKitItemSystem
             useLimbAction = IfakLimbAction,
             destroyAtZeroCondition = true,
             weight = 1.2f,
-            scaleWeightWithCondition = false,
+            scaleWeightWithCondition = true,
             combineable = true,
             value = 14,
             tags = "medicine,medical,combine,craft",
@@ -142,7 +143,7 @@ public static class IfakKitItemSystem
             destroyAtZeroCondition = true,
             combineable = true,
             weight = 1.2f,
-            scaleWeightWithCondition = false,
+            scaleWeightWithCondition = true,
             useLimbAction = IfakLimbAction,
             value = 14,
             tags = "medicine,medical,combine,craft",
@@ -162,7 +163,7 @@ public static class IfakKitItemSystem
                     var perf = normalAngle / PerformanceDivisor;
 
                     // 1) 消耗耐久
-                    item.condition -= perf;
+                    item.condition = Mathf.Max(0f, item.condition - perf);
 
                     // 2) 骨折加速恢复
                     limb.boneHealTimer = Mathf.Max(0f, limb.boneHealTimer - perf * BoneHealReduction);

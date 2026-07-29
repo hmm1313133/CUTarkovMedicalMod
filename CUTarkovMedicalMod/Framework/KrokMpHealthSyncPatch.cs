@@ -40,7 +40,8 @@ public static class KrokMpHealthSyncPatch
         if (applyBodyMethod != null)
         {
             harmony.Patch(applyBodyMethod,
-                prefix: new HarmonyMethod(typeof(KrokMpHealthSyncPatch), nameof(Apply_Body_Prefix)));
+                prefix: new HarmonyMethod(typeof(KrokMpHealthSyncPatch), nameof(Apply_Body_Prefix)),
+                postfix: new HarmonyMethod(typeof(KrokMpHealthSyncPatch), nameof(Apply_Body_Postfix)));
             Plugin.Log.LogInfo("[KrokMpHealthSyncPatch] Patched CharacterHealthStateSyncPacket.Apply(Body).");
         }
         else
@@ -55,7 +56,8 @@ public static class KrokMpHealthSyncPatch
             if (applyNetBodyMethod != null)
             {
                 harmony.Patch(applyNetBodyMethod,
-                    prefix: new HarmonyMethod(typeof(KrokMpHealthSyncPatch), nameof(Apply_NetBody_Prefix)));
+                    prefix: new HarmonyMethod(typeof(KrokMpHealthSyncPatch), nameof(Apply_NetBody_Prefix)),
+                    postfix: new HarmonyMethod(typeof(KrokMpHealthSyncPatch), nameof(Apply_NetBody_Postfix)));
                 Plugin.Log.LogInfo("[KrokMpHealthSyncPatch] Patched CharacterHealthStateSyncPacket.Apply(NetBody).");
             }
         }
@@ -64,8 +66,11 @@ public static class KrokMpHealthSyncPatch
     }
 
     /// <summary>
-    /// Apply(Body body) 的 Prefix：当 body 是本地玩家身体且有活跃医疗效果时跳过同步。
-    /// 使用 __0 按索引获取参数，避免参数名不匹配导致注入失败。
+    /// Apply(Body body) 的 Prefix：当 body 是本地玩家身体时，选择性保护被医疗效果
+    /// 直接修改的字段，但允许其他健康状态（hunger/thirst/temperature 等）正常同步。
+    /// 
+    /// 完全阻止同步会导致客户端与主机健康状态严重不同步（hunger/thirst 等差异积累）。
+    /// 正确做法：保存医疗效果正在修改的字段 -> 允许 Apply -> 恢复被保护的字段。
     /// </summary>
     private static bool Apply_Body_Prefix(object __0)
     {
@@ -77,20 +82,57 @@ public static class KrokMpHealthSyncPatch
 
         if (!HasActiveMedicalEffects(body)) return true;
 
-        Plugin.Log.LogDebug("[KrokMpHealthSyncPatch] Blocked Apply(Body) sync for local body with active medical effects.");
-        return false;
+        // 保存被医疗效果直接修改的字段，Apply 后恢复
+        _savedFibrillationForced = body.fibrillationForced;
+        _savedFibrillationProgress = body.fibrillationProgress;
+        _savedStimulantMultiplier = body.stimulantMultiplier;
+        _savedJumpSpeed = body.jumpSpeed;
+        _savedBloodVolume = body.bloodVolume;
+        _savedOpiateAmount = 0f;
+        var pk = body.GetComponent<Painkillers>();
+        if (pk != null) _savedOpiateAmount = pk.opiateAmount;
+        _hasSavedFields = true;
+
+        return true; // 允许 Apply 执行
     }
 
     /// <summary>
-    /// Apply(NetBody npc) 的 Prefix：当 NetBody 对应的 body 是本地玩家身体且有活跃医疗效果时跳过同步。
-    /// 使用 __0 按索引获取参数，避免参数名不匹配导致注入失败。
+    /// Apply 后恢复被医疗效果保护的字段。
+    /// </summary>
+    private static void Apply_Body_Postfix(object __0)
+    {
+        if (!_hasSavedFields) return;
+        if (__0 is not Body body) return;
+        if (body != PlayerCamera.main?.body) return;
+
+        body.fibrillationForced = _savedFibrillationForced;
+        body.fibrillationProgress = _savedFibrillationProgress;
+        body.stimulantMultiplier = _savedStimulantMultiplier;
+        body.jumpSpeed = _savedJumpSpeed;
+        body.bloodVolume = _savedBloodVolume;
+        var pk = body.GetComponent<Painkillers>();
+        if (pk != null) pk.opiateAmount = _savedOpiateAmount;
+
+        _hasSavedFields = false;
+    }
+
+    // 被保护的字段
+    private static bool _hasSavedFields;
+    private static bool _savedFibrillationForced;
+    private static float _savedFibrillationProgress;
+    private static float _savedStimulantMultiplier;
+    private static float _savedJumpSpeed;
+    private static float _savedBloodVolume;
+    private static float _savedOpiateAmount;
+
+    /// <summary>
+    /// Apply(NetBody npc) 的 Prefix：同样的选择性保护逻辑。
     /// </summary>
     private static bool Apply_NetBody_Prefix(object __0)
     {
         if (!KrokMpHelper.IsMultiplayer) return true;
         if (__0 == null) return true;
 
-        // NetBody 是 MonoBehaviour/Component，从其 GameObject 获取 Body 组件
         Body? body = null;
         try
         {
@@ -100,14 +142,41 @@ public static class KrokMpHealthSyncPatch
         catch { }
 
         if (body == null) return true;
-
-        var localBody = PlayerCamera.main?.body;
-        if (body != localBody) return true;
-
+        if (body != PlayerCamera.main?.body) return true;
         if (!HasActiveMedicalEffects(body)) return true;
 
-        Plugin.Log.LogDebug("[KrokMpHealthSyncPatch] Blocked Apply(NetBody) sync for local body with active medical effects.");
-        return false;
+        _savedFibrillationForced = body.fibrillationForced;
+        _savedFibrillationProgress = body.fibrillationProgress;
+        _savedStimulantMultiplier = body.stimulantMultiplier;
+        _savedJumpSpeed = body.jumpSpeed;
+        _savedBloodVolume = body.bloodVolume;
+        _savedOpiateAmount = 0f;
+        var pk = body.GetComponent<Painkillers>();
+        if (pk != null) _savedOpiateAmount = pk.opiateAmount;
+        _hasSavedFields = true;
+
+        return true;
+    }
+
+    private static void Apply_NetBody_Postfix(object __0)
+    {
+        if (!_hasSavedFields) return;
+        if (__0 == null) return;
+
+        Body? body = null;
+        try { if (__0 is Component comp) body = comp.GetComponent<Body>(); } catch { }
+        if (body == null) return;
+        if (body != PlayerCamera.main?.body) return;
+
+        body.fibrillationForced = _savedFibrillationForced;
+        body.fibrillationProgress = _savedFibrillationProgress;
+        body.stimulantMultiplier = _savedStimulantMultiplier;
+        body.jumpSpeed = _savedJumpSpeed;
+        body.bloodVolume = _savedBloodVolume;
+        var pk = body.GetComponent<Painkillers>();
+        if (pk != null) pk.opiateAmount = _savedOpiateAmount;
+
+        _hasSavedFields = false;
     }
 
     /// <summary>

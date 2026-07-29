@@ -246,6 +246,9 @@ namespace CUTarkovMedicalMod.Framework
             }
         }
 
+        /// <summary>CUCoreLib 调用的公开图标加载入口</summary>
+        public static Sprite? TryLoadIconPublic() => TryLoadIcon();
+
         private static Sprite? CreateSpriteMatchingBaseSize(Texture2D texture, Sprite? baseSprite, float scaleMultiplier = 1f)
         {
             if (texture == null) return null;
@@ -271,6 +274,9 @@ namespace CUTarkovMedicalMod.Framework
 
         public static void RegisterRecipe()
         {
+            // 确保物品已在 GlobalItems 注册（配方 UI 需要查询名称/描述/图标）
+            EnsureRegisteredInItemTable();
+
             try
             {
                 var recipe = new Recipe

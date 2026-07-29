@@ -61,14 +61,16 @@ public static class CmsKitItemSystem
             if (sr != null && sr.sprite != null)
             {
                 var baseSpr = sr.sprite;
+                var basePpu = baseSpr.pixelsPerUnit > 0f ? baseSpr.pixelsPerUnit : 32f;
                 // 缩放至 0.8 倍，保持图标自身长宽比
                 int targetW = Mathf.RoundToInt(icon.texture.width * 0.8f);
                 int targetH = Mathf.RoundToInt(icon.texture.height * 0.8f);
                 var scaledTex = StretchTextureToSize(icon.texture, targetW, targetH);
                 AddOutline(scaledTex, new Color32(30, 30, 35, 180), 1);
+                // 使用基础预制体的 PPU 保持世界尺寸一致
                 var scaledSprite = Sprite.Create(scaledTex,
                     new Rect(0, 0, scaledTex.width, scaledTex.height),
-                    new Vector2(0.5f, 0.5f), baseSpr.pixelsPerUnit > 0f ? baseSpr.pixelsPerUnit : 32f);
+                    new Vector2(0.5f, 0.5f), basePpu);
                 scaledSprite.name = "cms-icon";
                 sr.sprite = scaledSprite;
             }
@@ -167,7 +169,7 @@ public static class CmsKitItemSystem
                 limb.boneHealTimer *= FractureHealRatio; // 减少 50% 恢复时间
                 limb.pain += FracturePain;               // 造成 50 疼痛
 
-                item.condition -= FractureCost;
+                item.condition = Mathf.Max(0f, item.condition - FractureCost);
                 if (item.condition <= 0f)
                     item.SetCondition(0f);
 
@@ -485,7 +487,7 @@ public static class CmsEndMinigamePatch
             else if (limb.shrapnel < shrapnelBefore)
                 cost = CmsKitItemSystem.ShrapnelCost;
 
-            item.condition -= cost;
+            item.condition = Mathf.Max(0f, item.condition - cost);
             if (item.condition <= 0f)
                 item.SetCondition(0f);
             Plugin.Log.LogInfo($"[CMS] Surgery completed, condition -{cost} (now {item.condition:F2}).");

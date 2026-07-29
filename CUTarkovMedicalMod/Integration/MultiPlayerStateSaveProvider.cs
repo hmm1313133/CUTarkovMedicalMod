@@ -182,6 +182,28 @@ public sealed class MultiPlayerStateSaveProvider : ICustomSaveProvider
                 }
             }
         }
+
+        // 捕获穿戴在肢体上的装备（wearable items on limbs）
+        var wearables = body.GetComponentsInChildren<Wearable>();
+        foreach (var w in wearables)
+        {
+            var wItem = w.GetComponent<Item>();
+            if (wItem == null) continue;
+            // 跳过已经在 slots 中的物品
+            bool inSlots = false;
+            for (var i = 0; i < body.slots.Length; i++)
+            {
+                if (body.HoldingItem(i) && body.GetItem(i) == wItem)
+                { inSlots = true; break; }
+            }
+            if (inSlots) continue;
+
+            var data = CaptureItemData(wItem, -1, false);
+            data["isWearable"] = true;
+            data["wearLimb"] = wItem.Stats?.desiredWearLimb ?? "";
+            items.Add(data);
+        }
+
         return items;
     }
 

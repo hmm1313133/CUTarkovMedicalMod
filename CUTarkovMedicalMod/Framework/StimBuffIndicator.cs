@@ -165,6 +165,7 @@ public static class StimBuffIndicator
             InjectIcon(icons, TwoATwoBTGItemSystem.ItemKey);
             InjectIcon(icons, Obdolbos2ItemSystem.ItemKey);
             InjectIcon(icons, R1EItemSystem.ItemKey);
+            InjectIcon(icons, TrimadolItemSystem.ItemKey);
             InjectIcon(icons, GrizzlyKitItemSystem.ItemKey);
             InjectIcon(icons, AfakKitItemSystem.ItemKey);
             InjectIcon(icons, IfakKitItemSystem.ItemKey);
@@ -195,6 +196,7 @@ public static class StimBuffIndicator
             InjectIconAlias(icons, TwoATwoBTGItemSystem.ItemKey);
             InjectIconAlias(icons, Obdolbos2ItemSystem.ItemKey);
             InjectIconAlias(icons, R1EItemSystem.ItemKey);
+            InjectIconAlias(icons, TrimadolItemSystem.ItemKey);
             InjectIconAlias(icons, GrizzlyKitItemSystem.ItemKey);
             InjectIconAlias(icons, AfakKitItemSystem.ItemKey);
             InjectIconAlias(icons, IfakKitItemSystem.ItemKey);
@@ -245,6 +247,7 @@ public static class StimBuffIndicator
                 _ when key == TwoATwoBTGItemSystem.ItemKey => typeof(TwoATwoBTGItemSystem),
                 _ when key == Obdolbos2ItemSystem.ItemKey => typeof(Obdolbos2ItemSystem),
                 _ when key == R1EItemSystem.ItemKey => typeof(R1EItemSystem),
+                _ when key == TrimadolItemSystem.ItemKey => typeof(TrimadolItemSystem),
                 _ when key == GrizzlyKitItemSystem.ItemKey => typeof(GrizzlyKitItemSystem),
                 _ when key == AfakKitItemSystem.ItemKey => typeof(AfakKitItemSystem),
                 _ when key == IfakKitItemSystem.ItemKey => typeof(IfakKitItemSystem),

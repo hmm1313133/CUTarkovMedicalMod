@@ -61,6 +61,7 @@ public static class SalewaKitItemSystem
             if (sr != null && sr.sprite != null)
             {
                 var baseSpr = sr.sprite;
+                var basePpu = baseSpr.pixelsPerUnit > 0f ? baseSpr.pixelsPerUnit : 32f;
                 var baseRect = baseSpr.rect;
                 var iconTex = icon.texture;
                 // 以图标原始宽高比缩放，基于基础预制体的高度确定缩放大小
@@ -70,7 +71,7 @@ public static class SalewaKitItemSystem
                 var scaledTex = StretchTextureToSize(iconTex, targetW, targetH);
                 var scaledSprite = Sprite.Create(scaledTex,
                     new Rect(0, 0, scaledTex.width, scaledTex.height),
-                    new Vector2(0.5f, 0.5f), baseSpr.pixelsPerUnit > 0f ? baseSpr.pixelsPerUnit : 32f);
+                    new Vector2(0.5f, 0.5f), basePpu);
                 scaledSprite.name = "salewa-icon";
                 sr.sprite = scaledSprite;
             }
@@ -82,9 +83,6 @@ public static class SalewaKitItemSystem
 
         // 调整碰撞箱以匹配新贴图大小
         ResizeColliderToSprite(item);
-
-        // 缩小物品体积至原来一半
-        item.transform.localScale *= 0.5f;
 
         var marker = item.gameObject.GetComponent<SalewaKitItemMarker>();
         if (marker == null)
@@ -135,7 +133,7 @@ public static class SalewaKitItemSystem
             useLimbAction = SalewaLimbAction,
             destroyAtZeroCondition = true,
             weight = 2f,
-            scaleWeightWithCondition = false,
+            scaleWeightWithCondition = true,
             combineable = true,
             value = 20,
             tags = "medicine,medical,combine,craft",
@@ -157,7 +155,7 @@ public static class SalewaKitItemSystem
             destroyAtZeroCondition = true,
             combineable = true,
             weight = 2f,
-            scaleWeightWithCondition = false,
+            scaleWeightWithCondition = true,
             useLimbAction = SalewaLimbAction,
             value = 20,
             tags = "medicine,medical,combine,craft",
@@ -188,7 +186,7 @@ public static class SalewaKitItemSystem
                     var perf = normalAngle / PerformanceDivisor;
 
                     // 1) 消耗耐久
-                    item.condition -= perf;
+                    item.condition = Mathf.Max(0f, item.condition - perf);
 
                     // 2) 骨折加速恢复
                     limb.boneHealTimer = Mathf.Max(0f, limb.boneHealTimer - perf * BoneHealReduction);

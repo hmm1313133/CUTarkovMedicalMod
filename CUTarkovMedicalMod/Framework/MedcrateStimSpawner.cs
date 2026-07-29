@@ -19,7 +19,7 @@ public static class MedcrateStimSpawner
         (PropitalItemSystem.ItemKey, 7),
         (SJ6ItemSystem.ItemKey, 6),
         (Sj9ItemSystem.ItemKey, 5),
-        (EtgCItemSystem.EtgItemKey, 4),
+        (EtgCItemSystem.EtgItemKey, 3),
         (MildronateItemSystem.ItemKey, 6),
         (PnbItemSystem.ItemKey, 7),
         (ObdolbosItemSystem.ItemKey, 5),

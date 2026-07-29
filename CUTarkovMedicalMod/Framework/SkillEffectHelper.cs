@@ -162,6 +162,8 @@ public static class SkillEffectHelper
     public static void AddStimulantTremor(Body? body, float intensity)
     {
         if (body == null || intensity <= 0f) return;
+        // 多人模式下只对本地玩家操作屏幕震动
+        if (body != PlayerCamera.main?.body) return;
         try
         {
             body.miscShakeIntensity += intensity;
@@ -178,6 +180,8 @@ public static class SkillEffectHelper
     public static void MaintainStimulantTremor(Body? body, float targetIntensity)
     {
         if (body == null || targetIntensity <= 0f) return;
+        // 多人模式下只对本地玩家操作屏幕震动
+        if (body != PlayerCamera.main?.body) return;
         try
         {
             if (body.miscShakeIntensity < targetIntensity)
@@ -220,6 +224,9 @@ public static class SkillEffectHelper
     /// </summary>
     public static void SetTunnelVision(Body? body, float min, float max)
     {
+        // 多人模式下只对本地玩家激活管视（防止远程 Body 的效果恢复影响主机屏幕）
+        if (body != null && body != PlayerCamera.main?.body) return;
+
         var overlay = TunnelVisionOverlay.Instance;
         if (overlay == null)
         {
@@ -243,6 +250,9 @@ public static class SkillEffectHelper
     /// </summary>
     public static void ClearTunnelVision(Body? body)
     {
+        // 多人模式下只对本地玩家操作管视
+        if (body != null && body != PlayerCamera.main?.body) return;
+
         var overlay = TunnelVisionOverlay.Instance;
         if (overlay == null) return;
         overlay.Active = false;

@@ -139,6 +139,7 @@ public static class MedicalCatalog
         new MedicalItemDefinition("2a2btg", I18n.Tr("2a2btg.name"), MedicalItemCategory.Stim, 6, 1, 1, "syringe"),
         new MedicalItemDefinition("obdolbos2", I18n.Tr("obdolbos2.name"), MedicalItemCategory.Stim, 5, 1, 1, "syringe"),
         new MedicalItemDefinition("r1e", I18n.Tr("r1e.name"), MedicalItemCategory.Stim, 6, 1, 1, "syringe"),
+        new MedicalItemDefinition("trimadol", I18n.Tr("trimadol.name"), MedicalItemCategory.Stim, 6, 1, 1, "syringe"),
         new MedicalItemDefinition("injectorbox", I18n.Tr("injectorbox.name"), MedicalItemCategory.Support, 4, 1, 1, "bruisekit"),
         new MedicalItemDefinition("alusplint", I18n.Tr("alusplint.name"), MedicalItemCategory.Splint, 4, 1, 1, "splint"),
         new MedicalItemDefinition("tigzresq", I18n.Tr("tigzresq.name"), MedicalItemCategory.Splint, 5, 1, 1, "splint"),

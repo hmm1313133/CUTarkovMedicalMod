@@ -20,6 +20,7 @@ public static class StimConditionFix
         MuleItemSystem.ItemKey, ZagustinItemSystem.ItemKey, Xtg12ItemSystem.ItemKey,
         TwoATwoBTGItemSystem.ItemKey,
         R1EItemSystem.ItemKey,
+        TrimadolItemSystem.ItemKey,
     };
 
     // 性能优化：缓存 Item 组件引用，避免每帧 GetComponent

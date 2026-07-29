@@ -52,10 +52,11 @@ public static class GrizzlyKitItemSystem
             if (sr != null && sr.sprite != null)
             {
                 var baseSpr = sr.sprite;
+                var basePpu = baseSpr.pixelsPerUnit > 0f ? baseSpr.pixelsPerUnit : 32f;
                 var scaledTex = ScaleTextureUniform(icon.texture, 0.6f);
                 var scaledSprite = Sprite.Create(scaledTex,
                     new Rect(0, 0, scaledTex.width, scaledTex.height),
-                    new Vector2(0.5f, 0.5f), baseSpr.pixelsPerUnit > 0f ? baseSpr.pixelsPerUnit : 32f);
+                    new Vector2(0.5f, 0.5f), basePpu);
                 scaledSprite.name = "grizzlykit-icon";
                 sr.sprite = scaledSprite;
             }
@@ -69,7 +70,7 @@ public static class GrizzlyKitItemSystem
         ResizeColliderToSprite(item);
 
         // 放大物品体积30%
-        item.transform.localScale *= 1.3f;
+        // localScale 不再调整，使用基础预制体的 PPU 保持正确尺寸
 
         var marker = item.gameObject.GetComponent<GrizzlyKitItemMarker>();
         if (marker == null)
@@ -120,7 +121,7 @@ public static class GrizzlyKitItemSystem
             useLimbAction = GrizzlyLimbAction,
             destroyAtZeroCondition = true,
             weight = 3f,
-            scaleWeightWithCondition = false,
+            scaleWeightWithCondition = true,
             combineable = true,
             value = 32,
             tags = "medicine,medical,combine,craft",
@@ -142,7 +143,7 @@ public static class GrizzlyKitItemSystem
             destroyAtZeroCondition = true,
             combineable = true,
             weight = 3f,
-            scaleWeightWithCondition = false,
+            scaleWeightWithCondition = true,
             useLimbAction = GrizzlyLimbAction,
             value = 32,
             tags = "medicine,medical,combine,craft",
@@ -162,7 +163,7 @@ public static class GrizzlyKitItemSystem
                     var perf = normalAngle / PerformanceDivisor;
 
                     // 1) 消耗耐久
-                    item.condition -= perf;
+                    item.condition = Mathf.Max(0f, item.condition - perf);
 
                     // 2) 骨折加速恢复
                     limb.boneHealTimer = Mathf.Max(0f, limb.boneHealTimer - perf * BoneHealReduction);

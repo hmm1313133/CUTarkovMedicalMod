@@ -100,6 +100,7 @@ public static class MedicalItemDefinitions
         Add("2a2btg", BasePrefabType.Syringe, 0, null, typeof(TwoATwoBTGItemSystem));
         Add("obdolbos2", BasePrefabType.Syringe, 0, null, typeof(Obdolbos2ItemSystem));
         Add("r1e", BasePrefabType.Syringe, 0, null, typeof(R1EItemSystem));
+        Add("trimadol", BasePrefabType.Syringe, 0, null, typeof(TrimadolItemSystem));
 
         // === 可穿戴容器 ===
         Add("injectorbox", BasePrefabType.Bruisekit, 0, null, typeof(InjectorBoxItemSystem), 1f);
