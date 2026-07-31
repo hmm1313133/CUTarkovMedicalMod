@@ -70,6 +70,8 @@ namespace CUTarkovMedicalMod.Framework
         {
             if (item == null) return;
 
+            EnsureRegisteredInItemTable();
+
             item.id = ItemKey;
             item.SetCondition(1f);
 
@@ -90,22 +92,30 @@ namespace CUTarkovMedicalMod.Framework
 
         public static bool EnsureRegisteredInItemTable()
         {
-            if (Item.GlobalItems.ContainsKey(ItemKey)) return false;
+            // 强制重新注册：移除旧条目（可能是无 tags 的旧版），确保使用 CloneItemInfo
+            Item.GlobalItems.Remove(ItemKey);
             try
             {
-                var info = new ItemInfo
-                {
-                    fullName = DisplayName,
-                    description = Description,
-                    category = "medical",
-                    slotRotation = 90f,
-                    usable = false,
-                    usableOnLimb = true,
-                    destroyAtZeroCondition = true,
-                    weight = Weight,
-                    value = ItemValue,
-                    rec = new Recognition(RecognitionLevel),
-                };
+                // 从原版 splint 克隆 ItemInfo，确保继承所有原生属性
+                ItemInfo? source = null;
+                if (Item.GlobalItems.TryGetValue(BaseGameItemId, out var src))
+                    source = src;
+
+                var info = source != null
+                    ? CloneItemInfo(source)
+                    : new ItemInfo();
+
+                info.fullName = DisplayName;
+                info.description = Description;
+                info.category = "medical";
+                info.slotRotation = 90f;
+                info.usable = false;
+                info.usableOnLimb = true;
+                info.destroyAtZeroCondition = true;
+                info.weight = Weight;
+                info.value = ItemValue;
+                info.rec = new Recognition(RecognitionLevel);
+                info.tags = "medicine,medical,splint";
                 info.SetTags();
 
                 // 核心：对肢体使用时戴上夹板
@@ -148,6 +158,49 @@ namespace CUTarkovMedicalMod.Framework
                 Plugin.Log.LogError($"[AluSplint] Failed: {ex}");
                 return false;
             }
+        }
+
+        /// <summary>
+        /// 从原版 splint 的 ItemInfo 克隆，确保继承原生属性（rotSpeed / qualities / combineable 等），
+        /// 避免因缺少属性导致原版 CanHoldItem 校验失败。
+        /// </summary>
+        public static ItemInfo CloneItemInfo(ItemInfo source)
+        {
+            return new ItemInfo
+            {
+                fullName = source.fullName,
+                description = source.description,
+                category = source.category,
+                slotRotation = source.slotRotation,
+                usable = source.usable,
+                usableOnLimb = source.usableOnLimb,
+                rotSpeed = source.rotSpeed,
+                useAction = source.useAction,
+                useLimbAction = source.useLimbAction,
+                destroyAtZeroCondition = source.destroyAtZeroCondition,
+                weight = source.weight,
+                scaleWeightWithCondition = source.scaleWeightWithCondition,
+                onlyHoldInHands = source.onlyHoldInHands,
+                autoAttack = source.autoAttack,
+                usableWithLMB = source.usableWithLMB,
+                wearable = source.wearable,
+                wearableCanBeHeld = source.wearableCanBeHeld,
+                desiredWearLimb = source.desiredWearLimb,
+                wearSlotId = source.wearSlotId,
+                wearableArmor = source.wearableArmor,
+                wearableIsolation = source.wearableIsolation,
+                wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
+                jumpHeightMultChange = source.jumpHeightMultChange,
+                combineable = source.combineable,
+                ignoreDepression = source.ignoreDepression,
+                value = source.value,
+                wearableVisualOffset = source.wearableVisualOffset,
+                tags = source.tags,
+                decayInfo = source.decayInfo,
+                decayMinutes = source.decayMinutes,
+                rec = source.rec,
+                qualities = source.qualities,
+            };
         }
 
         // ────────────────────────────────────────────────────────────

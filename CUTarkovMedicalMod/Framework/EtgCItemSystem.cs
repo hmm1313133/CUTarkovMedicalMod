@@ -351,6 +351,41 @@ public static class EtgStimRegistryPatch
         safeCall(MultiToolItemSystem.EnsureRegisteredInItemTable, "multitool");
         safeCall(CmsKitItemSystem.EnsureRegisteredInItemTable, "cms");
 
+        // 热重载/更新后刷新所有已注册物品的名称和描述
+        // EnsureRegisteredInItemTable 对已存在的物品会跳过，但名称可能需要刷新
+        try
+        {
+            var globalItemsField = typeof(Item).GetField("GlobalItems",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            if (globalItemsField != null)
+            {
+                var map = globalItemsField.GetValue(null) as System.Collections.IDictionary;
+                if (map != null)
+                {
+                    // 遍历 MedicalCatalog 中所有物品，刷新自定义物品的名称/描述
+                    // 跳过原版物品：原版物品的 GameItemId == Key（如 "medkit"/"medkit"），
+                    // 自定义物品的 GameItemId != Key（如 "etg_c"/"syringe"），原版物品没有 mod 翻译。
+                    foreach (var def in MedicalCatalog.DefaultItems)
+                    {
+                        if (!map.Contains(def.Key)) continue;
+                        // 原版物品：跳过，保留游戏的原始本地化名称
+                        if (def.GameItemId == def.Key) continue;
+                        var info = map[def.Key] as ItemInfo;
+                        if (info == null) continue;
+                        var name = I18n.Tr(def.Key + ".name");
+                        var desc = I18n.Tr(def.Key + ".desc");
+                        if (!string.IsNullOrEmpty(name)) info.fullName = name;
+                        if (!string.IsNullOrEmpty(desc)) info.description = desc;
+                    }
+                    Plugin.Log.LogInfo("[EtgStimRegistry] Refreshed names/descriptions for all registered items.");
+                }
+            }
+        }
+        catch (System.Exception ex)
+        {
+            Plugin.Log.LogWarning($"[EtgStimRegistry] Failed to refresh names: {ex.Message}");
+        }
+
         Plugin.Log.LogInfo("[EtgStimRegistry] Item.SetupItems Postfix complete. Calling OnItemsSetup...");
 
         // 通知 CUCoreLib 集成模式物品已注册到 GlobalItems

@@ -22,7 +22,7 @@ namespace CUTarkovMedicalMod.Framework
         internal const int RecognitionLevel = 7;
         internal const int CraftingIntRequirement = 10;
         internal const float ItemWeight = 0.2f;
-        internal const float ContainerMaxWeight = 1f;
+        internal const float ContainerMaxWeight = 1.05f;   // 10根针×0.1=1.0，留5%浮点余量防第10根放不下
         internal const float ContainerMaxWeightPerItem = 0.1f;
 
         internal static string DisplayName => I18n.Tr("injectorbox.name");

@@ -38,6 +38,8 @@ namespace CUTarkovMedicalMod.Framework
         {
             if (item == null) return;
 
+            EnsureRegisteredInItemTable();
+
             item.id = ItemKey;
             item.SetCondition(1f);
 
@@ -58,22 +60,30 @@ namespace CUTarkovMedicalMod.Framework
 
         public static bool EnsureRegisteredInItemTable()
         {
-            if (Item.GlobalItems.ContainsKey(ItemKey)) return false;
+            // 强制重新注册：移除旧条目（可能是无 tags 的旧版），确保使用 CloneItemInfo
+            Item.GlobalItems.Remove(ItemKey);
             try
             {
-                var info = new ItemInfo
-                {
-                    fullName = DisplayName,
-                    description = Description,
-                    category = "medical",
-                    slotRotation = 90f,
-                    usable = false,
-                    usableOnLimb = true,
-                    destroyAtZeroCondition = true,
-                    weight = Weight,
-                    value = ItemValue,
-                    rec = new Recognition(RecognitionLevel),
-                };
+                // 从原版 splint 克隆 ItemInfo，确保继承所有原生属性
+                ItemInfo? source = null;
+                if (Item.GlobalItems.TryGetValue(BaseGameItemId, out var src))
+                    source = src;
+
+                var info = source != null
+                    ? AluSplintItemSystem.CloneItemInfo(source)
+                    : new ItemInfo();
+
+                info.fullName = DisplayName;
+                info.description = Description;
+                info.category = "medical";
+                info.slotRotation = 90f;
+                info.usable = false;
+                info.usableOnLimb = true;
+                info.destroyAtZeroCondition = true;
+                info.weight = Weight;
+                info.value = ItemValue;
+                info.rec = new Recognition(RecognitionLevel);
+                info.tags = "medicine,medical,splint";
                 info.SetTags();
 
                 info.useLimbAction = (limb, item) =>

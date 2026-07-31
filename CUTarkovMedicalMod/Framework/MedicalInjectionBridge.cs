@@ -151,7 +151,7 @@ public sealed class DefaultMedicalItemGrantSink : IMedicalItemGrantSink
     /// <summary>
     /// 判断是否为自定义针剂（装入 medkit 的对象）。
     /// </summary>
-    private static bool IsInjectorRequest(MedicalGrantRequest request)
+        private static bool IsInjectorRequest(MedicalGrantRequest request)
         => EtgCItemSystem.IsEtgRequest(request)
            || ZagustinItemSystem.IsZagustinRequest(request)
            || MorphineItemSystem.IsMorphineRequest(request)
@@ -413,6 +413,10 @@ public sealed class DefaultMedicalItemGrantSink : IMedicalItemGrantSink
             MultiToolItemSystem.ConfigureSpawnedItem(item, request);
         else if (CmsKitItemSystem.IsCmsRequest(request))
             CmsKitItemSystem.ConfigureSpawnedItem(item, request);
+        else if (AluSplintItemSystem.IsAluSplintRequest(request))
+            AluSplintItemSystem.ConfigureSpawnedItem(item, request);
+        else if (TigzresqItemSystem.IsTigzresqRequest(request))
+            TigzresqItemSystem.ConfigureSpawnedItem(item, request);
     }
 
     public bool TryInjectWorldLoot(object worldGenerationInstance, IReadOnlyList<MedicalGrantRequest> plan, ManualLogSource log)
