@@ -251,7 +251,7 @@
     "vaseline.desc": "Vaseline, a multi-purpose ointment often useful for its waterproof and lubricating properties. For example, treating minor cuts and burns, as a preservative for perishable items, and as a non-acidic lubricant for gears. You seem to have seen the white coats managing you use this, just in different packaging.\n\n<color=#54ff9f>Effect: Body dirt -2, skin health +10.</color>\n<color=#54ff9f>Special: When used on left/right hand, claw health +10.</color>",
 
     "libatine.name": "Augmentin Antibiotic [Augmentin]",
-    "libatine.desc": "Augmentin is a broad-spectrum combination antibiotic used to treat bacterial infections.\n\nBut why is there only one pill in here?\n\n<color=#54ff9f>Effect: Reduces infection by 40% within 1 min.</color>\n<color=#ff6666>Side effect: Mood -3; chance of vomiting after about 6 min.</color>",
+    "libatine.desc": "Augmentin is a broad-spectrum combination antibiotic used to treat bacterial infections.\n\nBut why is there only one pill in here?\n\n<color=#54ff9f>Effect: +80% resistance for 5 min; reduces infection by 40% within 1 min.</color>\n<color=#ff6666>Side effect: Mood -3; chance of vomiting after about 6 min.</color>",
 
     "multitool.name": "Surv12 Field Surgical Kit [Surv12]",
     "multitool.desc": "An advanced surgical kit with more high-quality instruments, allowing treatment of severe injuries in field conditions.\nAutomatically determines the required surgery type when used on a limb. High durability but slightly heavy.\n\n<color=#54ff9f>Effect: Removes shrapnel, reduces dislocations, accelerates 90% fracture recovery (causes moderate pain), auto-detection (fracture treatment requires shrapnel and dislocation treatment first).</color>",

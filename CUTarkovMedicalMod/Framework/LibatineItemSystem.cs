@@ -15,7 +15,7 @@ namespace CUTarkovMedicalMod.Framework;
 /// 力百汀系统。
 /// 复合型广谱抗生素，用于治疗细菌感染。
 /// 液体药品，容器 2ml，每次使用 2ml（1 次）。
-/// 效果：1分钟内每个肢体感染线性减少40%（到60%）。
+/// 效果：抵抗力+80（ImmunityBonusManager）持续5分钟；1分钟内每个肢体感染线性减少40%（到60%）。
 /// 副作用：心情-3；第5/7/10分钟各有5%概率呕吐。
 /// 模式：物品栏饮用（useAction），基于抗生素模式。
 /// </summary>
@@ -32,6 +32,7 @@ public static class LibatineItemSystem
     private const float MlPerUse = 2f;       // 每次使用量
 
     // 效果常量
+    private const float ImmunityDuration = 300f;       // 5 分钟
     private const float InfectionReduceDuration = 60f; // 1 分钟
     internal const float InfectionTargetRatio = 0.6f;   // 减少到 60%（减少40%）
 
@@ -219,7 +220,7 @@ public static class LibatineItemSystem
 
     /// <summary>
     /// 注册自定义液体 "libatine_liquid" 到 Liquids.Registry。
-    /// onDrink 回调应用感染减少和延迟呕吐副作用。
+    /// onDrink 回调应用抵抗力提升、感染减少和延迟呕吐副作用。
     /// </summary>
     private static void EnsureLiquidRegistered()
     {
@@ -246,7 +247,10 @@ public static class LibatineItemSystem
                 if (body == null) return;
 
                 // === 立即效果 ===
-                // 1) 心情 -3
+                // 1) 抵抗力 +80 持续 5 分钟（通过 ImmunityBonusManager，支持多来源叠加）
+                ImmunityBonusManager.AddBonus(body, 80f, ImmunityDuration, ItemKey);
+
+                // 2) 心情 -3
                 body.happiness = Mathf.Max(-100f, body.happiness - HappinessCost);
 
                 // === 延迟效果（通过效果控制器处理）===
@@ -254,7 +258,7 @@ public static class LibatineItemSystem
                 // - 第5/7/10分钟各有5%概率呕吐
                 LibatineEffectController.Attach(body).Activate();
 
-                Plugin.Log.LogInfo($"[Libatine] Effects applied: infection reduce {InfectionTargetRatio:P0} over {InfectionReduceDuration}s, happiness-{HappinessCost}.");
+                Plugin.Log.LogInfo($"[Libatine] Effects applied: immunity+80 for {ImmunityDuration}s, infection reduce {InfectionTargetRatio:P0} over {InfectionReduceDuration}s, happiness-{HappinessCost}.");
             };
     }
 
@@ -450,6 +454,7 @@ public sealed class LibatineItemMarker : MonoBehaviour
 /// 力百汀效果控制器。
 /// 1) 1分钟内每个肢体感染线性减少40%（到60%）。
 /// 2) 第5/7/10分钟各有5%概率呕吐。
+/// 3) 效果结束时清除抵抗力加成。
 /// </summary>
 public sealed class LibatineEffectController : MonoBehaviour
 {
@@ -568,6 +573,8 @@ public sealed class LibatineEffectController : MonoBehaviour
         // === 结束 ===
         if (_timer >= TotalDuration)
         {
+            if (_body != null)
+                ImmunityBonusManager.ClearBonus(_body, LibatineItemSystem.ItemKey);
             enabled = false;
             Plugin.Log.LogInfo("[Libatine] All effects ended.");
         }
@@ -575,6 +582,9 @@ public sealed class LibatineEffectController : MonoBehaviour
 
     private void OnDisable()
     {
+        // 清除抵抗力加成
+        if (_body != null)
+            ImmunityBonusManager.ClearBonus(_body, LibatineItemSystem.ItemKey);
     }
 }
 
