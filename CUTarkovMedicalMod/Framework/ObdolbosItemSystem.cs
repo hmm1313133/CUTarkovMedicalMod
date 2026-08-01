@@ -305,7 +305,7 @@ public sealed class ObdolbosEffectController : MonoBehaviour
         BrainDamage,      // 15/115: 脑组织 -25
         InstantDeath,     // 15/115: 大脑归零
         MetabolicChaos,   // 15/115: 吃喝消耗 + 减重 + 升温 30s
-        CombatStim,       // 15/115: 耐力恢复 80% 25min + 永久 STR+3
+        CombatStim,       // 15/115: +20% 移动/跳跃速度 20min（可叠加）
         Radioactive,      // 15/115: 辐射+10 + 患病+30 + 永久 INT+5
     }
 
@@ -314,13 +314,15 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     private const float GodModeDuration = 30f;
     private const float PhysRecoveryDuration = 600f;    // 10 分钟
     private const float MetabolicDuration = 30f;
-    private const float CombatStimDuration = 1500f;     // 25 分钟
+    private const float CombatStimDuration = 1200f;     // 20 分钟
+    private const float CombatStimSpeedBonus = 0.20f;    // +20% 移动速度
+    private const float CombatStimJumpBonus = 0.20f;     // +20% 跳跃速度
 
     private Body? _body;
     private float _timer;
     private Outcome _outcome = Outcome.None;
     private bool _outcomeApplied;
-    private bool _staminaRecoveryActive;
+    private bool _combatStimActive;
     private float _tickAccumulator;
     private float _initialTemp;        // 注射时的体温，温度偏移以此为准
     private string _instanceKey = "";        // 本实例的唯一 key
@@ -347,11 +349,13 @@ public sealed class ObdolbosEffectController : MonoBehaviour
         _timer = ActivationDelay;
         _outcome = Outcome.None;
         _outcomeApplied = false;
-        _staminaRecoveryActive = false;
+        _combatStimActive = false;
         _tickAccumulator = 0f;
-        // 清除上一次注射可能残留的耐力恢复加成（新注射可能触发不同效果）
+        // 清除上一次注射可能残留的战斗兴奋速度加成（新注射可能触发不同效果）
         if (_body != null)
+        {
             StaminaBonusManager.ClearBonus(_body, ObdolbosItemSystem.ItemKey);
+        }
         enabled = true;
 
         StimBuffIndicator.ShowBuff(
@@ -483,8 +487,8 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     }
 
     /// <summary>
-    /// 天神下凡：所有非断肢肌肉/表皮 +50, 脑组织 +40, STR/INT/RES 永久 +10。
-    /// 血容量回复 (0.1L/s × 30s) 在 Update 循环中处理。
+    /// 天神下凡：所有非断肢肌肉/表皮 +50, 脑组织 +40, STR/INT/RES 永久 +600 经验值。
+    /// 血容量回复 (50ml/s × 30s) 在 Update 循环中处理。
     /// </summary>
     private void ApplyGodMode()
     {
@@ -505,16 +509,16 @@ public sealed class ObdolbosEffectController : MonoBehaviour
         // 脑组织修复
         _body.brainHealth = Mathf.Min(100f, _body.brainHealth + 40f);
 
-        // 永久技能提升
-        SkillEffectHelper.AdjustLevel(_body, SkillEffectHelper.StatSTR, 10);
-        SkillEffectHelper.AdjustLevel(_body, SkillEffectHelper.StatINT, 10);
-        SkillEffectHelper.AdjustLevel(_body, SkillEffectHelper.StatRES, 10);
+        // 永久技能提升（经验值）
+        SkillEffectHelper.AddExpDirect(_body, SkillEffectHelper.StatSTR, 600f);
+        SkillEffectHelper.AddExpDirect(_body, SkillEffectHelper.StatINT, 600f);
+        SkillEffectHelper.AddExpDirect(_body, SkillEffectHelper.StatRES, 600f);
 
         // 肢体修复、脑组织、技能提升均为一次性永久效果
         StimBuffIndicator.ShowOneTimeEffect(_instanceKey, I18n.Tr("obdolbos.ot.0"));
         StimBuffIndicator.ShowOneTimeEffect(_instanceKey, I18n.Tr("obdolbos.ot.1"));
 
-        Plugin.Log.LogInfo("[Obdolbos] 天神下凡: limbs+50 muscle/skin, brain+40, STR/INT/RES+10 permanent.");
+        Plugin.Log.LogInfo("[Obdolbos] 天神下凡: limbs+50 muscle/skin, brain+40, STR/INT/RES exp+600 permanent.");
     }
 
     /// <summary>
@@ -569,15 +573,16 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     }
 
     /// <summary>
-    /// 生理恢复：立即回复 5 吃喝；体温 -2°C 持续 10min（在 Update 中维持）。
+    /// 生理恢复：饱食/水分 = 110，心情 +20。
     /// </summary>
     private void ApplyPhysRecovery()
     {
         if (_body == null) return;
-        _body.Eat(5f, 0.03f); // 3:1 比例，0.03f = +0.01kg 实际
-        _body.Drink(5f);
+        _body.hunger = 110f;
+        _body.thirst = 110f;
+        _body.happiness = Mathf.Min(100f, _body.happiness + 20f);
         StimBuffIndicator.ShowOneTimeEffect(_instanceKey, I18n.Tr("obdolbos.ot.3"));
-        Plugin.Log.LogInfo($"[Obdolbos] 生理恢复: food/water +5, temp -2°C (from {_initialTemp:F1}) for 600s.");
+        Plugin.Log.LogInfo("[Obdolbos] 生理恢复: hunger/thirst=110, happiness+20.");
     }
 
     /// <summary>
@@ -612,17 +617,19 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     }
 
     /// <summary>
-    /// 战斗兴奋：耐力恢复 +80%（RES +8），持续 25min；永久 STR +3。
+    /// 战斗兴奋：+20% 移动速度 +20% 跳跃速度（可叠加），持续 20min。
     /// </summary>
     private void ApplyCombatStim()
     {
         if (_body == null) return;
-        _staminaRecoveryActive = true;  // 由 UpdateActiveEffect 每帧直接操作 stamina
-        // 注册耐力恢复加成到多来源叠加管理器（+80%，持续 25 分钟）
-        StaminaBonusManager.AddBonus(_body, 0.8f, CombatStimDuration, ObdolbosItemSystem.ItemKey);
-        SkillEffectHelper.AdjustLevel(_body, SkillEffectHelper.StatSTR, 3);
+        _combatStimActive = true;
+        // 移动速度加成（仅本地玩家，可与其他针剂叠加）
+        if (_body == PlayerCamera.main?.body)
+            _body.stimulantMultiplier += CombatStimSpeedBonus;
+        // 跳跃速度加成（可叠加）
+        _body.jumpSpeed *= (1f + CombatStimJumpBonus);
         StimBuffIndicator.ShowOneTimeEffect(_instanceKey, I18n.Tr("obdolbos.ot.6"));
-        Plugin.Log.LogInfo("[Obdolbos] 战斗兴奋: stamina recovery +80% for 1500s, STR +3 permanent.");
+        Plugin.Log.LogInfo($"[Obdolbos] 战斗兴奋: move speed +{CombatStimSpeedBonus*100f}%, jump speed +{CombatStimJumpBonus*100f}% for {CombatStimDuration}s (stackable).");
     }
 
     /// <summary>
@@ -670,41 +677,33 @@ public sealed class ObdolbosEffectController : MonoBehaviour
                 TickMetabolicChaos();
                 break;
             case Outcome.CombatStim:
-                // 每帧直接追加耐力恢复 +80%（仅当本物品是当前最强来源时）
-                if (_staminaRecoveryActive
-                    && StaminaBonusManager.IsTopSource(_body!, ObdolbosItemSystem.ItemKey)
-                    && _body!.staminaStrength != null)
-                {
-                    var extraRecovery = _body.staminaStrength.Evaluate(_body.energy * 0.01f) * Time.deltaTime * 0.8f;
-                    _body.stamina += extraRecovery;
-                }
+                // 速度加成为一次性应用，无需每帧操作
                 break;
         }
     }
 
     /// <summary>
-    /// 天神下凡 Tick：血容量每秒 +0.1L，仅当血容量低于阈值时恢复（匹配 ETG-c 守卫逻辑）。
+    /// 天神下凡 Tick：血容量每秒 +50ml（2.0单位/s），仅当血容量低于满血时恢复。
+    /// 游戏刻度：-100=0L, 100=5L, 1单位=25ml。
     /// </summary>
     private void TickGodMode()
     {
-        if (_body!.bloodVolume >= 5f) return;   // 已满则不操作，防止单位差异导致误 clamp
+        if (_body!.bloodVolume >= 100f) return;   // 已满则不操作
 
         _tickAccumulator += Time.deltaTime;
         while (_tickAccumulator >= 1f)
         {
             _tickAccumulator -= 1f;
-            _body.bloodVolume = Mathf.Min(5f, _body.bloodVolume + 0.1f);
+            _body.bloodVolume = Mathf.Min(100f, _body.bloodVolume + 2f);
         }
     }
 
     /// <summary>
-    /// 生理恢复 Tick：渐进降温 -2°C（下限 = 初始体温 - 2）。
+    /// 生理恢复 Tick：无持续效果（一次性恢复在 ApplyPhysRecovery 中完成）。
     /// </summary>
     private void TickPhysRecovery()
     {
-        // 渐进降温：每秒 -0.05°C，下限 = 初始体温 - 2°C
-        var minTemp = _initialTemp - 2f;
-        _body!.temperature = Mathf.Max(minTemp, _body.temperature - 0.05f * Time.deltaTime);
+        // 生理恢复为一次性效果，无需每帧操作
     }
 
     /// <summary>
@@ -732,9 +731,14 @@ public sealed class ObdolbosEffectController : MonoBehaviour
 
     private void Cleanup()
     {
-        _staminaRecoveryActive = false;
-        if (_body != null)
-            StaminaBonusManager.ClearBonus(_body, ObdolbosItemSystem.ItemKey);
+        if (_combatStimActive && _body != null)
+        {
+            // 移除战斗兴奋速度加成
+            if (_body == PlayerCamera.main?.body)
+                _body.stimulantMultiplier = Mathf.Max(0f, _body.stimulantMultiplier - CombatStimSpeedBonus);
+            _body.jumpSpeed /= (1f + CombatStimJumpBonus);
+            _combatStimActive = false;
+        }
         _outcome = Outcome.None;
         _outcomeApplied = false;
         StimBuffIndicator.HideBuff(_instanceKey);
@@ -776,9 +780,13 @@ public sealed class ObdolbosEffectController : MonoBehaviour
 
     private void OnDisable()
     {
-        _staminaRecoveryActive = false;
-        if (_body != null)
-            StaminaBonusManager.ClearBonus(_body, ObdolbosItemSystem.ItemKey);
+        if (_combatStimActive && _body != null)
+        {
+            if (_body == PlayerCamera.main?.body)
+                _body.stimulantMultiplier = Mathf.Max(0f, _body.stimulantMultiplier - CombatStimSpeedBonus);
+            _body.jumpSpeed /= (1f + CombatStimJumpBonus);
+            _combatStimActive = false;
+        }
     }
 
     private static string GetOutcomeLabel(Outcome outcome) => outcome switch

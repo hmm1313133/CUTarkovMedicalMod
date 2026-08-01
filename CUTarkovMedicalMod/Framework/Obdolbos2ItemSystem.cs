@@ -11,7 +11,7 @@ namespace CUTarkovMedicalMod.Framework;
 
 /// <summary>
 /// Obdolbos 2 鸡尾酒兴奋剂注射器系统。
-/// 效果：立即永久 STR/RES/INT +8、负重上限 +10u；
+/// 效果：立即永久 STR/RES/INT +350 经验值、负重上限 +10u；
 /// 耐力恢复 -20%、最大耐力 -20% 持续 30min。
 /// 副作用：延迟 5min 后每秒 -0.1 饱食/水分、头部/胸部肌肉 -0.5/秒，持续 5min。
 /// </summary>
@@ -242,7 +242,7 @@ public sealed class Obdolbos2EffectController : MonoBehaviour
     internal const float SideEffectDelay = 300f;            // 5 分钟延迟
     internal const float SideEffectDuration = 300f;         // 5 分钟
     internal const float CarryWeightBonus = 10f;            // 负重上限 +10u
-    internal const int StatBoost = 8;                       // STR/RES/INT +8
+    internal const int StatExpBoost = 350;                  // STR/RES/INT 经验值永久 +350
     internal const float StaminaRecoveryPenalty = 0.20f;    // 耐力恢复 -20%
     internal const float StaminaMaxRatio = 0.80f;           // 最大耐力 80%
     internal const float FoodWaterDrainPerSec = 0.1f;       // 每秒消耗饱食/水分
@@ -277,11 +277,11 @@ public sealed class Obdolbos2EffectController : MonoBehaviour
             // 第一次注射：立即永久增益
             if (_body != null)
             {
-                SkillEffectHelper.AdjustLevel(_body, SkillEffectHelper.StatSTR, StatBoost);
-                SkillEffectHelper.AdjustLevel(_body, SkillEffectHelper.StatRES, StatBoost);
-                SkillEffectHelper.AdjustLevel(_body, SkillEffectHelper.StatINT, StatBoost);
+                SkillEffectHelper.AddExpDirect(_body, SkillEffectHelper.StatSTR, StatExpBoost);
+                SkillEffectHelper.AddExpDirect(_body, SkillEffectHelper.StatRES, StatExpBoost);
+                SkillEffectHelper.AddExpDirect(_body, SkillEffectHelper.StatINT, StatExpBoost);
             }
-            StimBuffIndicator.ShowOneTimeEffect(Obdolbos2ItemSystem.ItemKey, I18n.TrFmt("obdolbos2.ot.0", StatBoost));
+            StimBuffIndicator.ShowOneTimeEffect(Obdolbos2ItemSystem.ItemKey, I18n.TrFmt("obdolbos2.ot.0", StatExpBoost));
             StimBuffIndicator.ShowOneTimeEffect(Obdolbos2ItemSystem.ItemKey, I18n.TrFmt("obdolbos2.ot.1", CarryWeightBonus));
             Plugin.Log.LogInfo("[Obdolbos 2] First injection: positive effects applied.");
         }

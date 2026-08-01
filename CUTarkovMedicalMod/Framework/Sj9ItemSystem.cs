@@ -11,7 +11,7 @@ namespace CUTarkovMedicalMod.Framework;
 /// <summary>
 /// SJ9 定制体温抑制剂注射器系统。
 /// 效果：体温锁定在31°C持续20min。
-/// 副作用：立即+15患病、韧性永久-2；延迟10min后胸口持续疼痛15、胸口肌肉每秒-0.2持续10min。
+/// 副作用：立即+15患病、韧性经验永久-200；延迟10min后胸口持续疼痛15、胸口肌肉每秒-0.2持续10min。
 /// 用于夜间行动，降低热成像可见度。
 /// </summary>
 public static class Sj9ItemSystem
@@ -299,7 +299,7 @@ public sealed class Sj9EffectController : MonoBehaviour
     internal const float SideEffectDuration = 600f;          // 10 分钟
     internal const float TargetTemperature = 31f;
     internal const float SicknessOnUse = 15f;                // 立即患病+15
-    internal const int ResLevelPenalty = -2;                 // 韧性永久-2
+    internal const int ResExpPenalty = 200;                   // 韧性经验值永久-200
     internal const float ChestPainOnDelay = 15f;             // 胸口疼痛+15
     internal const float ChestMuscleDrainPerSec = 0.2f;      // 胸口肌肉每秒-0.2
 
@@ -331,10 +331,10 @@ public sealed class Sj9EffectController : MonoBehaviour
 
         // 立即副作用（每次注射都触发）
         _body!.sicknessAmount += SicknessOnUse;
-        SkillEffectHelper.AdjustLevel(_body, SkillEffectHelper.StatRES, ResLevelPenalty);
+        SkillEffectHelper.ReduceExpDirect(_body, SkillEffectHelper.StatRES, ResExpPenalty);
         StimBuffIndicator.ShowOneTimeEffect(Sj9ItemSystem.ItemKey, I18n.Tr("sj9.ot.1"), isNegative: true);
         StimBuffIndicator.ShowOneTimeEffect(Sj9ItemSystem.ItemKey, I18n.Tr("sj9.ot.2"), isNegative: true);
-        Plugin.Log.LogInfo($"[SJ9] Immediate: sickness +{SicknessOnUse} (now {_body.sicknessAmount}), RES {ResLevelPenalty} permanent.");
+        Plugin.Log.LogInfo($"[SJ9] Immediate: sickness +{SicknessOnUse} (now {_body.sicknessAmount}), RES exp -{ResExpPenalty} permanent.");
 
         _timer = TotalDuration;
         _sideEffectTimer = SideEffectDelay;

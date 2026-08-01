@@ -306,9 +306,9 @@ public sealed class Xtg12EffectController : MonoBehaviour
     private const float TremorDurationSeconds = 60f;
     // 颤栗强度（游戏内 miscShakeIntensity 每秒衰减 1.0，设 60 则约 60s 归零）
     private const float TremorIntensity = 60f;
-    // 感染清除：2分钟内线性降低80%感染度，败血症 -70
+    // 感染清除：2分钟内线性降低95%感染度，败血症 -70
     private const float InfectionClearDuration = 120f;
-    private const float InfectionClearRatio = 0.8f;
+    private const float InfectionClearRatio = 0.95f;
     private const float SepsisReduceAmount = 70f;
 
     private Body? _body;
@@ -484,7 +484,7 @@ public sealed class Xtg12EffectController : MonoBehaviour
         if (_body.venomTotal > 0f)
             _body.venomTotal = 0f;
 
-        // 感染清除：2分钟内线性降低80%感染度 + 败血症 -20%
+        // 感染清除：2分钟内线性降低95%感染度 + 败血症 -20%
         if (_infectionClearRemaining > 0f)
         {
             _infectionClearRemaining -= 1f;

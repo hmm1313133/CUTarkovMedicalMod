@@ -4,7 +4,7 @@
 >
 > **v0.3.8**
 
-一个为 **Casualties: Unknown Demo** 开发的 BepInEx 模组，将《逃离塔科夫》中的 17 种战斗兴奋剂注射器、14 种医疗物品及其完整医疗系统引入游戏。
+一个为 **Casualties: Unknown Demo** 开发的 BepInEx 模组，将《逃离塔科夫》中的 18 种战斗兴奋剂注射器、14 种医疗物品及其完整医疗系统引入游戏。
 
 > **相关模组：** 枪械/弹药/弹匣系统已拆分至独立模组 [CUTarkovWeaponMod](https://github.com/hmm1313133/CUTarkovWeaponMod)（`com.yourname.cu.tarkovweaponmod`）。
 > 武器模组依赖本医疗模组，需同时安装。
@@ -12,7 +12,7 @@
 ## 目录
 
 - [功能概览](#功能概览)
-- [17 种针剂一览](#17-种针剂一览)
+- [18 种针剂一览](#18-种针剂一览)
 - [14 种医疗物品一览](#14-种医疗物品一览)
 - [项目结构](#项目结构)
 - [核心架构](#核心架构)
@@ -27,7 +27,7 @@
 
 | 功能 | 说明 |
 |------|------|
-| 16 种自定义针剂 | 每种针剂有独立的 ItemKey、ItemInfo、useAction 委托和效果控制器；无临时技能等级增加 |
+| 18 种自定义针剂 | 每种针剂有独立的 ItemKey、ItemInfo、useAction 委托和效果控制器；无临时技能等级增加 |
 | 14 种医疗物品 | 急救包（BandageMinigame）、手术包（自动检测）、药膏/药片（液体系统）、骨折夹板 |
 | 可穿戴容器 | 注射器收纳盒（手臂槽位，100% 负重减免，只收纳 mod 针剂） |
 | 开局发放 | 默认不发放（可通过配置 MinItems/MaxItems 开启）；MaxItems=0 时完全跳过（含保证针剂） |
@@ -43,27 +43,28 @@
 | 控制台 Spawn | 控制台 `spawn` 命令支持所有自定义物品 ID |
 | 多人兼容 | 自动检测 KrokMP，安全模式下仅启用开局发放 |
 
-## 17 种针剂一览
+## 18 种针剂一览
 
 | # | 针剂 | ItemKey | 定位 | 增益 | 副作用 | 持续 |
 |---|------|---------|------|------|--------|------|
-| 1 | **eTG-c** | `etg_c` | 再生兴奋剂 | 每部位 +2 肌肉/s +2 表皮/s，血容量 +50ml/s 至 5L | 60s 后：每秒 -1 饱食/水分，胸口 +40 疼痛 | 60s + 20s debuff |
+| 1 | **eTG-c** | `etg_c` | 再生兴奋剂 | 每部位 +1 肌肉/s，血容量 +20ml/s 至 5L | 60s 后：每秒 -1 饱食/水分，胸口 +40 疼痛，STR 经验 -200 永久 | 60s + 20s debuff |
 | 2 | **Zagustin** | `zagustin` | 止血剂（紫针） | 立即止血 + 180s 防出血 | 血液粘稠度 +50，前 120s 每秒 -0.3 水分 | 180s |
 | 3 | **Morphine** | `cu_morphine` | 止痛剂 | 原生 Painkillers 止疼（opiateAmount=100） | 一次性 -10 饱食 / -15 水分 | ~300s |
 | 4 | **SJ12** | `sj12` | 体温调节 | 体温每秒 -0.05°C（下限 -4°C），每秒 +0.2 饱食/水分 | +4 患病，-2kg；增益后体温每秒 +0.15°C（上限 +4°C） | 600s + 120s debuff |
 | 5 | **M.U.L.E.** | `mule` | 负重增强 | 负重上限 +15（Transpiler） | +10 患病，每秒 -0.2 肌肉/s（25min），意识 ≤90 | 2400s（40min） |
-| 6 | **Propital** | `propital` | 再生兴奋剂 | 每部位 +0.1 肌肉/s +0.1 表皮/s，阿片 +20 | +10 患病；3min 后 RES/STR 永久 -2；10min 后管视+震颤 5min | 900s（15min） |
+| 6 | **Propital** | `propital` | 再生兴奋剂 | 每部位 +0.1 肌肉/s +0.1 表皮/s，阿片 +20 | +10 患病；3min 后 RES/STR 永久 -90 经验值；10min 后管视+震颤 5min | 900s（15min） |
 | 7 | **SJ1** | `sj1` | 耐力强化 | 耐力上限 +10%、耐力恢复 +50%，阿片镇痛 +5 | +10 患病，每秒 -0.1 饱食/水分 | 300s（5min） |
-| 8 | **SJ6** | `sj6` | 耐力强化 | +20% 耐力上限，+120% 耐力恢复 | +25 患病，10min 后管视+震颤 5min | 900s（15min） |
-| 9 | **SJ9** | `sj9` | 体温抑制 | 体温锁定 31°C | +15 患病，RES 永久 -2；10min 后胸口疼痛+肌肉损伤 10min | 1200s（20min） |
-| 10 | **PNB** | `pnb` | 肌肉修复 | 指甲恢复满值，2min 内 +0.2 肌肉/s | 增益后 STR 永久 -1，震颤 60s | 300s + 60s debuff |
-| 11 | **Obdolbos** | `obdolbos` | 赌命鸡尾酒 | 随机触发 8 种效果之一（含猝死），体温渐进变化 0.05°C/s | 每次不同 | 随机 |
-| 12 | **Obdolbos 2** | `obdolbos2` | 永久强化 | 永久 STR/RES/INT +8，负重 +10u（永久） | -20% 耐力恢复，-20% 耐力上限（30min）；5min 后饱食/水分 -0.1/s + 头/胸肌肉 -0.5/s（5min） | 1800s（30min） |
+| 8 | **SJ6** | `sj6` | 耐力强化 | +20% 耐力上限，+20% 移动速度，+20% 跳跃速度 | +25 患病，10min 后管视+震颤 5min，15min 后 STR/RES 经验 -90 永久 | 900s（15min） |
+| 9 | **SJ9** | `sj9` | 体温抑制 | 体温锁定 31°C | +15 患病，RES 永久 -200 经验值；10min 后胸口疼痛+肌肉损伤 10min | 1200s（20min） |
+| 10 | **PNB** | `pnb` | 肌肉修复 | 指甲恢复满值，2min 内 +0.2 肌肉/s | 增益后 STR 永久 -200 经验值，震颤 60s | 300s + 60s debuff |
+| 11 | **Obdolbos** | `obdolbos` | 赌命鸡尾酒 | 随机触发 8 种效果之一（含猝死） | 每次不同 | 随机 |
+| 12 | **Obdolbos 2** | `obdolbos2` | 永久强化 | 永久 STR/RES/INT +350 经验值，负重 +10u（永久） | -20% 耐力恢复，-20% 耐力上限（30min）；5min 后饱食/水分 -0.1/s + 头/胸肌肉 -0.5/s（5min） | 1800s（30min） |
 | 13 | **Blue Blood** | `blueblood` | 人造血/解毒 | 止血+防出血 120s，毒素 -70%，辐射 -10Gy | 延迟 3min 后免疫力 -40（60s），33% 呕吐，-0.3 饱食/s | 120s + 60s debuff |
-| 14 | **xTG-12** | `xtg12` | 解毒剂 | +70 免疫力，毒素清零，感染 -80%（2min），败血 -20%（2min） | 3min 时 20% 呕吐；5min 后颤栗 1min | 300s + 60s debuff |
+| 14 | **xTG-12** | `xtg12` | 解毒剂 | +70 免疫力，毒素清零，感染 -95%（2min），败血 -70（2min） | 3min 时 20% 呕吐；5min 后颤栗 1min | 300s + 60s debuff |
 | 15 | **Mildronate** | `mildronate` | 心脏保护 | 纤颤 -20%，+10% 耐力上限，+50% 耐力恢复 | 前 15min 每秒 -0.1 饱食/水分 | 1500s（25min） |
 | 16 | **2A2-(b-TG)** | `2a2btg` | 负重增强 | 负重 +7u，心情 +5 | 前 15min 每秒 -0.1 水分 | 1200s（20min） |
 | 17 | **R1E** | `r1e` | 军用兴奋剂 | 心情+15；3min 内脑部治疗（大脑完整度+30、创伤-40）；1min 内患病-65、听力损失-50；5min 内治疗中风-200 | 延迟30s后饱食-1/s、体重-0.04kg/s（1min）；延迟2min后20%几率心脏纤颤+10 | 300s（5min） |
+| 18 | **Trimadol** | `trimadol` | 镇痛兴奋剂 | 阿片镇痛 +30，耐力每秒 +1（上限100） | 延迟 5s 后每秒 -0.2 饱食/水分 | 360s（6min） |
 
 ## 14 种医疗物品一览
 
@@ -237,10 +238,10 @@ Plugin.Awake()
 | 系统 | 关键字段/方法 | 模组使用方式 |
 |------|-------------|-------------|
 | **疼痛** | `Body.averagePain`、`Limb.pain`、`Painkillers` 组件 | 吗啡注入 `opiateAmount`，原生系统自动降低 `limb.pain` |
-| **体温** | `Body.temperature`、`HandleBodyTemperature()` | SJ12 渐进降温/升温（0.05°C/s）；SJ9 锁定 31°C；Obdolbos 渐进 0.05°C/s；Salewa 低温保温；布洛芬 -2°C |
-| **负重** | `Body.maxEncumberance`、`HandlePeriodicChecks()` | M.U.L.E. 用 Transpiler 追加 +15；2A2-(b-TG) 追加 +7u；Obdolbos2 追加 +3u |
-| **耐力** | `Body.stamina`、`staminaStrength` 曲线 | SJ6/Mildronate/SJ1/Ibuprofen 通过 StaminaBonusManager 每帧操作 |
-| **技能** | `Skills.STR/RES/INT`、`AddExp()` | Propital/SJ9 永久降低等级；Obdolbos2/Obdolbos 永久提升等级 |
+| **体温** | `Body.temperature`、`HandleBodyTemperature()` | SJ12 渐进降温/升温（0.05°C/s）；SJ9 锁定 31°C；Salewa 低温保温；布洛芬 -2°C |
+| **负重** | `Body.maxEncumberance`、`HandlePeriodicChecks()` | M.U.L.E. 用 Transpiler 追加 +15；2A2-(b-TG) 追加 +7u；Obdolbos2 追加 +10u |
+| **耐力** | `Body.stamina`、`staminaStrength` 曲线 | Mildronate/SJ1/Ibuprofen 通过 StaminaBonusManager；SJ6 通过 StaminaCapBonusManager；Trimadol 直接操作 stamina |
+| **技能** | `Skills.STR/RES/INT`、`AddExp()` | PNB/Propital/SJ9/eTG-c/SJ6 永久降低经验值；Obdolbos2/Obdolbos 永久提升经验值 |
 | **智力识别** | `Recognition.min`、`recognizable` | 所有物品设置智力要求；Hover Patch 检查 recognizable |
 | **出血** | `Limb.bleedAmount`、`blockedBleeding` | Zagustin/Blue Blood/急救包控制 |
 | **骨折/脱臼** | `Limb.boneHealTimer`、`Limb.dislocated` | 急救包加速恢复；CMS/Surv12 手术治疗 |
@@ -344,7 +345,7 @@ AI-2、力百汀、布洛芬、金星药膏、凡士林使用原生 `LiquidItemI
 
 ### 体温操控
 
-原生 `HandleBodyTemperature` 每 1 秒将体温 lerp 向 `WorldGeneration.world.ambientTemperature`（速率 `0.003 / insulation`）。SJ12/Obdolbos 的效果控制器在 `Update` 中直接修改 `body.temperature`（每秒 ±0.05°C），与原生 lerp 并行博弈。玩家可通过提高环境温度（火堆、加热器等）对抗降温。SJ9 仍硬锁定 31°C。
+原生 `HandleBodyTemperature` 每 1 秒将体温 lerp 向 `WorldGeneration.world.ambientTemperature`（速率 `0.003 / insulation`）。SJ12 的效果控制器在 `Update` 中直接修改 `body.temperature`（每秒 ±0.05°C），与原生 lerp 并行博弈。玩家可通过提高环境温度（火堆、加热器等）对抗降温。SJ9 仍硬锁定 31°C。
 
 ### 负重上限重算
 

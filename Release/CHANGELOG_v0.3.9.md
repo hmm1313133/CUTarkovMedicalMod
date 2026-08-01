@@ -29,6 +29,13 @@
 | 铝制夹板 | 18 | **15** |
 | Grizzly 急救包 | 32 | **35** |
 
+## Bug 修复
+
+### 技能等级经验增减不触发升降级
+- 修复 `SkillEffectHelper.ReduceExpDirect` 减少经验后不检查降级的问题
+- 修复 `SkillEffectHelper.AddExpDirect` 增加经验后不检查升级的问题
+- 现在两种方法在修改经验值后会调用 `UpdateExpBoundaries()` 并循环检查等级边界，正确触发等级变化
+
 ---
 
 **完整发布包**: `CUTarkovMedicalMod_v0.3.9.zip`

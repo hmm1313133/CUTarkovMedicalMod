@@ -29,13 +29,14 @@ namespace CUTarkovMedicalMod.Framework
         internal static string Description => I18n.Tr("injectorbox.desc");
 
         /// <summary>
-        /// 所有 mod 针剂的 ItemKey，用于 CanHoldItem 过滤。
+        /// 所有 mod 兴奋注射器的 ItemKey，用于 CanHoldItem 过滤。
+        /// 仅包含兴奋注射器（含 trimadol），不含 AI2（基础医疗注射器）和药品/工具。
         /// </summary>
         private static readonly HashSet<string> ModStimIds = new()
         {
             "etg_c", "mule", "sj1", "sj6", "sj9", "sj12", "propital", "pnb",
             "obdolbos", "obdolbos2", "blueblood", "xtg12", "mildronate",
-            "2a2btg", "zagustin", "r1e", "cu_morphine",
+            "2a2btg", "zagustin", "r1e", "cu_morphine", "trimadol",
         };
 
         private static Sprite? _cachedIcon;

@@ -12,7 +12,7 @@ namespace CUTarkovMedicalMod.Framework;
 
 /// <summary>
 /// M.U.L.E. 兴奋剂注射器系统。
-/// 核心机制：增加负重上限 +15，代价是持续肌肉损伤和患病。
+/// 核心机制：增加负重上限 +10，代价是持续肌肉损伤和患病。
 ///
 /// 负重系统（反编译确认）：
 /// - Body.maxEncumberance（float, public）— 负重上限，初始值 11
@@ -136,7 +136,7 @@ public static class MuleItemSystem
 
     /// <summary>
     /// M.U.L.E. 使用效果 — 由游戏原生 UseItem 系统通过 useAction 委托调用。
-    /// 激活效果控制器，负重上限 +15 持续 40 分钟，肌肉损伤 + 患病持续 25 分钟。
+    /// 激活效果控制器，负重上限 +10 持续 40 分钟，肌肉损伤 + 患病持续 25 分钟。
     /// </summary>
     private static void MuleUseAction(Body body, Item item)
     {
@@ -313,7 +313,7 @@ public sealed class MuleItemMarker : MonoBehaviour
 /// M.U.L.E. 效果控制器：
 /// 增益持续 40 分钟，减益持续 25 分钟（同时生效）。
 ///
-/// 增益（负重上限 +15）：
+/// 增益（负重上限 +10）：
 /// Body.maxEncumberance 在 HandlePeriodicChecks 中每 0.5 秒被重算覆盖。
 /// 通过 Harmony Transpiler 直接修改该赋值指令，在写入前加上 15，
 /// 确保加成只在重算时应用一次，且 overEncumberance 基于加成后的上限计算，
@@ -329,7 +329,7 @@ public sealed class MuleEffectController : MonoBehaviour
     internal const float ActivationDelay = 1f;            // 生效延迟
     internal const float BuffDuration = 2400f;            // 增益持续 40 分钟
     internal const float DebuffDuration = 1500f;           // 减益持续 25 分钟
-    internal const float CarryWeightBonus = 15f;          // 负重上限 +15
+    internal const float CarryWeightBonus = 10f;          // 负重上限 +10
     internal const float MuscleDrainPerSecond = 0.2f;      // 每秒每个肢体肌肉健康减少
     internal const float SicknessOnUse = 10f;              // 立即增加患病
     internal const float ConsciousLimit = 90f;             // 意识清醒度上限（效果期间）

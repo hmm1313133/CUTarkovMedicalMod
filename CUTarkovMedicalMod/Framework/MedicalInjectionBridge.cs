@@ -173,7 +173,8 @@ public sealed class DefaultMedicalItemGrantSink : IMedicalItemGrantSink
            || LibatineItemSystem.IsLibatineRequest(request)
            || IbuprofenItemSystem.IsIbuprofenRequest(request)
            || MultiToolItemSystem.IsMultiToolRequest(request)
-           || CmsKitItemSystem.IsCmsRequest(request);
+           || CmsKitItemSystem.IsCmsRequest(request)
+           || TrimadolItemSystem.IsTrimadolRequest(request);
 
     /// <summary>
     /// 判断是否为自定义物品（针剂 + 药品）。
@@ -413,6 +414,8 @@ public sealed class DefaultMedicalItemGrantSink : IMedicalItemGrantSink
             MultiToolItemSystem.ConfigureSpawnedItem(item, request);
         else if (CmsKitItemSystem.IsCmsRequest(request))
             CmsKitItemSystem.ConfigureSpawnedItem(item, request);
+        else if (TrimadolItemSystem.IsTrimadolRequest(request))
+            TrimadolItemSystem.ConfigureSpawnedItem(item, request);
         else if (AluSplintItemSystem.IsAluSplintRequest(request))
             AluSplintItemSystem.ConfigureSpawnedItem(item, request);
         else if (TigzresqItemSystem.IsTigzresqRequest(request))

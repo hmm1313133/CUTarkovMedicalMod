@@ -11,7 +11,7 @@ namespace CUTarkovMedicalMod.Framework;
 /// <summary>
 /// Propital 再生兴奋剂注射器系统。
 /// 效果：每秒所有肢体恢复 0.1 肌肉+表皮健康，持续 15 分钟；立即 +20 阿片剂量。
-/// 副作用：立即患病 +10；3 分钟后韧性/力量永久 -2；10 分钟后管视+颤栗持续 5 分钟。
+/// 副作用：立即患病 +10；3 分钟后韧性/力量永久 -90 经验值；10 分钟后管视+颤栗持续 5 分钟。
 /// </summary>
 public static class PropitalItemSystem
 {
@@ -319,8 +319,8 @@ public sealed class PropitalEffectController : MonoBehaviour
     internal const float StatPenaltyDelay = 180f;        // 3 分钟后触发属性惩罚
     internal const float DebuffDelay = 600f;             // 10 分钟后触发管视+震颤
     internal const float DebuffDuration = 300f;          // 管视+震颤持续 5 分钟
-    internal const int ResiliencePenalty = 2;            // 韧性等级永久 -2
-    internal const int StrengthPenalty = 2;              // 力量等级永久 -2
+    internal const int ResilienceExpPenalty = 90;             // 韧性经验值永久 -90
+    internal const int StrengthExpPenalty = 90;               // 力量经验值永久 -90
     internal const float SicknessPenalty = 10f;          // 患病 +10
     internal const float StimulantTremorIntensity = 4f;  // 兴奋剂震颤强度（miscShakeIntensity，比之前更强）
     internal const float TunnelVisionIntensity = 0.0f;   // 管视最小值（完全漆黑）
@@ -510,18 +510,17 @@ public sealed class PropitalEffectController : MonoBehaviour
     }
 
     /// <summary>
-    /// 延迟 3 分钟后触发：韧性/力量等级永久 -2（直接修改 Skills.RES/STR 整数等级）。
+    /// 延迟 3 分钟后触发：韧性/力量经验值永久 -90（直接减少经验，可能触发自然降级）。
     /// </summary>
     private void ApplyStatPenalty()
     {
         if (_body == null) return;
 
-        SkillEffectHelper.AdjustLevel(_body, SkillEffectHelper.StatRES, -ResiliencePenalty);
-        SkillEffectHelper.AdjustLevel(_body, SkillEffectHelper.StatSTR, -StrengthPenalty);
-        StimBuffIndicator.ShowOneTimeEffect(PropitalItemSystem.ItemKey, I18n.TrFmt("propital.ot.3", ResiliencePenalty, StrengthPenalty), isNegative: true);
+        SkillEffectHelper.ReduceExpDirect(_body, SkillEffectHelper.StatRES, ResilienceExpPenalty);
+        SkillEffectHelper.ReduceExpDirect(_body, SkillEffectHelper.StatSTR, StrengthExpPenalty);
+        StimBuffIndicator.ShowOneTimeEffect(PropitalItemSystem.ItemKey, I18n.TrFmt("propital.ot.3", ResilienceExpPenalty, StrengthExpPenalty), isNegative: true);
 
-        Plugin.Log.LogInfo($"[Propital] Stat penalty applied: RES -{ResiliencePenalty} (now {SkillEffectHelper.GetLevel(_body, SkillEffectHelper.StatRES)}), " +
-            $"STR -{StrengthPenalty} (now {SkillEffectHelper.GetLevel(_body, SkillEffectHelper.StatSTR)}).");
+        Plugin.Log.LogInfo($"[Propital] Stat penalty applied: RES exp -{ResilienceExpPenalty}, STR exp -{StrengthExpPenalty}.");
     }
 
     /// <summary>

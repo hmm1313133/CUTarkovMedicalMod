@@ -54,6 +54,117 @@ public static class SkillEffectHelper
     }
 
     /// <summary>
+    /// 直接减少经验值（不受 xpGainMult 倍率影响）。
+    /// 经验降低后自动检查降级：当 exp 低于当前等级下限时，降低等级并更新边界。
+    /// </summary>
+    /// <param name="body">目标身体</param>
+    /// <param name="stat">0=STR, 1=RES, 2=INT</param>
+    /// <param name="amount">减少的经验值（正数）</param>
+    /// <returns>是否成功减少</returns>
+    public static bool ReduceExpDirect(Body? body, int stat, float amount)
+    {
+        var skills = GetSkills(body);
+        if (skills == null || amount <= 0f) return false;
+        try
+        {
+            switch (stat)
+            {
+                case StatSTR:
+                    skills.expSTR -= amount;
+                    skills.UpdateExpBoundaries();
+                    while (skills.expSTR < skills.minSTR && skills.STR > 0)
+                    {
+                        skills.STR--;
+                        skills.UpdateExpBoundaries();
+                    }
+                    break;
+                case StatRES:
+                    skills.expRES -= amount;
+                    skills.UpdateExpBoundaries();
+                    while (skills.expRES < skills.minRES && skills.RES > 0)
+                    {
+                        skills.RES--;
+                        skills.UpdateExpBoundaries();
+                    }
+                    break;
+                case StatINT:
+                    skills.expINT -= amount;
+                    skills.UpdateExpBoundaries();
+                    while (skills.expINT < skills.minINT && skills.INT > 0)
+                    {
+                        skills.INT--;
+                        skills.UpdateExpBoundaries();
+                    }
+                    break;
+                default: return false;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning($"[SkillEffectHelper] ReduceExpDirect(stat={stat}, amount={amount}) failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 直接增加经验值（不受 xpGainMult 倍率影响）。
+    /// 经验增加后自动检查升级：当 exp 达到当前等级上限时，提升等级并更新边界。
+    /// </summary>
+    /// <param name="body">目标身体</param>
+    /// <param name="stat">0=STR, 1=RES, 2=INT</param>
+    /// <param name="amount">增加的经验值（正数）</param>
+    /// <returns>是否成功增加</returns>
+    public static bool AddExpDirect(Body? body, int stat, float amount)
+    {
+        var skills = GetSkills(body);
+        if (skills == null || amount <= 0f) return false;
+        try
+        {
+            switch (stat)
+            {
+                case StatSTR:
+                    skills.expSTR += amount;
+                    skills.UpdateExpBoundaries();
+                    while (skills.expSTR >= skills.maxSTR && skills.STR < 100)
+                    {
+                        skills.STR++;
+                        skills.UpdateExpBoundaries();
+                        if (skills.maxSTR <= skills.minSTR) break; // 已达最高等级
+                    }
+                    break;
+                case StatRES:
+                    skills.expRES += amount;
+                    skills.UpdateExpBoundaries();
+                    while (skills.expRES >= skills.maxRES && skills.RES < 100)
+                    {
+                        skills.RES++;
+                        skills.UpdateExpBoundaries();
+                        if (skills.maxRES <= skills.minRES) break; // 已达最高等级
+                    }
+                    break;
+                case StatINT:
+                    skills.expINT += amount;
+                    skills.UpdateExpBoundaries();
+                    while (skills.expINT >= skills.maxINT && skills.INT < 100)
+                    {
+                        skills.INT++;
+                        skills.UpdateExpBoundaries();
+                        if (skills.maxINT <= skills.minINT) break; // 已达最高等级
+                    }
+                    break;
+                default: return false;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning($"[SkillEffectHelper] AddExpDirect(stat={stat}, amount={amount}) failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
     /// 临时调整整数属性等级（直接修改 STR/RES/INT 字段）。
     /// 用于针剂的临时增益/惩罚，结束后用相反数值恢复。
     /// 

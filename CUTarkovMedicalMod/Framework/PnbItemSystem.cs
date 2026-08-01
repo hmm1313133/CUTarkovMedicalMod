@@ -11,7 +11,7 @@ namespace CUTarkovMedicalMod.Framework;
 /// <summary>
 /// PNB 兴奋剂注射器系统。
 /// 效果：指甲恢复；每秒所有肢体 +0.2 肌肉健康，持续 2 分钟；耐力恢复 +30%（RES +3），持续 5 分钟。
-/// 副作用：延迟 5 分钟后永久力量等级 -1；兴奋剂震颤持续 60 秒。
+/// 副作用：延迟 5 分钟后永久力量经验 -200；兴奋剂震颤持续 60 秒。
 /// </summary>
 public static class PnbItemSystem
 {
@@ -315,7 +315,7 @@ public sealed class PnbEffectController : MonoBehaviour
     internal const float BuffDuration = 300f;               // 肌肉愈合持续 5 分钟
     internal const float TremorDuration = 60f;              // 震颤持续 60 秒
     internal const float HealPerSecond = 0.2f;              // 每秒每个肢体肌肉恢复
-    internal const int StrengthPenalty = 1;                  // 力量等级永久 -1
+    internal const int StrengthExpPenalty = 200;             // 力量经验值永久 -200
     internal const float StimulantTremorIntensity = 4f;     // 兴奋剂震颤强度
 
     /// <summary>游戏原生 Body.clawHealth 字段反射缓存（角蛋白生长素/指甲健康）。</summary>
@@ -351,7 +351,7 @@ public sealed class PnbEffectController : MonoBehaviour
         _phaseTimer = ActivationDelay;
         _elapsed = 0f;
         _tickAccumulator = 0f;
-        _strengthPenaltyApplied = false; // 负面STR惩罚每次都触发
+        _strengthPenaltyApplied = false; // 负面STR惩罚每次都触发（经验值减少）
         enabled = true;
 
         StimBuffIndicator.ShowBuff(
@@ -449,14 +449,14 @@ public sealed class PnbEffectController : MonoBehaviour
 
         if (_phaseTimer <= 0f)
         {
-            // 触发副作用：STR -1（永久）+ 震颤 60s
+            // 触发副作用：STR 经验 -200（永久）+ 震颤 60s
             ApplyStrengthPenaltyPermanent();
             ApplyStimulantTremor();
 
             _phase = Phase.SideEffect;
             _phaseTimer = TremorDuration;
 
-            Plugin.Log.LogInfo($"[PNB] Buff ended. STR -{StrengthPenalty} permanently. Tremor active for {TremorDuration}s.");
+            Plugin.Log.LogInfo($"[PNB] Buff ended. STR exp -{StrengthExpPenalty} permanently. Tremor active for {TremorDuration}s.");
         }
     }
 
@@ -538,17 +538,16 @@ public sealed class PnbEffectController : MonoBehaviour
     }
 
     /// <summary>
-    /// 延迟 5 分钟后触发：STR -1（永久，不恢复）。
+    /// 延迟 5 分钟后触发：STR 经验 -200（永久，不恢复）。
     /// </summary>
     private void ApplyStrengthPenaltyPermanent()
     {
         if (!_strengthPenaltyApplied && _body != null)
         {
-            SkillEffectHelper.AdjustLevel(_body, SkillEffectHelper.StatSTR, -StrengthPenalty);
+            SkillEffectHelper.ReduceExpDirect(_body, SkillEffectHelper.StatSTR, StrengthExpPenalty);
             _strengthPenaltyApplied = true;
-            StimBuffIndicator.ShowOneTimeEffect(PnbItemSystem.ItemKey, I18n.TrFmt("pnb.ot.1", StrengthPenalty), isNegative: true);
-            Plugin.Log.LogInfo($"[PNB] Permanent STR -{StrengthPenalty} applied "
-                + $"(now {SkillEffectHelper.GetLevel(_body, SkillEffectHelper.StatSTR)}).");
+            StimBuffIndicator.ShowOneTimeEffect(PnbItemSystem.ItemKey, I18n.TrFmt("pnb.ot.1", StrengthExpPenalty), isNegative: true);
+            Plugin.Log.LogInfo($"[PNB] Permanent STR exp -{StrengthExpPenalty} applied.");
         }
     }
 
