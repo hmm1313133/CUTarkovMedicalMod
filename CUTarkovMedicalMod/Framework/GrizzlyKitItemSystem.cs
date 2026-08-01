@@ -123,7 +123,7 @@ public static class GrizzlyKitItemSystem
             weight = 3f,
             scaleWeightWithCondition = true,
             combineable = true,
-            value = 32,
+            value = 35,
             tags = "medicine,medical,combine,craft",
             rec = new Recognition(8),
         };
@@ -145,7 +145,7 @@ public static class GrizzlyKitItemSystem
             weight = 3f,
             scaleWeightWithCondition = true,
             useLimbAction = GrizzlyLimbAction,
-            value = 32,
+            value = 35,
             tags = "medicine,medical,combine,craft",
             rec = new Recognition(8),
         };

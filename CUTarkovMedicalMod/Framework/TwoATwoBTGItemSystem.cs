@@ -10,7 +10,7 @@ namespace CUTarkovMedicalMod.Framework;
 
 /// <summary>
 /// 2A2-(b-TG) 兴奋剂注射器系统。
-/// 效果：负重上限 +7u 持续 20min；心情立即 +5。
+/// 效果：负重上限 +4u 持续 20min；心情立即 +5。
 /// 副作用：每秒 -0.1 水分，持续 15min。
 /// </summary>
 public static class TwoATwoBTGItemSystem
@@ -85,7 +85,7 @@ public static class TwoATwoBTGItemSystem
             clone.description = Description;
             clone.category = "ModStim";
             clone.weight = 0.1f;
-            clone.value = 14;
+            clone.value = 15;
             clone.usable = true;
             clone.usableOnLimb = false;
             clone.usableWithLMB = false;
@@ -127,7 +127,7 @@ public static class TwoATwoBTGItemSystem
         try { body.DropItem(item); } catch { }
         UnityEngine.Object.Destroy(item.gameObject);
 
-        Plugin.Log.LogInfo("Applied 2A2-(b-TG): carry weight +7, mood +5, water drain -0.1/s activated.");
+        Plugin.Log.LogInfo("Applied 2A2-(b-TG): carry weight +4, mood +5, water drain -0.1/s activated.");
     }
 
     #region Helper Methods
@@ -146,7 +146,7 @@ public static class TwoATwoBTGItemSystem
             destroyAtZeroCondition = true,
             scaleWeightWithCondition = false,
             weight = 0.1f,
-            value = 14,
+            value = 15,
             tags = "drug,medicine,medical,stim,combine,craft"
         };
         info.SetTags();
@@ -287,7 +287,7 @@ public sealed class TwoATwoBTGItemMarker : MonoBehaviour
 
 /// <summary>
 /// 2A2-(b-TG) 效果控制器：
-/// 增益期（1200s / 20min）：负重上限 +7u
+/// 增益期（1200s / 20min）：负重上限 +4u
 /// 副作用（900s / 15min）：每秒 -0.1 水分（前 15 分钟与增益并存）
 /// 立即：心情 +5
 /// </summary>
@@ -303,7 +303,7 @@ public sealed class TwoATwoBTGEffectController : MonoBehaviour
     internal const float ActivationDelay = 1f;
     internal const float BuffDuration = 1200f;              // 20 分钟
     internal const float DrainDuration = 900f;              // 15 分钟水分消耗
-    internal const float CarryWeightBonus = 7f;             // 负重上限 +7u
+    internal const float CarryWeightBonus = 4f;             // 负重上限 +4u
     internal const float MoodBoost = 5f;                    // 心情 +5
     internal const float WaterDrainPerSec = 0.1f;           // 每秒消耗水分
 

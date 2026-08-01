@@ -107,7 +107,7 @@ public static class EtgCItemSystem
             clone.description = EtgDescription;
             clone.category = "ModStim";
             clone.weight = 0.1f;
-            clone.value = 32;
+            clone.value = 29;
             clone.usable = true;
             clone.usableOnLimb = false;
             clone.usableWithLMB = false;
@@ -174,7 +174,7 @@ public static class EtgCItemSystem
             destroyAtZeroCondition = true,
             scaleWeightWithCondition = false,
             weight = 0.1f,
-            value = 32,
+            value = 29,
             tags = "drug,medicine,medical,stim,combine,craft",
             rec = new Recognition(13)
         };
@@ -406,7 +406,7 @@ public sealed class EtgStimItemMarker : MonoBehaviour
 
 /// <summary>
 /// ETG-c 效果控制器：每秒每部位恢复 2 点肌肉健康度，血容量向 5.00L 移动 50ml，持续 60 秒。
-/// 60 秒后进入 20 秒负面效果：每秒 -1 饱食度与水份，胸口 +15 疼痛。
+/// 60 秒后进入 20 秒负面效果：每秒 -1 饱食度与水份，胸口 +15 疼痛，力量经验 -200 永久。
 /// </summary>
 public sealed class EtgStimEffectController : MonoBehaviour
 {
@@ -420,6 +420,7 @@ public sealed class EtgStimEffectController : MonoBehaviour
     private const float DebuffHungerDrain = 1f;
     private const float DebuffThirstDrain = 1f;
     private const float DebuffChestPain = 40f;
+    private const float StrengthExpPenalty = 200f;         // 副作用：STR 经验值永久 -200
 
     private Body? _body;
     private float _remaining;
@@ -549,7 +550,9 @@ public sealed class EtgStimEffectController : MonoBehaviour
         _debuffRemaining = DebuffDurationSeconds;
         _accumulator = 0f;
         ApplyChestPain();
-        Plugin.Log.LogInfo("ETG-c debuff phase started: -1 hunger/thirst per second, +40 chest pain for 20s.");
+        SkillEffectHelper.ReduceExpDirect(_body, SkillEffectHelper.StatSTR, StrengthExpPenalty);
+        StimBuffIndicator.ShowOneTimeEffect(EtgCItemSystem.EtgItemKey, I18n.TrFmt("etg_c.ot.2", StrengthExpPenalty), isNegative: true);
+        Plugin.Log.LogInfo($"ETG-c debuff phase started: -1 hunger/thirst per second, +40 chest pain for 20s, STR exp -{StrengthExpPenalty} permanent.");
     }
 
     private void ApplyChestPain()

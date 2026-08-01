@@ -11,7 +11,7 @@ namespace CUTarkovMedicalMod.Framework;
 /// <summary>
 /// SJ6 TGLabs 战斗兴奋剂注射器系统。
 /// 效果：耐力上限 +20%、耐力恢复 +120%（直接操作 Body.stamina），持续 15 分钟。
-/// 副作用：立即 +25 患病；延迟 10 分钟管视效应 + 颤栗，持续 5 分钟。
+/// 副作用：立即 +25 患病；延迟 10 分钟管视效应 + 颤栗，持续 5 分钟；15 分钟后力量/韧性经验 -90 永久。
 /// </summary>
 public static class SJ6ItemSystem
 {
@@ -91,7 +91,7 @@ public static class SJ6ItemSystem
             clone.description = Description;
             clone.category = "ModStim";
             clone.weight = 0.1f;
-            clone.value = 17;
+            clone.value = 20;
             clone.usable = true;
             clone.usableOnLimb = false;
             clone.usableWithLMB = false;
@@ -156,7 +156,7 @@ public static class SJ6ItemSystem
             destroyAtZeroCondition = true,
             scaleWeightWithCondition = false,
             weight = 0.1f,
-            value = 17,
+            value = 20,
             tags = "drug,medicine,medical,stim,combine,craft"
         };
         info.SetTags();
@@ -316,6 +316,8 @@ public sealed class SJ6EffectController : MonoBehaviour
     internal const float SpeedBoost = 0.20f;                 // 移动速度 +20%（stimulantMultiplier）
     internal const float JumpBoost = 0.20f;                  // 跳跃速度 +20%（jumpSpeed）
     internal const float SicknessOnUse = 25f;                // 立即患病 +25
+    internal const float StrengthExpPenalty = 90f;           // 副作用：STR 经验值永久 -90
+    internal const float ResilienceExpPenalty = 90f;         // 副作用：RES 经验值永久 -90
     internal const float DebuffDelay = 600f;                 // 10 分钟后触发管视+震颤
     internal const float DebuffDuration = 300f;              // 管视+震颤持续 5 分钟
     internal const float StimulantTremorIntensity = 4f;      // 兴奋剂震颤强度（miscShakeIntensity）
@@ -500,6 +502,12 @@ public sealed class SJ6EffectController : MonoBehaviour
 
         if (_phaseTimer <= 0f)
         {
+            // 增益结束后永久降低 STR/RES 经验值
+            SkillEffectHelper.ReduceExpDirect(_body, SkillEffectHelper.StatSTR, StrengthExpPenalty);
+            SkillEffectHelper.ReduceExpDirect(_body, SkillEffectHelper.StatRES, ResilienceExpPenalty);
+            StimBuffIndicator.ShowOneTimeEffect(SJ6ItemSystem.ItemKey, I18n.TrFmt("sj6.ot.2", StrengthExpPenalty, ResilienceExpPenalty), isNegative: true);
+            Plugin.Log.LogInfo($"[SJ6] Buff ended. STR exp -{StrengthExpPenalty}, RES exp -{ResilienceExpPenalty} permanent.");
+
             _phase = Phase.Idle;
             _tunnelTremorActive = false;
             _tunnelTremorRemaining = 0f;

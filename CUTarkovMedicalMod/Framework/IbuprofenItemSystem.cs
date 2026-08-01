@@ -15,7 +15,7 @@ namespace CUTarkovMedicalMod.Framework;
 /// 布洛芬止痛药系统。
 /// 非甾体抗炎药（NSAID），用于治疗疼痛、发烧和炎症。对犬科动物毒性较大。
 /// 液体药品，容器 10ml，每次使用 2ml（5 次）。
-/// 效果：抵抗力+50持续7分钟；1分钟内感染线性减少到15%；体温-2°C；耐力恢复+20%持续7分钟。
+/// 效果：抵抗力+100持续7分钟；1分钟内感染线性减少到10%（降低90%）；体温-2°C；耐力恢复+20%持续7分钟。
 /// 副作用：心情-3；第7、10分钟各有10%概率呕吐。
 /// 过量：10分钟内服用第二次→延迟1分钟后1分钟内胸头疼痛+70、肌肉-50；2分钟后每秒-2大脑完整度持续2分钟。
 /// 模式：物品栏饮用（useAction）。
@@ -35,7 +35,7 @@ public static class IbuprofenItemSystem
     // 效果常量
     private const float ImmunityDuration = 420f;      // 7 分钟
     internal const float InfectionReduceDuration = 60f; // 1 分钟
-    internal const float InfectionTargetRatio = 0.15f;  // 减少到 15%
+    internal const float InfectionTargetRatio = 0.1f;  // 减少到 10%（降低90%）
     private const float TempReduce = 2f;               // 体温 -2°C
     internal const float PainReduceDuration = 30f;      // 半分钟
     internal const float PainTargetRatio = 0.3f;        // 疼痛减少到 30%
@@ -264,8 +264,8 @@ public static class IbuprofenItemSystem
                 if (body == null) return;
 
                 // === 立即效果 ===
-                // 1) 抵抗力 +50 持续 7 分钟（通过 ImmunityBonusManager，支持多来源叠加）
-                ImmunityBonusManager.AddBonus(body, 50f, ImmunityDuration, ItemKey);
+                // 1) 抵抗力 +100 持续 7 分钟（通过 ImmunityBonusManager，支持多来源叠加）
+                ImmunityBonusManager.AddBonus(body, 100f, ImmunityDuration, ItemKey);
 
                 // 4) 耐力恢复 +20% 持续 7 分钟（通过 StaminaBonusManager，支持多来源叠加）
                 StaminaBonusManager.AddBonus(body, StaminaRecoveryBonus, StaminaRecoveryDuration, ItemKey);
@@ -276,7 +276,7 @@ public static class IbuprofenItemSystem
                 // === 延迟效果（通过效果控制器处理）===
                 IbuprofenEffectController.Attach(body).Activate();
 
-                Plugin.Log.LogInfo($"[Ibuprofen] Effects applied: immunity+50 for {ImmunityDuration}s, sepsis-20, happiness-{HappinessCost}.");
+                Plugin.Log.LogInfo($"[Ibuprofen] Effects applied: immunity+100 for {ImmunityDuration}s, sepsis-20, happiness-{HappinessCost}.");
             };
     }
 
@@ -470,7 +470,7 @@ public sealed class IbuprofenItemMarker : MonoBehaviour
 
 /// <summary>
 /// 布洛芬效果控制器。
-/// 正常效果：1分钟内感染减少到15%；第7/10分钟各有10%概率呕吐；7分钟后清除免疫力。
+/// 正常效果：1分钟内感染减少到10%（降低90%）；第7/10分钟各有10%概率呕吐；7分钟后清除免疫力。
 /// 过量效果（10分钟内第二次服用）：
 ///   t=60-120s: 胸部头部疼痛+70、肌肉-50（线性）
 ///   t=120-240s: 每秒-2大脑完整度

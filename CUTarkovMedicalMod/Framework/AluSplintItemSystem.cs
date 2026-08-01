@@ -19,7 +19,7 @@ namespace CUTarkovMedicalMod.Framework
         public const string BaseGameItemId = "splint";
 
         internal const float Weight = 0.8f;
-        internal const int ItemValue = 18;
+        internal const int ItemValue = 15;
         internal const int RecognitionLevel = 4;
 
         private const float SplintDurationMinutes = 5f;

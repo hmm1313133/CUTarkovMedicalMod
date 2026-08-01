@@ -15,7 +15,7 @@ namespace CUTarkovMedicalMod.Framework;
 /// 凡士林药膏系统。
 /// 多用途软膏，防水和润滑特性。
 /// 液体药膏，容器 10ml，每次使用 2ml（5 次）。
-/// 效果：脏污度 -2，表皮健康度 +5。
+/// 效果：脏污度 -2，表皮健康度 +10。
 /// 特殊效果：在左/右手使用时，爪子健康值 +10。
 /// 模板：基于原版 bruisekit（Pattern C: LiquidItemInfo + ApplyToLimb）。
 /// </summary>
@@ -33,7 +33,7 @@ public static class VaselineItemSystem
 
     // 效果常量
     private const float DirtReduce = 2f;         // 脏污度 -2
-    private const float SkinHeal = 5f;           // 表皮 +5
+    private const float SkinHeal = 10f;           // 表皮 +10
     private const float ClawHealOnArm = 10f;     // 爪子 +10（仅手臂）
 
     // 纯白色
@@ -247,7 +247,7 @@ public static class VaselineItemSystem
                 // 1) 脏污度 -2
                 body.dirtyness = Mathf.Max(0f, body.dirtyness - DirtReduce);
 
-                // 2) 表皮健康度 +5
+                // 2) 表皮健康度 +10
                 limb.skinHealth = Mathf.Min(100f, limb.skinHealth + SkinHeal);
 
                 // 3) 特殊效果：在手臂（左/右手）使用时，爪子健康值 +10

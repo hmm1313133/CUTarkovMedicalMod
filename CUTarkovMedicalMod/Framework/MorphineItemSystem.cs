@@ -94,7 +94,7 @@ public static class MorphineItemSystem
             clone.description = Description;
             clone.category = "ModStim";
             clone.weight = 0.1f;
-            clone.value = 12;
+            clone.value = 10;
             clone.usable = true;
             clone.usableOnLimb = false;
             clone.usableWithLMB = false;
@@ -167,7 +167,7 @@ public static class MorphineItemSystem
             destroyAtZeroCondition = true,
             scaleWeightWithCondition = false,
             weight = 0.1f,
-            value = 12,
+            value = 10,
             tags = "drug,medicine,medical,painkiller,narcotic,stim,combine,craft"
         };
         info.SetTags();
