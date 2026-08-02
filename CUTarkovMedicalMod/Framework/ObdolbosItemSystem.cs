@@ -299,19 +299,19 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     private enum Outcome
     {
         None,
-        GodMode,          // 10/115: 血容量恢复 + 肢体修复 + 脑健康 + 永久技能
+        GodMode,          // 10/115: 天神下凡 - 全方位修复 + 延迟昏迷
         MindWipe,         // 15/115: 精神抹除
         PhysRecovery,     // 15/115: 吃喝回复 + 体温降低 10min
         BrainDamage,      // 15/115: 脑组织 -25
         InstantDeath,     // 15/115: 大脑归零
         MetabolicChaos,   // 15/115: 吃喝消耗 + 减重 + 升温 30s
         CombatStim,       // 15/115: +20% 移动/跳跃速度 20min（可叠加）
-        Radioactive,      // 15/115: 辐射+10 + 患病+30 + 永久 INT+5
+        Radioactive,      // 15/115: 辐射+10 + 患病+30 + 永久智力经验+600
     }
 
     // 效果持续时间常量
     private const float ActivationDelay = 5f;
-    private const float GodModeDuration = 30f;
+    private const float GodModeDuration = 630f;        // 10min + 30s (延迟昏迷)
     private const float PhysRecoveryDuration = 600f;    // 10 分钟
     private const float MetabolicDuration = 30f;
     private const float CombatStimDuration = 1200f;     // 20 分钟
@@ -324,6 +324,22 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     private bool _outcomeApplied;
     private bool _combatStimActive;
     private float _tickAccumulator;
+    // GodMode 子计时器与初始值
+    private float _godModeElapsed;
+    private float _godModeBloodVolAcc;     // 血容量恢复累加器
+    private float _godModeBrainInitial;    // 脑组织初始值
+    private float _godModeClearInitStroke;
+    private float _godModeClearInitFibr;
+    private float _godModeClearInitRad;
+    private float _godModeClearInitToxin;
+    private float _godModeClearInitHearing;
+    private float _godModeClearInitSick;
+    private float _godModeClearInitSepsis;
+    private Dictionary<Limb, float>? _godModeClearInitInf;
+    private float _godModeWeightAcc;       // 体重减轻累加器
+    private bool _godModeCommaTriggered;   // 延迟昏迷已触发
+    private float _godModeCommaElapsed;    // 昏迷计时
+    private float _godModeStaminaInitial;  // 精力初始值
     private float _initialTemp;        // 注射时的体温，温度偏移以此为准
     private string _instanceKey = "";        // 本实例的唯一 key
     private static int _nextInstanceId;
@@ -487,38 +503,87 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     }
 
     /// <summary>
-    /// 天神下凡：所有非断肢肌肉/表皮 +50, 脑组织 +40, STR/INT/RES 永久 +600 经验值。
-    /// 血容量回复 (50ml/s × 30s) 在 Update 循环中处理。
+    /// 天神下凡：全方位修复 + 延迟昏迷。
+    /// 瞬时：肢体肌肉/表皮+70，技能经验+600，心情+20，阿片+25，血氧=100%，血液粘稠度=0，免疫力+100% 5min。
+    /// 持续30s：血容量+50ml/s，脑组织线性+50，饱食/水分+2/s(上限120)。
+    /// 持续60s：中风/纤颤/辐射/毒素/听力/患病/感染/败血症线性降至0，心脏起搏。
+    /// 持续20s：体重-0.1kg/s。
+    /// 持续3min：体温趋向37°C(±0.2°C/s)。
+    /// 延迟10min：精力30s内线性降至0(昏迷)。
     /// </summary>
     private void ApplyGodMode()
     {
         if (_body == null) return;
 
-        // 肢体修复
+        // === 瞬时效果 ===
         var limbs = _body.limbs;
+
+        // 1) 肢体肌肉/表皮 +70
         if (limbs != null)
         {
             foreach (var limb in limbs)
             {
                 if (limb == null || limb.dismembered) continue;
-                limb.muscleHealth = Mathf.Min(100f, limb.muscleHealth + 50f);
-                limb.skinHealth = Mathf.Min(100f, limb.skinHealth + 50f);
+                limb.muscleHealth = Mathf.Min(100f, limb.muscleHealth + 70f);
+                limb.skinHealth = Mathf.Min(100f, limb.skinHealth + 70f);
             }
         }
 
-        // 脑组织修复
-        _body.brainHealth = Mathf.Min(100f, _body.brainHealth + 40f);
-
-        // 永久技能提升（经验值）
+        // 2) 永久技能经验 +600
         SkillEffectHelper.AddExpDirect(_body, SkillEffectHelper.StatSTR, 600f);
         SkillEffectHelper.AddExpDirect(_body, SkillEffectHelper.StatINT, 600f);
         SkillEffectHelper.AddExpDirect(_body, SkillEffectHelper.StatRES, 600f);
 
-        // 肢体修复、脑组织、技能提升均为一次性永久效果
+        // 3) 心情 +20
+        _body.happiness = Mathf.Min(100f, _body.happiness + 20f);
+
+        // 4) 阿片影响 +25
+        var pk = _body.GetComponent<Painkillers>();
+        if (pk == null) pk = _body.gameObject.AddComponent<Painkillers>();
+        pk.opiateAmount += 25f;
+
+        // 5) 血氧 = 100%
+        _body.bloodOxygen = 100f;
+
+        // 6) 血液粘稠度 = 0
+        _body.bloodViscosity = 0f;
+
+        // 7) 免疫力 +100% 持续 5 分钟
+        ImmunityBonusManager.AddBonus(_body, 100f, 300f, _instanceKey);
+
+        // === 记录初始值（用于线性恢复/清除）===
+        _godModeElapsed = 0f;
+        _godModeBloodVolAcc = 0f;
+        _godModeWeightAcc = 0f;
+        _godModeBrainInitial = _body.brainHealth;
+
+        _godModeClearInitStroke = _body.strokeAmount;
+        _godModeClearInitFibr = _body.fibrillationProgress;
+        _godModeClearInitRad = _body.radiationSickness;
+        _godModeClearInitToxin = _body.venomTotal;
+        _godModeClearInitHearing = _body.hearingLoss;
+        _godModeClearInitSick = _body.sicknessAmount;
+        _godModeClearInitSepsis = _body.septicShock;
+
+        _godModeClearInitInf = new Dictionary<Limb, float>();
+        if (limbs != null)
+        {
+            foreach (var limb in limbs)
+            {
+                if (limb == null || limb.dismembered) continue;
+                _godModeClearInitInf[limb] = limb.infectionAmount;
+            }
+        }
+
+        _godModeCommaTriggered = false;
+        _godModeCommaElapsed = 0f;
+        _godModeStaminaInitial = _body.stamina;
+
+        // 通知
         StimBuffIndicator.ShowOneTimeEffect(_instanceKey, I18n.Tr("obdolbos.ot.0"));
         StimBuffIndicator.ShowOneTimeEffect(_instanceKey, I18n.Tr("obdolbos.ot.1"));
 
-        Plugin.Log.LogInfo("[Obdolbos] 天神下凡: limbs+50 muscle/skin, brain+40, STR/INT/RES exp+600 permanent.");
+        Plugin.Log.LogInfo("[Obdolbos] 天神下凡 activated: full restoration + all buffs for 630s, delayed coma at 10min.");
     }
 
     /// <summary>
@@ -633,17 +698,17 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     }
 
     /// <summary>
-    /// 放射性污染：辐射 +10Gy、患病 +30、永久 INT +5。
+    /// 放射性污染：辐射 +10Gy、患病 +30、永久智力经验 +600。
     /// </summary>
     private void ApplyRadioactive()
     {
         if (_body == null) return;
         _body.radiationSickness += 33f;   // ≈ 显示 +10Gy（内部单位~3.3:1）
         _body.sicknessAmount += 30f;
-        SkillEffectHelper.AdjustLevel(_body, SkillEffectHelper.StatINT, 5);
+        SkillEffectHelper.AddExpDirect(_body, SkillEffectHelper.StatINT, 600f);
         StimBuffIndicator.ShowOneTimeEffect(_instanceKey, I18n.Tr("obdolbos.ot.7"), isNegative: true);
         StimBuffIndicator.ShowOneTimeEffect(_instanceKey, I18n.Tr("obdolbos.ot.8"));
-        Plugin.Log.LogInfo($"[Obdolbos] 放射性污染: radiation +10Gy (now {_body.radiationSickness:F1}), sickness +30, INT +5 permanent.");
+        Plugin.Log.LogInfo($"[Obdolbos] 放射性污染: radiation +10Gy (now {_body.radiationSickness:F1}), sickness +30, INT exp+600 permanent.");
     }
 
     #endregion
@@ -683,18 +748,115 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     }
 
     /// <summary>
-    /// 天神下凡 Tick：血容量每秒 +50ml（2.0单位/s），仅当血容量低于满血时恢复。
-    /// 游戏刻度：-100=0L, 100=5L, 1单位=25ml。
+    /// 天神下凡 Tick：多阶段持续效果。
+    /// 0-30s: 血容量+50ml/s, 脑组织线性+50, 饱食/水分+2/s(上限120)
+    /// 0-60s: 负面效果线性降至0, 心脏起搏
+    /// 0-20s: 体重-0.1kg/s
+    /// 0-180s: 体温趋向37°C
+    /// 600s+: 精力30s内降至0(昏迷)
     /// </summary>
     private void TickGodMode()
     {
-        if (_body!.bloodVolume >= 100f) return;   // 已满则不操作
+        if (_body == null) return;
 
-        _tickAccumulator += Time.deltaTime;
-        while (_tickAccumulator >= 1f)
+        float dt = Time.deltaTime;
+        _godModeElapsed += dt;
+
+        // === 1. 血容量每秒+50ml (2.0单位/s) 持续30s ===
+        if (_godModeElapsed < 30f)
         {
-            _tickAccumulator -= 1f;
-            _body.bloodVolume = Mathf.Min(100f, _body.bloodVolume + 2f);
+            _godModeBloodVolAcc += dt;
+            while (_godModeBloodVolAcc >= 1f)
+            {
+                _godModeBloodVolAcc -= 1f;
+                _body.bloodVolume = Mathf.Min(100f, _body.bloodVolume + 2f);
+            }
+        }
+
+        // === 2. 脑组织30s内线性增加50 ===
+        if (_godModeElapsed < 30f)
+        {
+            float progress = _godModeElapsed / 30f;
+            _body.brainHealth = Mathf.Min(100f, _godModeBrainInitial + 50f * progress);
+        }
+
+        // === 3. 饱食/水分每秒+2(上限120) 持续30s ===
+        if (_godModeElapsed < 30f)
+        {
+            _body.hunger = Mathf.Min(120f, _body.hunger + 2f * dt);
+            _body.thirst = Mathf.Min(120f, _body.thirst + 2f * dt);
+        }
+
+        // === 4. 负面效果60s内线性降至0 ===
+        if (_godModeElapsed < 60f)
+        {
+            float ratio = 1f - _godModeElapsed / 60f;
+            _body.strokeAmount = _godModeClearInitStroke * ratio;
+            _body.fibrillationProgress = _godModeClearInitFibr * ratio;
+            _body.fibrillationForced = false;
+            _body.radiationSickness = _godModeClearInitRad * ratio;
+            _body.venomTotal = _godModeClearInitToxin * ratio;
+            _body.hearingLoss = _godModeClearInitHearing * ratio;
+            _body.sicknessAmount = _godModeClearInitSick * ratio;
+            _body.septicShock = _godModeClearInitSepsis * ratio;
+
+            if (_godModeClearInitInf != null)
+            {
+                foreach (var kvp in _godModeClearInitInf)
+                {
+                    if (kvp.Key == null || kvp.Key.dismembered) continue;
+                    kvp.Key.infectionAmount = kvp.Value * ratio;
+                }
+            }
+        }
+
+        // === 5. 心脏起搏：若心脏停搏则起搏 ===
+        if (_body.inCardiacArrest)
+        {
+            _body.fibrillationProgress = 0f;
+            _body.fibrillationForced = false;
+            _body.heartRate = 72f;
+        }
+
+        // === 6. 体重每秒-0.1kg 持续20s ===
+        if (_godModeElapsed < 20f)
+        {
+            _godModeWeightAcc += dt;
+            while (_godModeWeightAcc >= 1f)
+            {
+                _godModeWeightAcc -= 1f;
+                _body.weightOffset -= 0.3f;  // 3:1 比例
+            }
+        }
+
+        // === 7. 体温趋向37°C (±0.2°C/s) 持续3min ===
+        if (_godModeElapsed < 180f)
+        {
+            float diff = 37f - _body.temperature;
+            if (Mathf.Abs(diff) > 0.01f)
+            {
+                float step = Mathf.Sign(diff) * 0.2f * dt;
+                if (Mathf.Abs(step) >= Mathf.Abs(diff))
+                    _body.temperature = 37f;
+                else
+                    _body.temperature += step;
+            }
+        }
+
+        // === 8. 延迟10分钟后精力30s内线性降至0（昏迷）===
+        if (_godModeElapsed >= 600f && !_godModeCommaTriggered)
+        {
+            _godModeCommaTriggered = true;
+            _godModeCommaElapsed = 0f;
+            _godModeStaminaInitial = _body.stamina;
+            Plugin.Log.LogInfo("[Obdolbos] 天神下凡: Delayed coma starting (stamina -> 0 over 30s).");
+        }
+
+        if (_godModeCommaTriggered && _godModeCommaElapsed < 30f)
+        {
+            _godModeCommaElapsed += dt;
+            float comaProgress = Mathf.Clamp01(_godModeCommaElapsed / 30f);
+            _body.stamina = Mathf.Lerp(_godModeStaminaInitial, 0f, comaProgress);
         }
     }
 
@@ -738,6 +900,11 @@ public sealed class ObdolbosEffectController : MonoBehaviour
                 _body.stimulantMultiplier = Mathf.Max(0f, _body.stimulantMultiplier - CombatStimSpeedBonus);
             _body.jumpSpeed /= (1f + CombatStimJumpBonus);
             _combatStimActive = false;
+        }
+        // 清除天神下凡的免疫力加成
+        if (_outcome == Outcome.GodMode && _body != null)
+        {
+            ImmunityBonusManager.ClearBonus(_body, _instanceKey);
         }
         _outcome = Outcome.None;
         _outcomeApplied = false;
@@ -786,6 +953,11 @@ public sealed class ObdolbosEffectController : MonoBehaviour
                 _body.stimulantMultiplier = Mathf.Max(0f, _body.stimulantMultiplier - CombatStimSpeedBonus);
             _body.jumpSpeed /= (1f + CombatStimJumpBonus);
             _combatStimActive = false;
+        }
+        // 安全清除天神下凡的免疫力加成
+        if (_body != null && !string.IsNullOrEmpty(_instanceKey))
+        {
+            ImmunityBonusManager.ClearBonus(_body, _instanceKey);
         }
     }
 
