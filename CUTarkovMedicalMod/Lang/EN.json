@@ -55,7 +55,7 @@
     "mule.ot.1": "Sickness +10",
 
     "propital.name": "Propital Regenerative Stimulant [Propital]",
-    "propital.desc": "Military drug. Stimulates regenerative processes by increasing biosynthesis of purine and pyrimidine bases, RNA, and functional enzymatic cellular elements. However, it has long-term side effects. Only to be used by qualified physicians and medical personnel. Labeled 'TerraGroup Labs'.\n\n<color=#54ff9f>Effect: Restores 0.1 skin and muscle health to all limbs per second for 15 minutes; moderate opioid influence.</color>\n<color=#ff6666>Side effect: +10 sickness; after 3 min, permanent -2 resilience/strength; after 10 min, severe tunnel vision and tremors for 5 minutes.</color>",
+    "propital.desc": "Military drug. Stimulates regenerative processes by increasing biosynthesis of purine and pyrimidine bases, RNA, and functional enzymatic cellular elements. However, it has long-term side effects. Only to be used by qualified physicians and medical personnel. Labeled 'TerraGroup Labs'.\n\n<color=#54ff9f>Effect: Restores 0.1 skin and muscle health to all limbs per second for 15 minutes; moderate opioid influence.</color>\n<color=#ff6666>Side effect: +10 sickness; after 3 min, permanent -90 resilience/strength exp; after 10 min, severe tunnel vision and tremors for 5 minutes.</color>",
     "propital.buff": "Propital",
     "propital.buff_side": "Propital(Side Effect)",
     "propital.pos.0": "All limb regeneration",
@@ -88,7 +88,7 @@
     "sj1.ot.2": "Opioid pain relief +5",
 
     "pnb.name": "PNB Stimulant [PNB]",
-    "pnb.desc": "Codename PNB. Short-term activation of internal muscles into a hyperosmotic state, reducing physical damage taken. Also increases protein synthesis rate, accelerating tissue recovery. Used at critical moments in combat to boost performance. Special forces only. Has side effects. Labeled 'TerraGroup Labs'.\n\n<color=#54ff9f>Effect: Repairs and prevents nail damage; restores 0.2 muscle health to all limbs per second for 2 min.</color>\n<color=#ff6666>Side effect: After 5 min, permanent -1 strength; stimulant tremors for 1 min.</color>",
+    "pnb.desc": "Codename PNB. Short-term activation of internal muscles into a hyperosmotic state, reducing physical damage taken. Also increases protein synthesis rate, accelerating tissue recovery. Used at critical moments in combat to boost performance. Special forces only. Has side effects. Labeled 'TerraGroup Labs'.\n\n<color=#54ff9f>Effect: Repairs and prevents nail damage; restores 0.2 muscle health to all limbs per second for 2 min.</color>\n<color=#ff6666>Side effect: After 5 min, permanent -200 strength exp; stimulant tremors for 1 min.</color>",
     "pnb.buff": "PNB",
     "pnb.buff_alt": "PNB(Healing)",
     "pnb.buff_alt2": "PNB(Sustained)",
@@ -129,7 +129,7 @@
     "obdolbos.ot.8": "INT+5 permanent",
 
     "sj9.name": "SJ9 TGLabs Body Temp Suppressant [SJ9]",
-    "sj9.desc": "Custom-made for special forces personnel. It can lower body temperature in a short time, significantly slowing metabolism. Using SJ9 can significantly reduce heat emitted to the environment while maintaining safe metabolic levels. Used for night operations, making the body nearly invisible to thermal imaging.\n\n<color=#54ff9f>Effect: Body temperature locked at 31°C for 20 minutes (can be used during hypothermia to maintain minimum body temp).</color>\n<color=#ff6666>Side effect: Immediate +15 sickness; permanent -2 resilience; after 10 min, continuous chest pain and -0.2 chest muscle/s for 10 min.</color>",
+    "sj9.desc": "Custom-made for special forces personnel. It can lower body temperature in a short time, significantly slowing metabolism. Using SJ9 can significantly reduce heat emitted to the environment while maintaining safe metabolic levels. Used for night operations, making the body nearly invisible to thermal imaging.\n\n<color=#54ff9f>Effect: Body temperature locked at 31°C for 20 minutes (can be used during hypothermia to maintain minimum body temp).</color>\n<color=#ff6666>Side effect: Immediate +15 sickness; permanent -200 resilience exp; after 10 min, continuous chest pain and -0.2 chest muscle/s for 10 min.</color>",
     "sj9.buff": "SJ9",
     "sj9.pos.0": "Body temp locked at 31°C",
     "sj9.neg.0": "Chest pain +15",
