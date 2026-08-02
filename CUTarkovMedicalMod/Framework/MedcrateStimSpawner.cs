@@ -31,6 +31,9 @@ public static class MedcrateStimSpawner
         (ZagustinItemSystem.ItemKey, 5),
         (Xtg12ItemSystem.ItemKey, 5),
         (TwoATwoBTGItemSystem.ItemKey, 5),
+        (AdrenalineItemSystem.ItemKey, 4),
+        (P22ItemSystem.ItemKey, 5),
+        (ThreeBTGItemSystem.ItemKey, 7),
     };
 
     private static readonly int TotalWeight;
@@ -186,6 +189,12 @@ public static class MedcrateStimSpawner
             Obdolbos2ItemSystem.ConfigureSpawnedItem(item, req);
         else if (R1EItemSystem.IsR1ERequest(req))
             R1EItemSystem.ConfigureSpawnedItem(item, req);
+        else if (AdrenalineItemSystem.IsAdrenalineRequest(req))
+            AdrenalineItemSystem.ConfigureSpawnedItem(item, req);
+        else if (P22ItemSystem.IsP22Request(req))
+            P22ItemSystem.ConfigureSpawnedItem(item, req);
+        else if (ThreeBTGItemSystem.Is3BTGRequest(req))
+            ThreeBTGItemSystem.ConfigureSpawnedItem(item, req);
         else
         {
             item.id = itemKey;

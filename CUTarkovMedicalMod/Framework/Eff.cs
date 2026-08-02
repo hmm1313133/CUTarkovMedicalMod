@@ -27,21 +27,26 @@ public static class Eff
         var l = new List<ESD>();
         foreach (var kv in Ctrl)
         {
-            var c = b.gameObject.GetComponent(kv.Value); if (c == null || c is not MonoBehaviour mc) continue;
-            if (!mc.enabled) continue;
-            var d = new ESD { cn = kv.Value.FullName, r = RF(mc, "_remaining"), pt = RF(mc, "_phaseTimer"), br = RF(mc, "_buffRemaining"), dr = RF(mc, "_debuffRemaining"), el = RF(mc, "_elapsed"), sr = RF(mc, "_sideEffectRemaining") > 0f ? RF(mc, "_sideEffectRemaining") : RF(mc, "_sideEffectTimer"), it = RF(mc, "_initialTemp") };
-            if (d.r <= 0f && d.pt <= 0f && d.br <= 0f) d.r = RF(mc, "_timer");
-            var pf = kv.Value.GetField("_phase", BindingFlags.NonPublic | BindingFlags.Instance); if (pf != null) d.p = (int)(pf.GetValue(mc) ?? 0);
-            // 控制器无 _phase 字段时，用 p 编码 _sideEffectStarted（SJ9/Blueblood）
-            if (pf == null) { var ssf = kv.Value.GetField("_sideEffectStarted", BindingFlags.NonPublic | BindingFlags.Instance); if (ssf != null) d.p = (bool)(ssf.GetValue(mc) ?? false) ? 1 : 0; }
-            // Obdolbos: 序列化 _outcome (enum->int) 和 _outcomeApplied (bool->int)
-            d.o = RI(mc, "_outcome"); d.oa = RB(mc, "_outcomeApplied");
-            // Obdolbos2: 序列化 _buffStarted, _sideEffectActive, _sideEffectCompleted, _injectionCount, _staminaCapBaseline
-            d.bs = RB(mc, "_buffStarted"); d.sa = RB(mc, "_sideEffectActive"); d.sc = RB(mc, "_sideEffectCompleted");
-            d.ic = RI(mc, "_injectionCount"); d.scb = RF(mc, "_staminaCapBaseline");
-            // Obdolbos2 永久模式：_injectionCount >= 1 && _buffStarted 时即使所有定时器归零也需序列化
-            var hasPermanent = kv.Key == "obdolbos2" && d.ic >= 1 && d.bs != 0;
-            if (hasPermanent || d.r > 0f || d.pt > 0f || d.br > 0f || d.dr > 0f || d.sr > 0f) l.Add(d);
+            // 使用 GetComponents（复数）序列化同类型的所有活跃 controller（支持多次注射的 Obdolbos 叠加）
+            var components = b.gameObject.GetComponents(kv.Value);
+            foreach (var c in components)
+            {
+                if (c == null || c is not MonoBehaviour mc) continue;
+                if (!mc.enabled) continue;
+                var d = new ESD { cn = kv.Value.FullName, r = RF(mc, "_remaining"), pt = RF(mc, "_phaseTimer"), br = RF(mc, "_buffRemaining"), dr = RF(mc, "_debuffRemaining"), el = RF(mc, "_elapsed"), sr = RF(mc, "_sideEffectRemaining") > 0f ? RF(mc, "_sideEffectRemaining") : RF(mc, "_sideEffectTimer"), it = RF(mc, "_initialTemp") };
+                if (d.r <= 0f && d.pt <= 0f && d.br <= 0f) d.r = RF(mc, "_timer");
+                var pf = kv.Value.GetField("_phase", BindingFlags.NonPublic | BindingFlags.Instance); if (pf != null) d.p = (int)(pf.GetValue(mc) ?? 0);
+                // 控制器无 _phase 字段时，用 p 编码 _sideEffectStarted（SJ9/Blueblood）
+                if (pf == null) { var ssf = kv.Value.GetField("_sideEffectStarted", BindingFlags.NonPublic | BindingFlags.Instance); if (ssf != null) d.p = (bool)(ssf.GetValue(mc) ?? false) ? 1 : 0; }
+                // Obdolbos: 序列化 _outcome (enum->int) 和 _outcomeApplied (bool->int)
+                d.o = RI(mc, "_outcome"); d.oa = RB(mc, "_outcomeApplied");
+                // Obdolbos2: 序列化 _buffStarted, _sideEffectActive, _sideEffectCompleted, _injectionCount, _staminaCapBaseline
+                d.bs = RB(mc, "_buffStarted"); d.sa = RB(mc, "_sideEffectActive"); d.sc = RB(mc, "_sideEffectCompleted");
+                d.ic = RI(mc, "_injectionCount"); d.scb = RF(mc, "_staminaCapBaseline");
+                // Obdolbos2 永久模式：_injectionCount >= 1 && _buffStarted 时即使所有定时器归零也需序列化
+                var hasPermanent = kv.Key == "obdolbos2" && d.ic >= 1 && d.bs != 0;
+                if (hasPermanent || d.r > 0f || d.pt > 0f || d.br > 0f || d.dr > 0f || d.sr > 0f) l.Add(d);
+            }
         }
         return l.Count == 0 ? "" : JsonConvert.SerializeObject(l);
     }
@@ -61,17 +66,22 @@ public static class Eff
         if (b == null) return;
 
         int n = 0;
+        var cleanedTypes = new HashSet<Type>();
         foreach (var d in l)
         {
             try
             {
                 var t = Find(d.cn); if (t == null) continue;
-                // 移除同类型旧控制器，防止残留的已禁用实例导致 GetComponent 返回错误引用
-                var existing = b.GetComponents(t);
-                foreach (var ex in existing)
+                // 仅在首次遇到该类型时清除旧控制器（防止多条同类记录互相销毁）
+                if (!cleanedTypes.Contains(t))
                 {
-                    if (ex is MonoBehaviour mb) mb.enabled = false;
-                    try { UnityEngine.Object.Destroy(ex); } catch { }
+                    cleanedTypes.Add(t);
+                    var existing = b.GetComponents(t);
+                    foreach (var ex in existing)
+                    {
+                        if (ex is MonoBehaviour mb) mb.enabled = false;
+                        try { UnityEngine.Object.Destroy(ex); } catch { }
+                    }
                 }
                 var mc = b.gameObject.AddComponent(t) as MonoBehaviour; if (mc == null) continue;
                 WF(mc, "_remaining", d.r); WF(mc, "_timer", d.r); WF(mc, "_phaseTimer", d.pt); WF(mc, "_buffRemaining", d.br); WF(mc, "_debuffRemaining", d.dr); WF(mc, "_elapsed", d.el); WF(mc, "_sideEffectRemaining", d.sr); WF(mc, "_sideEffectTimer", d.sr); WF(mc, "_initialTemp", d.it);

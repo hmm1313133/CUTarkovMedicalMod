@@ -14,7 +14,7 @@ namespace CUTarkovMedicalMod.Framework;
 ///   salewa, multitool, cms）→ 医疗箱、尸体、物资箱刷新
 /// 
 /// 机制：
-/// - 医疗箱（medcrate）被破坏时：17% 掉 1~2 针剂，或 20% 掉 1~2 药品（互斥）
+/// - 医疗箱（medcrate）被破坏时：30% 掉 1~2 药品（针剂由 MedcrateStimSpawner 独立刷新，不互斥）
 /// - 物资箱（containercrate）被破坏时：15% 掉 1~3 药品
 /// - 尸体（corpse）生成时：10% 掉 1 药品
 /// </summary>
@@ -27,7 +27,7 @@ public static class WorldContainerLootSpawner
 {
     private static readonly HashSet<int> _processed = new();
 
-    /// <summary>针剂权重表（仅医疗箱，权重总和=100）</summary>
+    /// <summary>针剂权重表（仅医疗箱）</summary>
     internal static readonly (string itemKey, int weight)[] WeightedStims =
     {
         (EtgCItemSystem.EtgItemKey, 3),
@@ -48,16 +48,19 @@ public static class WorldContainerLootSpawner
         (TwoATwoBTGItemSystem.ItemKey, 6),
         (Xtg12ItemSystem.ItemKey, 6),
         (ZagustinItemSystem.ItemKey, 3),
+        (AdrenalineItemSystem.ItemKey, 4),
+        (P22ItemSystem.ItemKey, 5),
+        (ThreeBTGItemSystem.ItemKey, 7),
     };
 
-    /// <summary>药品权重表（医疗箱、物资箱、尸体，权重总和=100）</summary>
+    /// <summary>药品权重表（医疗箱、物资箱、尸体）</summary>
     private static readonly (string itemKey, int weight)[] WeightedMedicines =
     {
-        (AI2ItemSystem.ItemKey, 9),
-        (GoldenStarItemSystem.ItemKey, 14),
+        (AI2ItemSystem.ItemKey, 8),
+        (GoldenStarItemSystem.ItemKey, 10),
         (VaselineItemSystem.ItemKey, 14),
         (LibatineItemSystem.ItemKey, 11),
-        (IbuprofenItemSystem.ItemKey, 9),
+        (IbuprofenItemSystem.ItemKey, 10),
         (GrizzlyKitItemSystem.ItemKey, 4),
         (AfakKitItemSystem.ItemKey, 6),
         (IfakKitItemSystem.ItemKey, 10),
@@ -66,6 +69,8 @@ public static class WorldContainerLootSpawner
         (CmsKitItemSystem.ItemKey, 10),
         (AluSplintItemSystem.ItemKey, 6),
         (TigzresqItemSystem.ItemKey, 4),
+        (H2O2ItemSystem.ItemKey, 8),
+        (MultivitaminItemSystem.ItemKey, 10),
     };
 
     internal static int TotalStimWeight { get; }
@@ -108,22 +113,8 @@ public static class WorldContainerLootSpawner
 
         if (isMedcrate)
         {
-            // 医疗箱：17% 掉 1~2 针剂
-            bool droppedStims = false;
-            if (Random.value <= 0.25f)
-            {
-                droppedStims = true;
-                int count = Random.Range(1, 3);
-                Plugin.Log.LogInfo($"[WorldLoot] Medcrate broken, dropping {count} stim(s).");
-                for (int i = 0; i < count; i++)
-                {
-                    string key = PickWeighted(WeightedStims, TotalStimWeight);
-                    SpawnItem(key, __instance.transform.position, "syringe");
-                }
-            }
-
-            // 医疗箱：20% 掉 1~2 药品（与针剂互斥，刷到针剂则不刷药品）
-            if (!droppedStims && Random.value <= 0.30f)
+            // 医疗箱：30% 掉 1~2 药品（针剂由 MedcrateStimSpawner 独立刷新，不互斥）
+            if (Random.value <= 0.30f)
             {
                 int count = Random.Range(1, 3);
                 Plugin.Log.LogInfo($"[WorldLoot] Medcrate broken, dropping {count} medicine(s).");
@@ -274,6 +265,12 @@ public static class WorldContainerLootSpawner
             R1EItemSystem.ConfigureSpawnedItem(item, req);
         else if (TrimadolItemSystem.IsTrimadolRequest(req))
             TrimadolItemSystem.ConfigureSpawnedItem(item, req);
+        else if (AdrenalineItemSystem.IsAdrenalineRequest(req))
+            AdrenalineItemSystem.ConfigureSpawnedItem(item, req);
+        else if (P22ItemSystem.IsP22Request(req))
+            P22ItemSystem.ConfigureSpawnedItem(item, req);
+        else if (ThreeBTGItemSystem.Is3BTGRequest(req))
+            ThreeBTGItemSystem.ConfigureSpawnedItem(item, req);
         else if (InjectorBoxItemSystem.IsInjectorBoxRequest(req))
             InjectorBoxItemSystem.ConfigureSpawnedItem(item, req);
         else if (AluSplintItemSystem.IsAluSplintRequest(req))
@@ -303,6 +300,10 @@ public static class WorldContainerLootSpawner
             MultiToolItemSystem.ConfigureSpawnedItem(item, req);
         else if (CmsKitItemSystem.IsCmsRequest(req))
             CmsKitItemSystem.ConfigureSpawnedItem(item, req);
+        else if (H2O2ItemSystem.IsH2O2Request(req))
+            H2O2ItemSystem.ConfigureSpawnedItem(item, req);
+        else if (MultivitaminItemSystem.IsMultivitaminRequest(req))
+            MultivitaminItemSystem.ConfigureSpawnedItem(item, req);
         else
         {
             item.id = itemKey;
@@ -378,11 +379,11 @@ public static class CorpseLootSpawner
 {
     private static readonly (string itemKey, int weight)[] WeightedMedicines =
     {
-        (AI2ItemSystem.ItemKey, 9),
-        (GoldenStarItemSystem.ItemKey, 14),
+        (AI2ItemSystem.ItemKey, 8),
+        (GoldenStarItemSystem.ItemKey, 10),
         (VaselineItemSystem.ItemKey, 14),
         (LibatineItemSystem.ItemKey, 11),
-        (IbuprofenItemSystem.ItemKey, 9),
+        (IbuprofenItemSystem.ItemKey, 10),
         (GrizzlyKitItemSystem.ItemKey, 4),
         (AfakKitItemSystem.ItemKey, 6),
         (IfakKitItemSystem.ItemKey, 10),
@@ -391,6 +392,8 @@ public static class CorpseLootSpawner
         (CmsKitItemSystem.ItemKey, 10),
         (AluSplintItemSystem.ItemKey, 6),
         (TigzresqItemSystem.ItemKey, 4),
+        (H2O2ItemSystem.ItemKey, 8),
+        (MultivitaminItemSystem.ItemKey, 10),
     };
 
     private static readonly int TotalMedicineWeight;
@@ -529,6 +532,10 @@ public static class CorpseLootSpawner
             AluSplintItemSystem.ConfigureSpawnedItem(item, req);
         else if (TigzresqItemSystem.IsTigzresqRequest(req))
             TigzresqItemSystem.ConfigureSpawnedItem(item, req);
+        else if (H2O2ItemSystem.IsH2O2Request(req))
+            H2O2ItemSystem.ConfigureSpawnedItem(item, req);
+        else if (MultivitaminItemSystem.IsMultivitaminRequest(req))
+            MultivitaminItemSystem.ConfigureSpawnedItem(item, req);
         else
         {
             item.id = itemKey;

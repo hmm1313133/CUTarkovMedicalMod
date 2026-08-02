@@ -52,6 +52,43 @@ public static class KrokMpHelper
     public static bool IsConnected => MultiplayerApi.IsClient || MultiplayerApi.IsHost;
 
     /// <summary>
+    /// 是否应该执行 useAction 效果。
+    /// 单机模式：始终返回 true。
+    /// 多人模式：仅当 body 是本地玩家身体 AND 物品在本地 inventory 中才返回 true。
+    /// 用于过滤 KrokMP 同步的 phantom UseItem 调用。
+    /// </summary>
+    public static bool ShouldApplyUseEffect(Body body, Item item)
+    {
+        if (!IsKrokMpInstalled || !IsMultiplayer) return true;
+
+        var localBody = PlayerCamera.main?.body;
+        if (body != localBody) return false;
+
+        if (body?.slots == null || item == null) return false;
+
+        // 检查物品是否在 body.slots 或 Container 子级中
+        var itemTransform = item.transform;
+        for (int i = 0; i < body.slots.Length; i++)
+        {
+            if (!body.HoldingItem(i)) continue;
+            var slotItem = body.GetItem(i);
+            if (slotItem == item) return true;
+
+            // 检查 Container 子级
+            var slotTransform = slotItem?.transform;
+            if (slotTransform != null)
+            {
+                for (int j = 0; j < slotTransform.childCount; j++)
+                {
+                    if (slotTransform.GetChild(j) == itemTransform) return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// 是否应该执行世界掉落生成。
     /// 单机模式：始终返回 true。
     /// 多人模式：仅主机返回 true（主机负责世界生成和物品掉落，KrokMP 自动同步给客户端）。

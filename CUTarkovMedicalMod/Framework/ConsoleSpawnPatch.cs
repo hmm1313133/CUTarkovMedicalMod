@@ -42,6 +42,9 @@ public static class ConsoleSpawnPatch
         { Obdolbos2ItemSystem.ItemKey, "syringe" },
         { R1EItemSystem.ItemKey, "syringe" },
         { TrimadolItemSystem.ItemKey, "syringe" },
+        { P22ItemSystem.ItemKey, "syringe" },
+        { ThreeBTGItemSystem.ItemKey, "syringe" },
+        { AdrenalineItemSystem.ItemKey, "syringe" },
         // 药品类（bruisekit 预制体）
         { AI2ItemSystem.ItemKey, "syringe" },
         { GoldenStarItemSystem.ItemKey, "bruisekit" },
@@ -59,6 +62,9 @@ public static class ConsoleSpawnPatch
         // 夹板类（splint 预制体）
         { AluSplintItemSystem.ItemKey, "splint" },
         { TigzresqItemSystem.ItemKey, "splint" },
+        // 液体/药品类（bruisekit/waterbottle 预制体）
+        { H2O2ItemSystem.ItemKey, "bruisekit" },
+        { MultivitaminItemSystem.ItemKey, "bruisekit" },
     };
 
     /// <summary>判断是否为自定义物品 ID</summary>
@@ -180,6 +186,16 @@ public static class ConsoleSpawnPatch
             MultiToolItemSystem.ConfigureSpawnedItem(item, request);
         else if (CmsKitItemSystem.IsCmsRequest(request))
             CmsKitItemSystem.ConfigureSpawnedItem(item, request);
+        else if (P22ItemSystem.IsP22Request(request))
+            P22ItemSystem.ConfigureSpawnedItem(item, request);
+        else if (ThreeBTGItemSystem.Is3BTGRequest(request))
+            ThreeBTGItemSystem.ConfigureSpawnedItem(item, request);
+        else if (AdrenalineItemSystem.IsAdrenalineRequest(request))
+            AdrenalineItemSystem.ConfigureSpawnedItem(item, request);
+        else if (H2O2ItemSystem.IsH2O2Request(request))
+            H2O2ItemSystem.ConfigureSpawnedItem(item, request);
+        else if (MultivitaminItemSystem.IsMultivitaminRequest(request))
+            MultivitaminItemSystem.ConfigureSpawnedItem(item, request);
         else if (ExternalItemConfigurer != null && ExternalItemConfigurer(item, request))
             return; // handled by external mod (e.g. weapon mod)
         else

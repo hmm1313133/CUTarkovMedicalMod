@@ -36,7 +36,7 @@ namespace CUTarkovMedicalMod.Framework
         {
             "etg_c", "mule", "sj1", "sj6", "sj9", "sj12", "propital", "pnb",
             "obdolbos", "obdolbos2", "blueblood", "xtg12", "mildronate",
-            "2a2btg", "zagustin", "r1e", "cu_morphine", "trimadol",
+            "2a2btg", "zagustin", "r1e", "cu_morphine", "trimadol", "p22", "3btg", "adrenaline",
         };
 
         private static Sprite? _cachedIcon;

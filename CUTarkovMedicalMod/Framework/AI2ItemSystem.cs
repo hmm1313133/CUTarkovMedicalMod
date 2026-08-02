@@ -132,7 +132,7 @@ public static class AI2ItemSystem
             clone.description = Description;
             clone.category = "ModStim";
             clone.weight = 0.2f;
-            clone.value = 7;
+            clone.value = 14;
             clone.usable = false;
             clone.usableOnLimb = true;
             clone.usableWithLMB = false;
@@ -279,7 +279,7 @@ public static class AI2ItemSystem
             destroyAtZeroCondition = true,
             scaleWeightWithCondition = false,
             weight = 0.2f,
-            value = 7,
+            value = 14,
             tags = "drug,medicine,medical,stim,combine,craft",
             useLimbAction = Ai2UseLimbAction,
             capacity = TotalMl,

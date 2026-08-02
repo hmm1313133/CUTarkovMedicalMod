@@ -101,6 +101,9 @@ public static class MedicalItemDefinitions
         Add("obdolbos2", BasePrefabType.Syringe, 0, null, typeof(Obdolbos2ItemSystem));
         Add("r1e", BasePrefabType.Syringe, 0, null, typeof(R1EItemSystem));
         Add("trimadol", BasePrefabType.Syringe, 0, null, typeof(TrimadolItemSystem));
+        Add("p22", BasePrefabType.Syringe, 0, null, typeof(P22ItemSystem));
+        Add("3btg", BasePrefabType.Syringe, 0, null, typeof(ThreeBTGItemSystem));
+        Add("adrenaline", BasePrefabType.Syringe, 0, null, typeof(AdrenalineItemSystem));
 
         // === 可穿戴容器 ===
         Add("injectorbox", BasePrefabType.Bruisekit, 0, null, typeof(InjectorBoxItemSystem), 1f);
@@ -124,9 +127,11 @@ public static class MedicalItemDefinitions
         Add("afak", BasePrefabType.Bruisekit, 0, null, typeof(AfakKitItemSystem));
         Add("ifak", BasePrefabType.Bruisekit, 0, null, typeof(IfakKitItemSystem));
         Add("salewa", BasePrefabType.Bruisekit, 0, null, typeof(SalewaKitItemSystem), 1.25f);
+        Add("multivitamin", BasePrefabType.Bruisekit, 0, null, typeof(MultivitaminItemSystem), 1f);
+        Add("h2o2", BasePrefabType.Bruisekit, 0, null, typeof(H2O2ItemSystem), 1.04f);
 
         // === 手术工具（2个，capacity=0，无液体）===
-        Add("multitool", BasePrefabType.Bruisekit, 0, null, typeof(MultiToolItemSystem));
+        Add("multitool", BasePrefabType.Bruisekit, 0, null, typeof(MultiToolItemSystem), 3.5f);
         Add("cms", BasePrefabType.Bruisekit, 0, null, typeof(CmsKitItemSystem));
     }
 

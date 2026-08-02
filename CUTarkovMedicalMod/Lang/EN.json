@@ -66,7 +66,7 @@
     "propital.ot.3": "Resilience exp -{0} Strength exp -{1} permanent",
 
     "sj6.name": "SJ6 TGLabs Combat Stimulant [SJ6]",
-    "sj6.desc": "Combat stimulant. Injected before combat to enhance physical capabilities. Approved for special operations units. Marked with SJ6, labeled 'TerraGroup Labs'.\n\n<color=#54ff9f>Effect: +20% stamina cap, +120% stamina recovery (for 15 min / 900 sec).</color>\n<color=#ff6666>Side effect: Immediate +25 sickness; after 10 min, severe tunnel vision and tremors for 5 minutes; after 15 min, permanent -90 strength/resilience exp.</color>",
+    "sj6.desc": "Combat stimulant. Injected before combat to enhance physical capabilities. Approved for special operations units. Marked with SJ6, labeled 'TerraGroup Labs'.\n\n<color=#54ff9f>Effect: +20% stamina cap, +20% move speed, +20% jump speed (for 15 min / 900 sec).</color>\n<color=#ff6666>Side effect: Immediate +25 sickness; after 10 min, severe tunnel vision and tremors for 5 minutes; after 15 min, permanent -90 strength/resilience exp.</color>",
     "sj6.buff": "SJ6",
     "sj6.buff_side": "SJ6(Side Effect)",
     "sj6.pos.0": "Stamina cap +20%",
@@ -101,7 +101,7 @@
     "pnb.ot.1": "Strength exp -{0} permanent",
 
     "obdolbos.name": "Obdolbos Cocktail Stimulant [Obdolbos]",
-    "obdolbos.desc": "A syringe filled with homemade drugs, crafted by Sanitar, a former TerraGroup Labs employee. His signature is on the label. Each time, the side effects are different. If you have nothing left to lose, you might as well take the risk. This one looks different from the others, not quite right...\n\n<color=#ffcc00>Effect: After a 5-second delay, randomly triggers one of the following:</color>\n<color=#4fc3f7>  · 10%: Blood vol +50ml/s 30s; limbs +70 muscle/skin; brain linear +50/30s; permanent +600 STR/INT/RES exp; clears stroke/fibrillation/radiation/toxin/hearing/sickness/infection/sepsis in 1min; heart pacing; hunger/thirst +2/s (cap 120) 30s; immunity +100% 5min; weight -0.1kg/s 20s; opiates +25; blood O2=100%; viscosity=0; mood+20; temp to 37C 3min; delayed coma at 10min (stamina to 0 in 30s)</color>\n<color=#ff6666>  · 15%: Mind wipe</color>\n<color=#4fc3f7>  · 15%: Hunger/hydration=110; mood+20</color>\n<color=#ff6666>  · 15%: Brain tissue health -25</color>\n<color=#cc0000>  · 15%: Instant death</color>\n<color=#ff6666>  · 15%: -1 hydration and hunger/s, -0.1kg weight, +3°C body temp for 30 sec</color>\n<color=#4fc3f7>  · 15%: +20% move speed/jump speed for 20 min (stackable)</color>\n<color=#ff6666>  · 15%: +10Gy radiation, +30 sickness; permanent +600 INT exp</color>",
+    "obdolbos.desc": "A syringe filled with homemade drugs, crafted by Sanitar, a former TerraGroup Labs employee. His signature is on the label. Each time, the side effects are different. If you have nothing left to lose, you might as well take the risk. This one looks different from the others, not quite right...\n\n<color=#ffcc00>Effect: After a 5-second delay, randomly triggers one of the following:</color>\n<color=#4fc3f7>  · 10%: Blood vol +0.1L/s 30s; limbs +70 muscle/skin; brain linear +50/30s; permanent +600 STR/INT/RES exp; hemothorax/internal/external bleeding -80% in 10s; clears stroke/fibrillation/radiation/toxin/hearing/sickness/infection/sepsis in 1min; heart pacing; hunger/thirst +2/s (cap 120) 30s; immunity +100% 5min; weight -0.1kg/s 20s; opiates +25; blood O2=100%; viscosity=0; mood+20; temp to 37C 3min; delayed coma at 10min (stamina to 0 in 30s)</color>\n<color=#ff6666>  · 15%: Mind wipe</color>\n<color=#4fc3f7>  · 15%: Hunger/hydration=110; mood+20</color>\n<color=#ff6666>  · 15%: Brain tissue health -25</color>\n<color=#cc0000>  · 15%: Instant death</color>\n<color=#ff6666>  · 15%: -1 hydration and hunger/s, -0.1kg weight, +3°C body temp for 30 sec</color>\n<color=#4fc3f7>  · 15%: +20% move speed/jump speed for 20 min (stackable)</color>\n<color=#ff6666>  · 15%: +10Gy radiation, +30 sickness; permanent +600 INT exp</color>",
     "obdolbos.buff": "Obdolbos",
     "obdolbos.outcome.0": "God Mode",
     "obdolbos.outcome.1": "Mind Wipe",
@@ -209,6 +209,35 @@
     "trimadol.pos.0": "Stamina +1/s",
     "trimadol.pos.1": "Opiate analgesia +30",
     "trimadol.neg.0": "After 5s: hunger/thirst -0.2/s",
+
+    "p22.name": "P22 Compound Stimulant Injector [P22]",
+    "p22.desc": "Combat stimulant. Developed by TerraGroup Labs, designated P22. When body tissue is exposed, it promotes internal muscle passivity, reducing tissue damage. Used to expand physical capabilities before combat. Authorized for special forces. Has side effects.\n\n<color=#54ff9f>Effect: Reduces muscle damage to all limbs by 30% for 10 min.</color>\n<color=#ff6666>Side effect: After 1 min, stamina cap -10% for 10 min.</color>",
+    "p22.buff": "P22",
+    "p22.pos.0": "Muscle damage reduction 30%",
+    "p22.ot.0": "Second injection Timer refreshed",
+    "p22.ot.1": "Stamina cap -10%",
+    "p22.neg.0": "Stamina cap -10% (10 min)",
+
+    "3btg.name": "3-(b-TG) Stimulant Injector [3-(b-TG)]",
+    "3btg.desc": "Combat drug. It stimulates the central nervous system, increasing perception and attention. It can slightly improve muscle strength by transmitting stronger signals to muscles. The active substance 3-(b-phenylisopropyl) is a diphenylamine hydrochloride compound. Only military medics and medical personnel are authorized to use it.\n\n<color=#54ff9f>Effect: Hearing +3db; stamina +0.2/s for 10 min; permanent +100 resilience exp.</color>\n<color=#ff6666>Side effects: After 2 min, hunger -0.1 every 2s for 2 min; after 10 min, tremor for 3 min.</color>",
+    "3btg.buff": "3-(b-TG)",
+    "3btg.pos.0": "Hearing +3db",
+    "3btg.pos.1": "Stamina +0.2/s",
+    "3btg.ot.0": "Second injection Timer refreshed",
+    "3btg.ot.1": "Hunger drain starting",
+    "3btg.ot.2": "Tremor starting",
+    "3btg.neg.0": "Hunger -0.1/2s",
+    "3btg.neg.1": "Tremor",
+
+    "adrenaline.name": "Adrenaline Injector [Adrenaline]",
+    "adrenaline.desc": "Single-use sterile syringe containing a dose of adrenaline -- the main hormone of the adrenal medulla. Used to prepare for intense muscle activity while enhancing physiological responses. Can briefly boost strength and endurance and relieve pain.\n\n<color=#54ff9f>Effect: Equivalent to injecting 20ml adrenaline liquid and 10ml oxyline liquid (directly into bloodstream).</color>",
+    "adrenaline.ot.0": "Adrenaline injected",
+
+    "h2o2.name": "Hydrogen Peroxide Solution (H2O2) [H2O2]",
+    "h2o2.desc": "Hydrogen peroxide is also used as a drug for cleaning and disinfecting wounds.\n\n<color=#54ff9f>Effect: Use on limb; disinfects for 8 min. Pain increases as skin integrity decreases (min 1, max 90).</color>\n\n5 uses .",
+
+    "multivitamin.name": "OLOLO Bottled Multivitamin [Mutivitamin]",
+    "multivitamin.desc": "A bottle of multivitamins. You need it when your immunity drops.\n\n<color=#54ff9f>Effect: Hunger +2, immunity +40 (antibiotic-like immunity logic).</color>\n\n6 servings.",
 
     "injectorbox.name": "Injector Storage Box [Injectors]",
     "injectorbox.desc": "A storage box for injectors, hormones, and other specific medicines. Equipped in the arm slot, provides 100% weight reduction, does not decay or lose durability. Only stores mod injectors.",

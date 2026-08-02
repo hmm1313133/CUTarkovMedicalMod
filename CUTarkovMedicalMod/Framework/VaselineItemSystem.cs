@@ -122,7 +122,7 @@ public static class VaselineItemSystem
             clone.description = Description;
             clone.category = "ModStim";
             clone.weight = 0.2f;
-            clone.value = 10;
+            clone.value = 6;
             clone.usable = false;
             clone.usableOnLimb = true;
             clone.usableWithLMB = false;
@@ -277,7 +277,7 @@ public static class VaselineItemSystem
             destroyAtZeroCondition = true,
             scaleWeightWithCondition = false,
             weight = 0.2f,
-            value = 10,
+            value = 6,
             tags = "drug,medicine,medical,stim,combine,craft",
             useLimbAction = VaselineUseLimbAction,
             capacity = TotalMl,

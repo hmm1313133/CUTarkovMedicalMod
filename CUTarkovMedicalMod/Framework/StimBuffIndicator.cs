@@ -97,7 +97,8 @@ public static class StimBuffIndicator
                 DisplayName = key,
                 IsActive = true,
                 Remaining = 10f,
-                Total = 10f
+                Total = 10f,
+                IsOneTimeOnly = true
             };
             _activeBuffs[key] = entry;
         }
@@ -177,6 +178,9 @@ public static class StimBuffIndicator
             InjectIcon(icons, IbuprofenItemSystem.ItemKey);
             InjectIcon(icons, MultiToolItemSystem.ItemKey);
             InjectIcon(icons, CmsKitItemSystem.ItemKey);
+            InjectIcon(icons, AdrenalineItemSystem.ItemKey);
+            InjectIcon(icons, ThreeBTGItemSystem.ItemKey);
+            InjectIcon(icons, P22ItemSystem.ItemKey);
 
             // 为去重用的 stim_ 前缀 key 也注入相同图标
             InjectIconAlias(icons, EtgCItemSystem.EtgItemKey);
@@ -208,6 +212,9 @@ public static class StimBuffIndicator
             InjectIconAlias(icons, IbuprofenItemSystem.ItemKey);
             InjectIconAlias(icons, MultiToolItemSystem.ItemKey);
             InjectIconAlias(icons, CmsKitItemSystem.ItemKey);
+            InjectIconAlias(icons, AdrenalineItemSystem.ItemKey);
+            InjectIconAlias(icons, ThreeBTGItemSystem.ItemKey);
+            InjectIconAlias(icons, P22ItemSystem.ItemKey);
 
             _iconsInjected = true;
         }
@@ -259,6 +266,9 @@ public static class StimBuffIndicator
                 _ when key == IbuprofenItemSystem.ItemKey => typeof(IbuprofenItemSystem),
                 _ when key == MultiToolItemSystem.ItemKey => typeof(MultiToolItemSystem),
                 _ when key == CmsKitItemSystem.ItemKey => typeof(CmsKitItemSystem),
+                _ when key == AdrenalineItemSystem.ItemKey => typeof(AdrenalineItemSystem),
+                _ when key == ThreeBTGItemSystem.ItemKey => typeof(ThreeBTGItemSystem),
+                _ when key == P22ItemSystem.ItemKey => typeof(P22ItemSystem),
                 _ => null
             };
 
@@ -303,7 +313,8 @@ public static class StimBuffIndicator
             _expiredKeysBuffer.Clear();
             foreach (var kv in _activeBuffs)
             {
-                if (!kv.Value.IsActive || kv.Value.Remaining <= 0f)
+                if (!kv.Value.IsActive || kv.Value.Remaining <= 0f
+                    || (kv.Value.IsOneTimeOnly && kv.Value.OneTimeEffects.Count == 0))
                     _expiredKeysBuffer.Add(kv.Key);
             }
             foreach (var key in _expiredKeysBuffer)
@@ -492,6 +503,7 @@ public static class StimBuffIndicator
         public float Remaining;
         public float Total;
         public bool IsActive;
+        public bool IsOneTimeOnly;
         public IReadOnlyList<string> PositiveEffects = Array.Empty<string>();
         public IReadOnlyList<string> NegativeEffects = Array.Empty<string>();
         public List<OneTimeEffectEntry> OneTimeEffects = new();

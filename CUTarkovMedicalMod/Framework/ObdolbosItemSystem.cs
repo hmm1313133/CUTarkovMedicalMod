@@ -340,15 +340,17 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     private bool _godModeCommaTriggered;   // 延迟昏迷已触发
     private float _godModeCommaElapsed;    // 昏迷计时
     private float _godModeStaminaInitial;  // 精力初始值
+    private float _godModeBleedInitHemothorax;
+    private float _godModeBleedInitInternal;
+    private Dictionary<Limb, float>? _godModeBleedInitLimb;
     private float _initialTemp;        // 注射时的体温，温度偏移以此为准
     private string _instanceKey = "";        // 本实例的唯一 key
     private static int _nextInstanceId;
 
     public static ObdolbosEffectController Attach(Body body)
     {
-        var controller = body.gameObject.GetComponent<ObdolbosEffectController>();
-        if (controller == null)
-            controller = body.gameObject.AddComponent<ObdolbosEffectController>();
+        // 每次注射创建独立 controller，使多次注射的不同效果可以叠加
+        var controller = body.gameObject.AddComponent<ObdolbosEffectController>();
         controller._body = body;
         return controller;
     }
@@ -367,11 +369,6 @@ public sealed class ObdolbosEffectController : MonoBehaviour
         _outcomeApplied = false;
         _combatStimActive = false;
         _tickAccumulator = 0f;
-        // 清除上一次注射可能残留的战斗兴奋速度加成（新注射可能触发不同效果）
-        if (_body != null)
-        {
-            StaminaBonusManager.ClearBonus(_body, ObdolbosItemSystem.ItemKey);
-        }
         enabled = true;
 
         StimBuffIndicator.ShowBuff(
@@ -505,7 +502,7 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     /// <summary>
     /// 天神下凡：全方位修复 + 延迟昏迷。
     /// 瞬时：肢体肌肉/表皮+70，技能经验+600，心情+20，阿片+25，血氧=100%，血液粘稠度=0，免疫力+100% 5min。
-    /// 持续30s：血容量+50ml/s，脑组织线性+50，饱食/水分+2/s(上限120)。
+    /// 持续30s：血容量+0.1L/s，脑组织线性+50，饱食/水分+2/s(上限120)。
     /// 持续60s：中风/纤颤/辐射/毒素/听力/患病/感染/败血症线性降至0，心脏起搏。
     /// 持续20s：体重-0.1kg/s。
     /// 持续3min：体温趋向37°C(±0.2°C/s)。
@@ -578,6 +575,19 @@ public sealed class ObdolbosEffectController : MonoBehaviour
         _godModeCommaTriggered = false;
         _godModeCommaElapsed = 0f;
         _godModeStaminaInitial = _body.stamina;
+
+        // 记录出血初始值（10s内减少80%）
+        _godModeBleedInitHemothorax = _body.hemothorax;
+        _godModeBleedInitInternal = _body.internalBleeding;
+        _godModeBleedInitLimb = new Dictionary<Limb, float>();
+        if (limbs != null)
+        {
+            foreach (var limb in limbs)
+            {
+                if (limb == null || limb.dismembered) continue;
+                _godModeBleedInitLimb[limb] = limb.bleedAmount;
+            }
+        }
 
         // 通知
         StimBuffIndicator.ShowOneTimeEffect(_instanceKey, I18n.Tr("obdolbos.ot.0"));
@@ -749,7 +759,7 @@ public sealed class ObdolbosEffectController : MonoBehaviour
 
     /// <summary>
     /// 天神下凡 Tick：多阶段持续效果。
-    /// 0-30s: 血容量+50ml/s, 脑组织线性+50, 饱食/水分+2/s(上限120)
+    /// 0-30s: 血容量+0.1L/s, 脑组织线性+50, 饱食/水分+2/s(上限120)
     /// 0-60s: 负面效果线性降至0, 心脏起搏
     /// 0-20s: 体重-0.1kg/s
     /// 0-180s: 体温趋向37°C
@@ -762,14 +772,14 @@ public sealed class ObdolbosEffectController : MonoBehaviour
         float dt = Time.deltaTime;
         _godModeElapsed += dt;
 
-        // === 1. 血容量每秒+50ml (2.0单位/s) 持续30s ===
+        // === 1. 血容量每秒+0.1L (4.0单位/s) 持续30s ===
         if (_godModeElapsed < 30f)
         {
             _godModeBloodVolAcc += dt;
             while (_godModeBloodVolAcc >= 1f)
             {
                 _godModeBloodVolAcc -= 1f;
-                _body.bloodVolume = Mathf.Min(100f, _body.bloodVolume + 2f);
+                _body.bloodVolume = Mathf.Min(100f, _body.bloodVolume + 4f);
             }
         }
 
@@ -810,7 +820,23 @@ public sealed class ObdolbosEffectController : MonoBehaviour
             }
         }
 
-        // === 5. 心脏起搏：若心脏停搏则起搏 ===
+        // === 5. 血胸/内/外出血10s内减少80% ===
+        if (_godModeElapsed < 10f)
+        {
+            float bleedRatio = 1f - 0.8f * (_godModeElapsed / 10f); // 1.0 -> 0.2
+            _body.hemothorax = _godModeBleedInitHemothorax * bleedRatio;
+            _body.internalBleeding = _godModeBleedInitInternal * bleedRatio;
+            if (_godModeBleedInitLimb != null)
+            {
+                foreach (var kvp in _godModeBleedInitLimb)
+                {
+                    if (kvp.Key == null || kvp.Key.dismembered) continue;
+                    kvp.Key.bleedAmount = kvp.Value * bleedRatio;
+                }
+            }
+        }
+
+        // === 6. 心脏起搏：若心脏停搏则起搏 ===
         if (_body.inCardiacArrest)
         {
             _body.fibrillationProgress = 0f;
@@ -818,7 +844,7 @@ public sealed class ObdolbosEffectController : MonoBehaviour
             _body.heartRate = 72f;
         }
 
-        // === 6. 体重每秒-0.1kg 持续20s ===
+        // === 7. 体重每秒-0.1kg 持续20s ===
         if (_godModeElapsed < 20f)
         {
             _godModeWeightAcc += dt;
@@ -829,7 +855,7 @@ public sealed class ObdolbosEffectController : MonoBehaviour
             }
         }
 
-        // === 7. 体温趋向37°C (±0.2°C/s) 持续3min ===
+        // === 8. 体温趋向37°C (±0.2°C/s) 持续3min ===
         if (_godModeElapsed < 180f)
         {
             float diff = 37f - _body.temperature;
@@ -843,7 +869,7 @@ public sealed class ObdolbosEffectController : MonoBehaviour
             }
         }
 
-        // === 8. 延迟10分钟后精力30s内线性降至0（昏迷）===
+        // === 9. 延迟10分钟后精力30s内线性降至0（昏迷）===
         if (_godModeElapsed >= 600f && !_godModeCommaTriggered)
         {
             _godModeCommaTriggered = true;

@@ -21,6 +21,9 @@ public static class StimConditionFix
         TwoATwoBTGItemSystem.ItemKey,
         R1EItemSystem.ItemKey,
         TrimadolItemSystem.ItemKey,
+        ThreeBTGItemSystem.ItemKey,
+        AdrenalineItemSystem.ItemKey,
+        P22ItemSystem.ItemKey,
     };
 
     // 性能优化：缓存 Item 组件引用，避免每帧 GetComponent

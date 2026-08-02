@@ -85,6 +85,11 @@ public sealed class DefaultMedicalItemGrantSink : IMedicalItemGrantSink
         ("GuaranteedIbuprofen",  new MedicalGrantRequest(IbuprofenItemSystem.ItemKey,        IbuprofenItemSystem.DisplayName,          2, "GuaranteedIbuprofen", IbuprofenItemSystem.BaseGameItemId)),
         ("GuaranteedMultiTool",  new MedicalGrantRequest(MultiToolItemSystem.ItemKey,         MultiToolItemSystem.DisplayName,          1, "GuaranteedMultiTool", MultiToolItemSystem.BaseGameItemId)),
         ("GuaranteedCms",        new MedicalGrantRequest(CmsKitItemSystem.ItemKey,             CmsKitItemSystem.DisplayName,              1, "GuaranteedCms",       CmsKitItemSystem.BaseGameItemId)),
+        ("GuaranteedP22",        new MedicalGrantRequest(P22ItemSystem.ItemKey,                 P22ItemSystem.DisplayName,                 1, "GuaranteedP22",       P22ItemSystem.BaseGameItemId)),
+        ("Guaranteed3BTG",       new MedicalGrantRequest(ThreeBTGItemSystem.ItemKey,           ThreeBTGItemSystem.DisplayName,             1, "Guaranteed3BTG",      ThreeBTGItemSystem.BaseGameItemId)),
+        ("GuaranteedAdrenaline", new MedicalGrantRequest(AdrenalineItemSystem.ItemKey,         AdrenalineItemSystem.DisplayName,           1, "GuaranteedAdrenaline",AdrenalineItemSystem.BaseGameItemId)),
+        ("GuaranteedH2O2",       new MedicalGrantRequest(H2O2ItemSystem.ItemKey,               H2O2ItemSystem.DisplayName,                 1, "GuaranteedH2O2",      H2O2ItemSystem.BaseGameItemId)),
+        ("GuaranteedMultivitamin", new MedicalGrantRequest(MultivitaminItemSystem.ItemKey,    MultivitaminItemSystem.DisplayName,         1, "GuaranteedMultivitamin", MultivitaminItemSystem.BaseGameItemId)),
     };
 
         var checkingPredicates = new Func<MedicalGrantRequest, bool>[]
@@ -111,6 +116,11 @@ public sealed class DefaultMedicalItemGrantSink : IMedicalItemGrantSink
             IbuprofenItemSystem.IsIbuprofenRequest,
             MultiToolItemSystem.IsMultiToolRequest,
             CmsKitItemSystem.IsCmsRequest,
+            P22ItemSystem.IsP22Request,
+            ThreeBTGItemSystem.Is3BTGRequest,
+            AdrenalineItemSystem.IsAdrenalineRequest,
+            H2O2ItemSystem.IsH2O2Request,
+            MultivitaminItemSystem.IsMultivitaminRequest,
         };
 
         for (var i = 0; i < allGuaranteed.Length; i++)
@@ -174,7 +184,12 @@ public sealed class DefaultMedicalItemGrantSink : IMedicalItemGrantSink
            || IbuprofenItemSystem.IsIbuprofenRequest(request)
            || MultiToolItemSystem.IsMultiToolRequest(request)
            || CmsKitItemSystem.IsCmsRequest(request)
-           || TrimadolItemSystem.IsTrimadolRequest(request);
+           || TrimadolItemSystem.IsTrimadolRequest(request)
+           || P22ItemSystem.IsP22Request(request)
+           || ThreeBTGItemSystem.Is3BTGRequest(request)
+           || AdrenalineItemSystem.IsAdrenalineRequest(request)
+           || H2O2ItemSystem.IsH2O2Request(request)
+           || MultivitaminItemSystem.IsMultivitaminRequest(request);
 
     /// <summary>
     /// 判断是否为自定义物品（针剂 + 药品）。
@@ -420,6 +435,16 @@ public sealed class DefaultMedicalItemGrantSink : IMedicalItemGrantSink
             AluSplintItemSystem.ConfigureSpawnedItem(item, request);
         else if (TigzresqItemSystem.IsTigzresqRequest(request))
             TigzresqItemSystem.ConfigureSpawnedItem(item, request);
+        else if (P22ItemSystem.IsP22Request(request))
+            P22ItemSystem.ConfigureSpawnedItem(item, request);
+        else if (ThreeBTGItemSystem.Is3BTGRequest(request))
+            ThreeBTGItemSystem.ConfigureSpawnedItem(item, request);
+        else if (AdrenalineItemSystem.IsAdrenalineRequest(request))
+            AdrenalineItemSystem.ConfigureSpawnedItem(item, request);
+        else if (H2O2ItemSystem.IsH2O2Request(request))
+            H2O2ItemSystem.ConfigureSpawnedItem(item, request);
+        else if (MultivitaminItemSystem.IsMultivitaminRequest(request))
+            MultivitaminItemSystem.ConfigureSpawnedItem(item, request);
     }
 
     public bool TryInjectWorldLoot(object worldGenerationInstance, IReadOnlyList<MedicalGrantRequest> plan, ManualLogSource log)
