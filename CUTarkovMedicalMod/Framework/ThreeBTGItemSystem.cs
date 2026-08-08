@@ -469,7 +469,13 @@ public sealed class ThreeBTGEffectController : MonoBehaviour
 
         // === 4. 更新 buff 显示 ===
         float remaining = Mathf.Max(0f, TotalDuration - _elapsed);
-        bool hasSideEffect = (_hungerPhase && _hungerRemaining > 0f) || _tremorPhase;
+
+        // 根据实际活跃的副作用动态构建负面描述（颤栗仅在实际颤栗阶段显示）
+        var negDescs = new System.Collections.Generic.List<string>();
+        if (_hungerPhase && _hungerRemaining > 0f)
+            negDescs.Add(I18n.Tr("3btg.neg.0"));
+        if (_tremorPhase && _tremorRemaining > 0f)
+            negDescs.Add(I18n.Tr("3btg.neg.1"));
 
         StimBuffIndicator.ShowBuff(
             ThreeBTGItemSystem.ItemKey,
@@ -479,7 +485,7 @@ public sealed class ThreeBTGEffectController : MonoBehaviour
             TotalDuration,
             new Color(0.3f, 0.7f, 1f),
             positiveDescs: _elapsed < BuffDuration ? I18n.TrAll("3btg.pos.0", "3btg.pos.1") : null,
-            negativeDescs: hasSideEffect ? I18n.TrAll("3btg.neg.0", "3btg.neg.1") : null);
+            negativeDescs: negDescs.Count > 0 ? negDescs.ToArray() : null);
 
         // === 5. 结束 ===
         if (_elapsed >= TotalDuration)

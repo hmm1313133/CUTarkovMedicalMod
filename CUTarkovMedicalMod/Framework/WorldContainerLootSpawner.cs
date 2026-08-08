@@ -71,6 +71,7 @@ public static class WorldContainerLootSpawner
         (TigzresqItemSystem.ItemKey, 4),
         (H2O2ItemSystem.ItemKey, 8),
         (MultivitaminItemSystem.ItemKey, 10),
+        (AquapepsItemSystem.ItemKey, 10),
     };
 
     internal static int TotalStimWeight { get; }
@@ -304,6 +305,8 @@ public static class WorldContainerLootSpawner
             H2O2ItemSystem.ConfigureSpawnedItem(item, req);
         else if (MultivitaminItemSystem.IsMultivitaminRequest(req))
             MultivitaminItemSystem.ConfigureSpawnedItem(item, req);
+        else if (AquapepsItemSystem.IsAquapepsRequest(req))
+            AquapepsItemSystem.ConfigureSpawnedItem(item, req);
         else
         {
             item.id = itemKey;
@@ -394,6 +397,7 @@ public static class CorpseLootSpawner
         (TigzresqItemSystem.ItemKey, 4),
         (H2O2ItemSystem.ItemKey, 8),
         (MultivitaminItemSystem.ItemKey, 10),
+        (AquapepsItemSystem.ItemKey, 10),
     };
 
     private static readonly int TotalMedicineWeight;
@@ -536,6 +540,8 @@ public static class CorpseLootSpawner
             H2O2ItemSystem.ConfigureSpawnedItem(item, req);
         else if (MultivitaminItemSystem.IsMultivitaminRequest(req))
             MultivitaminItemSystem.ConfigureSpawnedItem(item, req);
+        else if (AquapepsItemSystem.IsAquapepsRequest(req))
+            AquapepsItemSystem.ConfigureSpawnedItem(item, req);
         else
         {
             item.id = itemKey;

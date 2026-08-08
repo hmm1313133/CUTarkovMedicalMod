@@ -314,7 +314,7 @@ public sealed class PropitalEffectController : MonoBehaviour
 
     internal const float ActivationDelay = 1f;
     internal const float BuffDuration = 900f;           // 15 分钟
-    internal const float HealPerSecond = 0.1f;          // 每秒每个肢体恢复健康
+    internal const float HealPerSecond = 0.2f;          // 每秒每个肢体恢复健康
     internal const float OpiateDose = 20f;              // 一次性阿片剂量
     internal const float StatPenaltyDelay = 180f;        // 3 分钟后触发属性惩罚
     internal const float DebuffDelay = 600f;             // 10 分钟后触发管视+震颤

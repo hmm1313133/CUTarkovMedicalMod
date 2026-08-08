@@ -17,7 +17,7 @@ namespace CUTarkovMedicalMod.Framework;
 /// 液体药品，容器 10ml，每次使用 2ml（5 次）。
 /// 效果：抵抗力+100持续7分钟；1分钟内感染线性减少到10%（降低90%）；体温-2°C；耐力恢复+20%持续7分钟。
 /// 副作用：心情-3；第7、10分钟各有10%概率呕吐。
-/// 过量：10分钟内服用第二次→延迟1分钟后1分钟内胸头疼痛+70、肌肉-50；2分钟后每秒-2大脑完整度持续2分钟。
+/// 过量：20分钟内服用第二次→延迟1分钟后1分钟内胸头疼痛+70、肌肉-50；2分钟后每秒-2大脑完整度持续2分钟。
 /// 模式：物品栏饮用（useAction）。
 /// </summary>
 public static class IbuprofenItemSystem
@@ -49,7 +49,7 @@ public static class IbuprofenItemSystem
     internal const float VomitChance = 0.10f;           // 10%
 
     // 过量常量
-    internal const float OverdoseWindow = 600f;          // 10 分钟内再次服用触发过量
+    internal const float OverdoseWindow = 1200f;         // 20 分钟内再次服用触发过量
     internal const float OverdosePainDelay = 60f;        // 延迟 1 分钟
     internal const float OverdosePainDuration = 60f;     // 持续 1 分钟
     internal const float OverdosePainAmount = 70f;       // 疼痛 +70
@@ -58,8 +58,8 @@ public static class IbuprofenItemSystem
     internal const float OverdoseVomitDuration = 240f;   // 持续 4 分钟
     internal const float OverdoseVomitInterval = 60f;    // 每分钟呕吐一次
 
-    // 三重过量常量（过量效果开始后10分钟内再次服用）
-    internal const float TripleOverdoseWindow = 600f;         // 10 分钟内再次服用触发三重过量
+    // 三重过量常量（过量效果开始后20分钟内再次服用）
+    internal const float TripleOverdoseWindow = 1200f;        // 20 分钟内再次服用触发三重过量
     internal const float TripleOverdosePainDelay = 60f;      // 延迟 1 分钟
     internal const float TripleOverdosePainDuration = 60f;   // 持续 1 分钟
     internal const float TripleOverdosePainAmount = 100f;    // 疼痛 +100
@@ -471,7 +471,7 @@ public sealed class IbuprofenItemMarker : MonoBehaviour
 /// <summary>
 /// 布洛芬效果控制器。
 /// 正常效果：1分钟内感染减少到10%（降低90%）；第7/10分钟各有10%概率呕吐；7分钟后清除免疫力。
-/// 过量效果（10分钟内第二次服用）：
+/// 过量效果（20分钟内第二次服用）：
 ///   t=60-120s: 胸部头部疼痛+70、肌肉-50（线性）
 ///   t=120-240s: 每秒-2大脑完整度
 /// </summary>
@@ -577,11 +577,10 @@ public sealed class IbuprofenEffectController : MonoBehaviour
         _overdoseTriggered = overdose;
         _overdosePainActive = false;
         _overdosePainTimer = 0f;
-        _overdoseWarningShown = false;
         _overdoseVomitActive = false;
         _overdoseVomitTimer = 0f;
 
-        // 三重过量检测：上次过量触发后10分钟内再次过量
+        // 三重过量检测：上次过量触发后20分钟内再次过量
         bool tripleOverdose = overdose && (now - _lastOverdoseTime) < IbuprofenItemSystem.TripleOverdoseWindow;
         _tripleOverdoseTriggered = tripleOverdose;
         _triplePainActive = false;
@@ -599,17 +598,11 @@ public sealed class IbuprofenEffectController : MonoBehaviour
 
         if (tripleOverdose)
         {
-            StimBuffIndicator.ShowOneTimeEffect(IbuprofenItemSystem.ItemKey, I18n.Tr("ibuprofen.ot.0"), isNegative: true);
-            StimBuffIndicator.ShowOneTimeEffect(IbuprofenItemSystem.ItemKey, 
-                string.Join("\n", I18n.TrAll("ibuprofen.neg.0", "ibuprofen.neg.1", "ibuprofen.neg.2", "ibuprofen.neg.3")), 
-                isNegative: true);
             Plugin.Log.LogWarning("[Ibuprofen] TRIPLE OVERDOSE TRIGGERED! Third dose within overdose window.");
         }
         else if (overdose)
         {
-            // 显示过量警告
-            StimBuffIndicator.ShowOneTimeEffect(IbuprofenItemSystem.ItemKey, I18n.Tr("ibuprofen.ot.1"), isNegative: true);
-            Plugin.Log.LogWarning("[Ibuprofen] OVERDOSE TRIGGERED! Second dose within 10 minutes.");
+            Plugin.Log.LogWarning("[Ibuprofen] OVERDOSE TRIGGERED! Second dose within overdose window.");
         }
 
         Plugin.Log.LogInfo($"[Ibuprofen] Effect controller activated. Overdose={overdose}.");
@@ -748,18 +741,12 @@ public sealed class IbuprofenEffectController : MonoBehaviour
         }
     }
 
-    private bool _overdoseWarningShown;
-
     private void UpdateOverdose()
     {
         if (_body == null) return;
 
-        // 显示一次性过量警告
-        if (!_overdoseWarningShown)
-        {
-            _overdoseWarningShown = true;
-            StimBuffIndicator.ShowOneTimeEffect(IbuprofenItemSystem.ItemKey, I18n.Tr("ibuprofen.ot.1"), isNegative: true);
-        }
+        // 显示原版 drugoverdose 药物过量状态栏（overdoseIndex > 0 时游戏原生显示）
+        _body.overdoseIndex = 3;
 
         // 阶段1: t=60-120s 疼痛+70、肌肉-20（线性）
         if (_timer >= IbuprofenItemSystem.OverdosePainDelay && _timer < IbuprofenItemSystem.OverdosePainDelay + IbuprofenItemSystem.OverdosePainDuration)

@@ -65,6 +65,7 @@ public static class ConsoleSpawnPatch
         // 液体/药品类（bruisekit/waterbottle 预制体）
         { H2O2ItemSystem.ItemKey, "bruisekit" },
         { MultivitaminItemSystem.ItemKey, "bruisekit" },
+        { AquapepsItemSystem.ItemKey, "bruisekit" },
     };
 
     /// <summary>判断是否为自定义物品 ID</summary>
@@ -196,6 +197,8 @@ public static class ConsoleSpawnPatch
             H2O2ItemSystem.ConfigureSpawnedItem(item, request);
         else if (MultivitaminItemSystem.IsMultivitaminRequest(request))
             MultivitaminItemSystem.ConfigureSpawnedItem(item, request);
+        else if (AquapepsItemSystem.IsAquapepsRequest(request))
+            AquapepsItemSystem.ConfigureSpawnedItem(item, request);
         else if (ExternalItemConfigurer != null && ExternalItemConfigurer(item, request))
             return; // handled by external mod (e.g. weapon mod)
         else

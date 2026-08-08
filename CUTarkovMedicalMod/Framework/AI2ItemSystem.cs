@@ -101,6 +101,14 @@ public static class AI2ItemSystem
             Plugin.Log.LogWarning("[AI-2] Icon failed to load, keeping default sprite.");
         }
 
+        // 禁止在物品栏使用（仅可对肢体使用，通过 SyringeMinigame）- CUCoreLib 从模板克隆时继承 usable=true，需覆盖
+        if (item.Stats != null)
+        {
+            item.Stats.usable = false;
+            item.Stats.usableOnLimb = true;
+            item.Stats.usableWithLMB = false;
+        }
+
         Plugin.Log.LogInfo($"[AI-2] Configured spawned item '{ItemKey}' (condition={item.condition}).");
     }
 

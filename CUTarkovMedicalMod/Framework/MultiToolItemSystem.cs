@@ -83,6 +83,14 @@ public static class MultiToolItemSystem
         // 调整碰撞箱以匹配新贴图大小
         ResizeColliderToSprite(item);
 
+        // 禁止在物品栏使用（仅可对肢体使用）- CUCoreLib 从 bruisekit 模板克隆时继承 usable=true，需覆盖
+        if (item.Stats != null)
+        {
+            item.Stats.usable = false;
+            item.Stats.usableOnLimb = true;
+            item.Stats.usableWithLMB = false;
+        }
+
         Plugin.Log.LogInfo($"[MultiTool] Configured spawned item '{ItemKey}'.");
     }
 

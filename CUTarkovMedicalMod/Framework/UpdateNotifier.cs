@@ -24,7 +24,7 @@ public sealed class UpdateNotifier
         "https://api.github.com/repos/hmm1313133/CUTarkovMedicalMod/releases/latest";
 
     private const string ReleasePageUrl =
-        "https://github.com/hmm1313133/CUTarkovMedicalMod/releases/tag/release";
+        "https://github.com/hmm1313133/CUTarkovMedicalMod/releases/latest";
 
     private const float CheckDelaySeconds = 2f;
 

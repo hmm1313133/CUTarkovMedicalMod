@@ -301,6 +301,8 @@ public sealed class BluebloodEffectController : MonoBehaviour
     internal const float ImmunityReduceAmount = 40f;               // 免疫力 -40（百分比单位）
     internal const float VomitChance = 0.33f;                     // 33% 呕吐概率
     internal const float HungerDrainPerSec = 0.3f;                // 每秒 -0.3 饱食度
+    internal const float MuscleBoostDuration = 30f;               // 前 30 秒肌肉恢复
+    internal const float MuscleBoostPerSec = 0.25f;               // 每秒 +0.25 肌肉健康
 
     internal const float TotalDuration = SideEffectDelay + SideEffectDuration; // 240s
 
@@ -379,6 +381,20 @@ public sealed class BluebloodEffectController : MonoBehaviour
         {
             Cleanup();
             return;
+        }
+
+        // 前 30 秒：每秒 +0.25 肌肉健康（造血促进期）
+        if (_timer > TotalDuration - MuscleBoostDuration)
+        {
+            var boostLimbs = _body.limbs;
+            if (boostLimbs != null)
+            {
+                foreach (var limb in boostLimbs)
+                {
+                    if (limb == null || limb.dismembered) continue;
+                    limb.muscleHealth = Mathf.Min(100f, limb.muscleHealth + MuscleBoostPerSec * Time.deltaTime);
+                }
+            }
         }
 
         // 出血预防阶段：每帧保持 blockedBleeding

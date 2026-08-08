@@ -129,6 +129,7 @@ public static class MedicalItemDefinitions
         Add("salewa", BasePrefabType.Bruisekit, 0, null, typeof(SalewaKitItemSystem), 1.25f);
         Add("multivitamin", BasePrefabType.Bruisekit, 0, null, typeof(MultivitaminItemSystem), 1f);
         Add("h2o2", BasePrefabType.Bruisekit, 0, null, typeof(H2O2ItemSystem), 1.04f);
+        Add("aquapeps", BasePrefabType.Bruisekit, 0, null, typeof(AquapepsItemSystem), 2.5f);
 
         // === 手术工具（2个，capacity=0，无液体）===
         Add("multitool", BasePrefabType.Bruisekit, 0, null, typeof(MultiToolItemSystem), 3.5f);

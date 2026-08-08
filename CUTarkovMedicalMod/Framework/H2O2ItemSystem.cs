@@ -58,6 +58,14 @@ public static class H2O2ItemSystem
             }
         }
 
+        // 禁止在物品栏使用（仅可对肢体使用）- CUCoreLib 从 bruisekit 模板克隆时继承 usable=true，需覆盖
+        if (item.Stats != null)
+        {
+            item.Stats.usable = false;
+            item.Stats.usableOnLimb = true;
+            item.Stats.usableWithLMB = false;
+        }
+
         Plugin.Log.LogInfo($"[H2O2] Configured spawned item '{ItemKey}' (condition={item.condition}).");
     }
 
@@ -120,6 +128,9 @@ public static class H2O2ItemSystem
         {
             if (limb == null) return;
 
+            // 耐久耗尽则不再生效（防止浮点精度导致第 6 次使用）
+            if (item.condition <= 0f) return;
+
             // 1) 消毒 8 分钟
             limb.SetDisinfect(DisinfectDuration);
 
@@ -128,8 +139,9 @@ public static class H2O2ItemSystem
             float painAmount = Mathf.Lerp(90f, 1f, skinIntegrity);
             limb.pain = Mathf.Min(100f, limb.pain + painAmount);
 
-            // 3) 消耗耐久
+            // 3) 消耗耐久（浮点精度修正：残余值极小时归零，确保 destroyAtZeroCondition 触发）
             item.condition = Mathf.Max(0f, item.condition - DurabilityCostPerUse);
+            if (item.condition < 0.001f) item.condition = 0f;
 
             Plugin.Log.LogInfo($"[H2O2] Applied to limb {limb.name} (condition={item.condition}).");
         }

@@ -21,13 +21,13 @@ public static class GrizzlyKitItemSystem
     public static string DisplayName => I18n.Tr("grizzlykit.name");
     public static string Description => I18n.Tr("grizzlykit.desc");
 
-    private const float PerformanceDivisor = 100f;
+    private const float PerformanceDivisor = 50f;
 
-    // 每圈（normalAngle=1.0）效果 = 常量 × 0.01
-    private const float BoneHealReduction = 400f;   // 每圈骨折恢复 4
-    private const float DislocationHealReduction = 300f; // 每圈脱臼恢复 3
-    private const float SkinHealFactor = 330f;      // 每圈表皮恢复 3.3
-    private const float MuscleHealFactor = 300f;    // 每圈肌肉恢复 3
+    // 每圈（normalAngle=1.0）效果 = 常量 × 0.02（总圈数减半，常量不变 → 每圈×2、总量不变）
+    private const float BoneHealReduction = 400f;   // 每圈骨折恢复 8（原4×2）
+    private const float DislocationHealReduction = 300f; // 每圈脱臼恢复 6（原3×2）
+    private const float SkinHealFactor = 330f;      // 每圈表皮恢复 6.6（原3.3×2）
+    private const float MuscleHealFactor = 300f;    // 每圈肌肉恢复 6（原3×2）
 
     private static Sprite? _cachedIcon;
 
@@ -77,6 +77,14 @@ public static class GrizzlyKitItemSystem
             marker = item.gameObject.AddComponent<GrizzlyKitItemMarker>();
         marker.displayName = DisplayName;
         marker.description = Description;
+
+        // 禁止在物品栏使用（仅可对肢体使用）- CUCoreLib 从 bruisekit 模板克隆时继承 usable=true，需覆盖
+        if (item.Stats != null)
+        {
+            item.Stats.usable = false;
+            item.Stats.usableOnLimb = true;
+            item.Stats.usableWithLMB = false;
+        }
 
         Plugin.Log.LogInfo($"[GrizzlyKit] Configured spawned item '{ItemKey}' (id={item.id}, condition={item.condition}, localScale={item.transform.localScale}).");
     }
@@ -171,8 +179,8 @@ public static class GrizzlyKitItemSystem
                     // 2.5) 脱臼加速恢复
                     limb.dislocationTimer = Mathf.Max(0f, limb.dislocationTimer - perf * DislocationHealReduction);
 
-                    // 3) 消毒（每圈 +10s，最高 120s）
-                    limb.disinfectionTime = Mathf.Min(120f, limb.disinfectionTime + 10f);
+                    // 3) 消毒（每圈 +20s，无上限）
+                    limb.disinfectionTime += 20f;
 
                     // 4) 表皮恢复（直接加，立即生效）
                     limb.skinHealth = Mathf.Min(100f, limb.skinHealth + perf * SkinHealFactor);

@@ -387,6 +387,9 @@ namespace CUTarkovMedicalMod.Framework
                 // 大脑完整度 +30 / 180s
                 _body.brainHealth += (R1EItemSystem.BrainHealTotal / R1EItemSystem.TotalDuration) * dt;
 
+                // 显示"神经元快速再生"状态栏（游戏原生 brainGrowSickness > 0 触发 RNRS moodle）
+                _body.brainGrowSickness = _phaseTimer;
+
                 // 创伤 -40 / 180s
                 _body.traumaAmount -= (R1EItemSystem.TraumaHealTotal / R1EItemSystem.TotalDuration) * dt;
 

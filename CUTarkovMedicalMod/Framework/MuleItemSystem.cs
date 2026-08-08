@@ -319,8 +319,8 @@ public sealed class MuleItemMarker : MonoBehaviour
 /// 确保加成只在重算时应用一次，且 overEncumberance 基于加成后的上限计算，
 /// 从而正确减轻 encumbered moodle 和移动惩罚。
 ///
-/// 减益（立即 +10 患病，每秒 -0.2 肌肉健康/肢体，意识清醒度 < 90）：
-/// 全部非断肢部位每秒同时扣除 muscleHealth 0.2，模拟药物对全身肌肉的损伤。
+/// 减益（立即 +10 患病，每秒 -0.1 肌肉健康/肢体，意识清醒度 < 90）：
+/// 全部非断肢部位每秒同时扣除 muscleHealth 0.1，模拟药物对全身肌肉的损伤。
 /// 效果期间意识清醒度（conscious）被限制在 90 以下。
 /// 25 分钟后减益结束，仅剩负重加成持续到 40 分钟。同时意识上限恢复。
 /// </summary>
@@ -330,7 +330,7 @@ public sealed class MuleEffectController : MonoBehaviour
     internal const float BuffDuration = 2400f;            // 增益持续 40 分钟
     internal const float DebuffDuration = 1500f;           // 减益持续 25 分钟
     internal const float CarryWeightBonus = 10f;          // 负重上限 +10
-    internal const float MuscleDrainPerSecond = 0.2f;      // 每秒每个肢体肌肉健康减少
+    internal const float MuscleDrainPerSecond = 0.1f;      // 每秒每个肢体肌肉健康减少
     internal const float SicknessOnUse = 10f;              // 立即增加患病
     internal const float ConsciousLimit = 90f;             // 意识清醒度上限（效果期间）
 

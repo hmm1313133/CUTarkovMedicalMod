@@ -48,6 +48,15 @@ namespace CUTarkovMedicalMod.Framework
             if (sr != null && icon != null) sr.sprite = icon;
 
             AluSplintItemSystem.ResizeColliderToSprite(item);
+
+            // 禁止在物品栏使用（仅可对肢体使用）- CUCoreLib 从模板克隆时继承 usable=true，需覆盖
+            if (item.Stats != null)
+            {
+                item.Stats.usable = false;
+                item.Stats.usableOnLimb = true;
+                item.Stats.usableWithLMB = false;
+            }
+
             Plugin.Log.LogInfo($"[Tigzresq] Configured spawned item: condition={item.condition}.");
         }
 

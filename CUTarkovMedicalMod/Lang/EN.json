@@ -17,7 +17,7 @@
     "etg_c.ot.2": "Strength exp -{0} permanent",
 
     "zagustin.name": "Zagustin Hemostatic [Zagustin]",
-    "zagustin.desc": "Coagulant hemostatic drug, a thrombin-based hemostatic agent. Used to stop all types of internal and external bleeding, including massive hemorrhage.\n\n<color=#54ff9f>Effect: Immediately stops all bleeding and prevents new bleeding for 180 seconds.</color>\n<color=#ff6666>Side effect: Significantly increases blood viscosity, -0.3 hydration per second for 2 minutes.</color>",
+    "zagustin.desc": "Coagulant hemostatic drug, a thrombin-based hemostatic agent. Used to stop all types of internal and external bleeding, including massive hemorrhage.\n\n<color=#54ff9f>Effect: Immediately stops all bleeding and prevents new bleeding for 10 minutes.</color>\n<color=#ff6666>Side effect: Significantly increases blood viscosity, -0.3 hydration per second for 2 minutes.</color>",
     "zagustin.buff": "Zagustin",
     "zagustin.pos.0": "Bleeding prevention",
     "zagustin.neg.0": "-0.3 hydration/sec",
@@ -44,18 +44,18 @@
     "sj12.ot.2": "Sickness +4",
 
     "mule.name": "M.U.L.E. Stimulant [M.U.L.E.]",
-    "mule.desc": "Military load-bearing enhancement stimulant. Significantly boosts carrying capacity by stimulating muscle fibers and the nervous system, ideal for extracting with large amounts of loot. Marked with M.U.L.E. insignia. A large yellow exclamation mark followed by numerous side effects. TerraGroup Labs.\n\n<color=#54ff9f>Effect: Activates after 1 sec, lasts 40 minutes, carry weight +10U (stacks with other stims).</color>\n<color=#ff6666>Side effect: +10 sickness; -0.2 muscle health per limb per second for 25 minutes; consciousness capped at 90 during effect.</color>",
+    "mule.desc": "Military load-bearing enhancement stimulant. Significantly boosts carrying capacity by stimulating muscle fibers and the nervous system, ideal for extracting with large amounts of loot. Marked with M.U.L.E. insignia. A large yellow exclamation mark followed by numerous side effects. TerraGroup Labs.\n\n<color=#54ff9f>Effect: Activates after 1 sec, lasts 40 minutes, carry weight +10U (stacks with other stims).</color>\n<color=#ff6666>Side effect: +10 sickness; -0.1 muscle health per limb per second for 25 minutes; consciousness capped at 90 during effect.</color>",
     "mule.buff": "M.U.L.E.",
     "mule.pos.0": "Carry weight +10u",
     "mule.pos.1": "Lasts 40 minutes",
     "mule.pos.2": "Stacks with other stims",
-    "mule.neg.0": "-0.2 muscle/sec",
+    "mule.neg.0": "-0.1 muscle/sec",
     "mule.neg.1": "Consciousness ≤90%",
     "mule.ot.0": "Second injection: no positive stacking",
     "mule.ot.1": "Sickness +10",
 
     "propital.name": "Propital Regenerative Stimulant [Propital]",
-    "propital.desc": "Military drug. Stimulates regenerative processes by increasing biosynthesis of purine and pyrimidine bases, RNA, and functional enzymatic cellular elements. However, it has long-term side effects. Only to be used by qualified physicians and medical personnel. Labeled 'TerraGroup Labs'.\n\n<color=#54ff9f>Effect: Restores 0.1 skin and muscle health to all limbs per second for 15 minutes; moderate opioid influence.</color>\n<color=#ff6666>Side effect: +10 sickness; after 3 min, permanent -90 resilience/strength exp; after 10 min, severe tunnel vision and tremors for 5 minutes.</color>",
+    "propital.desc": "Military drug. Stimulates regenerative processes by increasing biosynthesis of purine and pyrimidine bases, RNA, and functional enzymatic cellular elements. However, it has long-term side effects. Only to be used by qualified physicians and medical personnel. Labeled 'TerraGroup Labs'.\n\n<color=#54ff9f>Effect: Restores 0.2 skin and muscle health to all limbs per second for 15 minutes; moderate opioid influence.</color>\n<color=#ff6666>Side effect: +10 sickness; after 3 min, permanent -90 resilience/strength exp; after 10 min, severe tunnel vision and tremors for 5 minutes.</color>",
     "propital.buff": "Propital",
     "propital.buff_side": "Propital(Side Effect)",
     "propital.pos.0": "All limb regeneration",
@@ -95,7 +95,7 @@
     "pnb.buff_side": "PNB(Side Effect)",
     "pnb.pos.0": "Nail repair",
     "pnb.pos.1": "Muscle healing",
-    "pnb.neg.0": "-0.3 hunger/hydration/sec",
+    "pnb.neg.0": "Strength exp -200 permanent",
     "pnb.neg.1": "Tremors",
     "pnb.ot.0": "Second injection: no positive stacking",
     "pnb.ot.1": "Strength exp -{0} permanent",
@@ -139,7 +139,7 @@
     "sj9.ot.2": "Resilience exp -200",
 
     "blueblood.name": "Artificial Blood (Blue Blood) [Blue Blood]",
-    "blueblood.desc": "A blood substitute capable of transporting oxygen, used as a super antidote for poisoning and radiation. Invented by Soviet scientists in the 1980s. A submicron emulsion based on PFO mixture. Once injected, it temporarily accelerates metabolism and promotes tissue recovery. Overuse and immune reactions can adversely affect health.\n\n<color=#54ff9f>Effect: Immediately stops and prevents all bleeding for 2 min (120 sec); immediate -70% toxin; immediate -10Gy radiation.</color>\n<color=#ff6666>Side effect (3 min delay): -40% immunity; 33% chance of vomiting; -0.3 hunger/s for 1 min.</color>",
+    "blueblood.desc": "A blood substitute capable of transporting oxygen, used as a super antidote for poisoning and radiation. Invented by Soviet scientists in the 1980s. A submicron emulsion based on PFO mixture. Once injected, it temporarily accelerates metabolism and promotes tissue recovery. Overuse and immune reactions can adversely affect health.\n\n<color=#54ff9f>Effect: Immediately stops and prevents all bleeding for 2 min (120 sec); immediate -70% toxin; immediate -10Gy radiation; +0.25 muscle health/s for the first 30 sec.</color>\n<color=#ff6666>Side effect (3 min delay): -40% immunity; 33% chance of vomiting; -0.3 hunger/s for 1 min.</color>",
     "blueblood.buff": "Blue Blood",
     "blueblood.pos.0": "Stop/prevent bleeding 2min",
     "blueblood.neg.0": "Immunity -40%",
@@ -219,6 +219,8 @@
     "p22.neg.0": "Stamina cap -10% (10 min)",
 
     "3btg.name": "3-(b-TG) Stimulant Injector [3-(b-TG)]",
+    "aquapeps.name": "Aquapeps Water Purification Tablets",
+    "aquapeps.desc": "These tablets can be used to prepare water from sources contaminated with pathogens.\n\n<color=#54ff9f>In the recipe interface, consume 10% durability + 100ml of groundwater to produce 100ml of drinking water.</color>\n\n10 uses per tablet.",
     "3btg.desc": "Combat drug. It stimulates the central nervous system, increasing perception and attention. It can slightly improve muscle strength by transmitting stronger signals to muscles. The active substance 3-(b-phenylisopropyl) is a diphenylamine hydrochloride compound. Only military medics and medical personnel are authorized to use it.\n\n<color=#54ff9f>Effect: Hearing +3db; stamina +0.2/s for 10 min; permanent +100 resilience exp.</color>\n<color=#ff6666>Side effects: After 2 min, hunger -0.1 every 2s for 2 min; after 10 min, tremor for 3 min.</color>",
     "3btg.buff": "3-(b-TG)",
     "3btg.pos.0": "Hearing +3db",
@@ -249,7 +251,7 @@
     "tigzresq.desc": "In emergencies, nothing beats a readily available fracture splint. Tigz, founder of Tigzresq, knows this firsthand. 6 uses, 6 minutes duration. Accelerates bone healing ~3x. Not returned when removed.",
 
     "ibuprofen.name": "Ibuprofen Painkiller [Ibuprofen]",
-    "ibuprofen.desc": "A non-steroidal anti-inflammatory drug (NSAID) used to treat pain, fever, and inflammation.\n\nBut... this stuff seems somewhat toxic to you. Better not use it unless necessary.\n\n<color=#54ff9f>Effect: +100% resistance for 7 min; reduces infection by 90% within 1 min; pain relief, -20 sepsis; body temp -2°C; +20% stamina recovery for 7 min.</color>\n<color=#ff6666>Side effect: Mood -3; chance of vomiting after taking.</color>\n<color=#cc0000>Warning: Taking a second dose within 10 minutes triggers overdose reaction; consecutive overdoses after the second WILL be fatal!</color>",
+    "ibuprofen.desc": "A non-steroidal anti-inflammatory drug (NSAID) used to treat pain, fever, and inflammation.\n\nBut... this stuff seems somewhat toxic to you. Better not use it unless necessary.\n\n<color=#54ff9f>Effect: +100% resistance for 7 min; reduces infection by 90% within 1 min; pain relief, -20 sepsis; body temp -2°C; +20% stamina recovery for 7 min.</color>\n<color=#ff6666>Side effect: Mood -3; chance of vomiting after taking.</color>\n<color=#cc0000>Warning: Taking a second dose within 20 minutes triggers overdose reaction; consecutive overdoses after the second WILL be fatal!</color>",
     "ibuprofen.buff": "Triple Overdose",
     "ibuprofen.neg.0": "Lethal toxicity!",
     "ibuprofen.neg.1": "Pain +100",
@@ -259,16 +261,16 @@
     "ibuprofen.ot.1": "Overdose triggered! Watch your dosage!",
 
     "grizzlykit.name": "Grizzly First Aid Kit",
-    "grizzlykit.desc": "The travel Grizzly first aid kit is considered one of the best. It contains everything needed in extreme situations. Even though it looks dusty, the contents are still intact.\n\n<color=#54ff9f>Effect: Greatly accelerates fracture recovery and hemostasis; moderate skin and muscle health recovery; slight disinfection. High durability but heavy.</color>",
+    "grizzlykit.desc": "The travel Grizzly first aid kit is considered one of the best. It contains everything needed in extreme situations. Even though it looks dusty, the contents are still intact.\n\n<color=#54ff9f>Effect: Greatly accelerates fracture recovery and hemostasis; moderate skin and muscle health recovery; continuous disinfection. High durability but heavy.</color>",
 
     "afak.name": "AFAK Tactical First Aid Kit",
-    "afak.desc": "AFAK (Adaptive First Aid Kit), an upgraded version of the IFAK. Compact and equipped with everything a combatant or law enforcement officer needs in emergencies, effectively treating gunshot wounds and open injuries. Looks very premium.\n\n<color=#54ff9f>Effect: Moderate hemostasis, 5s disinfect+1 opiate per wrap. High durability.</color>",
+    "afak.desc": "AFAK (Adaptive First Aid Kit), an upgraded version of the IFAK. Compact and equipped with everything a combatant or law enforcement officer needs in emergencies, effectively treating gunshot wounds and open injuries. Looks very premium.\n\n<color=#54ff9f>Effect: Moderate hemostasis, 60s disinfect+1.5 opiate per wrap. High durability.</color>",
 
     "ifak.name": "IFAK Tactical First Aid Kit",
-    "ifak.desc": "IFAK (Individual First Aid Kit, US Marine Corps) is standard issue for every Marine. The third generation IFAK is the most well-designed and content-rich version.\n\n<color=#54ff9f>Effect: Moderate hemostasis, 5s disinfect+1 opiate per wrap. Medium durability.</color>",
+    "ifak.desc": "IFAK (Individual First Aid Kit, US Marine Corps) is standard issue for every Marine. The third generation IFAK is the most well-designed and content-rich version.\n\n<color=#54ff9f>Effect: Moderate hemostasis, 40s disinfect+1 opiate per wrap. Medium durability.</color>",
 
     "salewa.name": "Salewa First Aid Kit",
-    "salewa.desc": "A first aid kit containing a thermal blanket, various types of bandage dressings, and medical tools.\n\n<color=#54ff9f>Effect (per use): Moderate hemostasis, 3s disinfect per wrap. Very high durability.</color>\n<color=#c3b091>Special: When body temp is below 30°C, the character uses the thermal blanket on the chest, bandage turns khaki, body temp can quickly rise (up to 36°C).</color>",
+    "salewa.desc": "A first aid kit containing a thermal blanket, various types of bandage dressings, and medical tools.\n\n<color=#54ff9f>Effect (per use): Moderate hemostasis, 30s disinfect per wrap. Very high durability.</color>\n<color=#c3b091>Special: When body temp is below 30°C, the character uses the thermal blanket on the chest, bandage turns khaki, body temp can quickly rise (up to 36°C).</color>",
 
     "ai2.name": "AI-2 Emergency Kit Syringe [AI-2]",
     "ai2.desc": "The AI-2 emergency kit is a standard first aid equipment developed by the Soviet Union for defense organizations, law enforcement, and civil defense agencies. AI-2 was produced in massive quantities to ensure that in the event of WMD conflicts or hazardous chemical accidents, residents in affected areas could receive personal protective medication. Indeed effective against radiation, but side effects are significant. Can't understand what's inside, might as well mix it all together.\n\n<color=#54ff9f>Effect (per 10ml): Radiation -1Gy, opioid influence +0.2, internal bleeding -2.</color>\n<color=#ff6666>Side effect (per 10ml): +3 sickness, -10% immunity, -1 hydration and hunger.</color>",
@@ -280,7 +282,7 @@
     "vaseline.desc": "Vaseline, a multi-purpose ointment often useful for its waterproof and lubricating properties. For example, treating minor cuts and burns, as a preservative for perishable items, and as a non-acidic lubricant for gears. You seem to have seen the white coats managing you use this, just in different packaging.\n\n<color=#54ff9f>Effect: Body dirt -2, skin health +10.</color>\n<color=#54ff9f>Special: When used on left/right hand, claw health +10.</color>",
 
     "libatine.name": "Augmentin Antibiotic [Augmentin]",
-    "libatine.desc": "Augmentin is a broad-spectrum combination antibiotic used to treat bacterial infections.\n\nBut why is there only one pill in here?\n\n<color=#54ff9f>Effect: +80% resistance for 5 min; reduces infection by 40% within 1 min.</color>\n<color=#ff6666>Side effect: Mood -3; chance of vomiting after about 6 min.</color>",
+    "libatine.desc": "Augmentin is a broad-spectrum combination antibiotic used to treat bacterial infections.\n\nBut why is there only one pill in here?\n\n<color=#54ff9f>Effect: +80% resistance for 5 min; reduces infection by 40% within 1 min.</color>\n<color=#ff6666>Side effect: Mood -3; chance of vomiting after about 5 min.</color>",
 
     "multitool.name": "Surv12 Field Surgical Kit [Surv12]",
     "multitool.desc": "An advanced surgical kit with more high-quality instruments, allowing treatment of severe injuries in field conditions.\nAutomatically determines the required surgery type when used on a limb. High durability but slightly heavy.\n\n<color=#54ff9f>Effect: Removes shrapnel, reduces dislocations, accelerates 90% fracture recovery (causes moderate pain), auto-detection (fracture treatment requires shrapnel and dislocation treatment first).</color>",

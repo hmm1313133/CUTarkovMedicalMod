@@ -28,8 +28,7 @@ public static class IfakKitItemSystem
     private const float SkinHealFactor = 40f;           // 每圈表皮恢复 2
     private const float BoneHealReduction = 20f;        // 每圈骨折恢复 1
     private const float DislocationHealReduction = 20f; // 每圈脱臼恢复 1
-    private const float DisinfectFactor = 100f;         // 每圈消毒 5s（累加）
-    private const float DisinfectCap = 100f;            // 消毒上限 100s
+    private const float DisinfectFactor = 800f;         // 每圈消毒 40s（累加，无上限）
     private const float OpiateFactor = 20f;             // 每圈阿片+1
 
     private static Sprite? _cachedIcon;
@@ -77,6 +76,14 @@ public static class IfakKitItemSystem
             marker = item.gameObject.AddComponent<IfakKitItemMarker>();
         marker.displayName = DisplayName;
         marker.description = Description;
+
+        // 禁止在物品栏使用（仅可对肢体使用）- CUCoreLib 从 bruisekit 模板克隆时继承 usable=true，需覆盖
+        if (item.Stats != null)
+        {
+            item.Stats.usable = false;
+            item.Stats.usableOnLimb = true;
+            item.Stats.usableWithLMB = false;
+        }
 
         Plugin.Log.LogInfo($"[IFAK] Configured spawned item '{ItemKey}' (id={item.id}, condition={item.condition}).");
     }
@@ -177,8 +184,8 @@ public static class IfakKitItemSystem
                     // 5) 止血
                     limb.bandageSlowAmount += perf * BleedingStopFactor;
 
-                    // 6) 消毒（累加，上限封顶）
-                    limb.disinfectionTime = Mathf.Min(DisinfectCap, limb.disinfectionTime + perf * DisinfectFactor);
+                    // 6) 消毒（累加，无上限）
+                    limb.disinfectionTime += perf * DisinfectFactor;
 
                     // 7) 阿片影响
                     var body = limb.body;

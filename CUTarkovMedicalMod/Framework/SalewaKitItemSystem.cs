@@ -28,8 +28,7 @@ public static class SalewaKitItemSystem
     private const float SkinHealFactor = 80f;            // 每圈表皮恢复 2
     private const float BoneHealReduction = 52f;         // 每圈骨折恢复 1.3
     private const float DislocationHealReduction = 52f;  // 每圈脱臼恢复 1.3
-    private const float DisinfectFactor = 120f;          // 每圈消毒 3s（累加）
-    private const float DisinfectCap = 120f;             // 消毒上限 120s
+    private const float DisinfectFactor = 1200f;         // 每圈消毒 30s（累加，无上限）
 
     // 保温机制常量
     private const float ColdThreshold = 30f;       // 体温低于此值触发保温
@@ -211,7 +210,7 @@ public static class SalewaKitItemSystem
                     }
 
                     // 7) 消毒（累加，上限封顶）
-                    limb.disinfectionTime = Mathf.Min(DisinfectCap, limb.disinfectionTime + perf * DisinfectFactor);
+                    limb.disinfectionTime += perf * DisinfectFactor;
                 },
                 bandageColor, limb),
                 item);

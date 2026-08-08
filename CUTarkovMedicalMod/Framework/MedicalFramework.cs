@@ -154,6 +154,7 @@ public static class MedicalCatalog
         new MedicalItemDefinition("ibuprofen", I18n.Tr("ibuprofen.name"), MedicalItemCategory.Support, 8, 1, 1, "bruisekit"),
         new MedicalItemDefinition("multitool", I18n.Tr("multitool.name"), MedicalItemCategory.Support, 5, 1, 1, "bruisekit"),
         new MedicalItemDefinition("cms", I18n.Tr("cms.name"), MedicalItemCategory.Support, 6, 1, 1, "bruisekit"),
+        new MedicalItemDefinition("aquapeps", I18n.Tr("aquapeps.name"), MedicalItemCategory.Support, 4, 1, 1, "bruisekit"),
         new MedicalItemDefinition("adhesivebandage", "Adhesive Bandage", MedicalItemCategory.Bandage, 28, 1, 2, "adhesivebandage"),
         new MedicalItemDefinition("bandage", "Bandage", MedicalItemCategory.Bandage, 35, 1, 2, "bandage"),
         new MedicalItemDefinition("sterilizedbandage", "Sterilized Bandage", MedicalItemCategory.Bandage, 24, 1, 2, "sterilizedbandage"),

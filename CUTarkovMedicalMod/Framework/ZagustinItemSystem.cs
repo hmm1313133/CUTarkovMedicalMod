@@ -322,13 +322,13 @@ public sealed class ZagustinItemMarker : MonoBehaviour
 
 /// <summary>
 /// Zagustin 效果控制器：
-/// - 180秒内所有肢体 blockedBleeding = true（防止新出血）
+/// - 600秒（10分钟）内所有肢体 blockedBleeding = true（防止新出血）
 /// - 效果开始时血液粘稠度 +50（一次性）
 /// - 前120秒持续扣除水分（每秒 -0.3）
 /// </summary>
 public sealed class ZagustinEffectController : MonoBehaviour
 {
-    private const float DurationSeconds = 180f;
+    private const float DurationSeconds = 600f;
     private const float SideEffectDurationSeconds = 120f; // 副作用持续 2 分钟
     private const float ThirstDrainPerSecond = 0.3f;
     private const float BloodViscosityIncrease = 50f;

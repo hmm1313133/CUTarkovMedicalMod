@@ -355,6 +355,7 @@ public static class EtgStimRegistryPatch
         safeCall(P22ItemSystem.EnsureRegisteredInItemTable, "p22");
         safeCall(H2O2ItemSystem.EnsureRegisteredInItemTable, "h2o2");
         safeCall(MultivitaminItemSystem.EnsureRegisteredInItemTable, "multivitamin");
+        safeCall(AquapepsItemSystem.EnsureRegisteredInItemTable, "aquapeps");
 
         // 热重载/更新后刷新所有已注册物品的名称和描述
         // EnsureRegisteredInItemTable 对已存在的物品会跳过，但名称可能需要刷新
