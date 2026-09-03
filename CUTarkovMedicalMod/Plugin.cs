@@ -13,7 +13,7 @@ public sealed class Plugin : BaseUnityPlugin
 {
     public const string ModGuid = "com.yourname.cu.tarkovmedicalmod";
     public const string ModName = "Casualties: Unknown - Tarkov-Style Medical Mod";
-    public const string ModVersion = "0.4.3";
+    public const string ModVersion = "0.4.5";
 
     internal static ManualLogSource Log = null!;
     internal static CUCoreLibMode IntegrationMode = null!;
@@ -99,6 +99,14 @@ public sealed class Plugin : BaseUnityPlugin
         }
         catch (Exception ex) { Log.LogError($"EffectSyncNetwork.Install() threw: {ex}"); }
 
+        // 挂载噩梦系统（心情为负时主动睡眠有概率做噩梦）
+        try
+        {
+            gameObject.AddComponent<NightmareSystem>();
+            NightmareSettings.RegisterSettings();
+        }
+        catch (Exception ex) { Log.LogError($"NightmareSystem init threw: {ex}"); }
+
         Log.LogInfo($"{ModName} loaded. Enabled={_framework.EffectiveMode != MedicalFeatureMode.Disabled}, KrokMP={_framework.KrokMpDetected}");
         Log.LogInfo($"Medical content source: {_framework.ContentSource}");
         Log.LogInfo($"Catalog item count: {_framework.Catalog.Count}");
@@ -112,6 +120,7 @@ public sealed class Plugin : BaseUnityPlugin
     {
         _updateNotifier?.Tick();
         _debugHotkeys?.Tick();
+        NightmareSettings.Tick(); // 延迟注册噩梦设置开关（等待 Settings 就绪）
 
         _tickCounter++;
         if (_tickCounter < 300) return;

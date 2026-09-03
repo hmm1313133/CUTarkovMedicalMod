@@ -140,6 +140,7 @@ public static class MuleItemSystem
     /// </summary>
     private static void MuleUseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("M.U.L.E. useAction invoked by game native system.");

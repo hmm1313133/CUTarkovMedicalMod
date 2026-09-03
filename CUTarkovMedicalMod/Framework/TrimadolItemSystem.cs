@@ -61,6 +61,8 @@ public static class TrimadolItemSystem
 
     private static void TrimadolUseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
+
         InjectorSound.Play();
         Plugin.Log.LogInfo("Trimadol useAction invoked by game native system.");
 

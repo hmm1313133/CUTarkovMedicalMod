@@ -216,6 +216,17 @@ public static class StimBuffIndicator
             InjectIconAlias(icons, ThreeBTGItemSystem.ItemKey);
             InjectIconAlias(icons, P22ItemSystem.ItemKey);
 
+            // 噩梦状态栏图标（wake_shock.png）
+            if (!icons.Contains("stim_nightmare"))
+            {
+                var nightmareIcon = NightmareSystem.TryLoadIcon();
+                if (nightmareIcon != null)
+                {
+                    icons["stim_nightmare"] = nightmareIcon;
+                    Plugin.Log.LogInfo("[StimBuff] Injected icon 'stim_nightmare' (wake_shock.png)");
+                }
+            }
+
             _iconsInjected = true;
         }
         catch (Exception ex)

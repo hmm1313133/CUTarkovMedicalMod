@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
 using UnityEngine;
@@ -182,8 +184,12 @@ public static class ImmunityBonusManager
 
 /// <summary>
 /// Transpiler：在 HandlePeriodicChecks 的 IL 中：
-/// 1) 在第 2 次 stfld immunity（antibiotic +70 后）前插入 ImmunityBonusManager.GetTopBonus
-/// 2) 在第 3 次 stfld immunity（Clamp 后）前插入 ImmunityReductionManager.GetTotalReduction
+/// 1) 在第一个 stfld immunity（基础计算后）前插入 ImmunityBonusManager.GetTopBonus
+/// 2) 在最后一个 stfld immunity（Clamp 后）前插入 ImmunityReductionManager.GetTotalReduction
+///
+/// 健壮性：不假设 stfld immunity 恰好出现 3 次，而是扫描所有出现位置，
+/// 在第一个前插入 bonus、最后一个前插入 reduction。找不到任何 stfld immunity 时
+/// 记录警告并返回原指令（不抛异常导致整个 patch 失败）。
 /// </summary>
 [HarmonyPatch(typeof(Body), "HandlePeriodicChecks")]
 public static class ImmunityReductionPatch
@@ -202,32 +208,51 @@ public static class ImmunityReductionPatch
             typeof(Mathf), nameof(Mathf.Max),
             new[] { typeof(float), typeof(float) });
 
-        // HandlePeriodicChecks 中有 3 次 stfld immunity：
-        //   1) 初始计算后 ← 在这前面插入 bonus 加成（无条件执行）
-        //   2) antibioticImmunityTime > 0 时 +70 后（条件块内，可能不执行）
-        //   3) Mathf.Clamp(0, 200) 后 ← 在这前面插入 reduction 减幅
-        return new CodeMatcher(instructions)
-            // 第 1 次 stfld immunity（基础计算后）— 前面插入 bonus
-            .MatchForward(false, new CodeMatch(OpCodes.Stfld, immunityField))
-            .ThrowIfInvalid("Could not find first stfld immunity in Body.HandlePeriodicChecks")
-            .InsertAndAdvance(
-                new CodeInstruction(OpCodes.Ldarg_0),
-                new CodeInstruction(OpCodes.Call, bonusMethod),
-                new CodeInstruction(OpCodes.Add))
-            .Advance(1)
-            // 第 2 次 stfld immunity（+70 后，条件块内）— 跳过
-            .MatchForward(false, new CodeMatch(OpCodes.Stfld, immunityField))
-            .Advance(1)
-            // 第 3 次 stfld immunity（Clamp 后）— 前面插入 reduction
-            .MatchForward(false, new CodeMatch(OpCodes.Stfld, immunityField))
-            .ThrowIfInvalid("Could not find third stfld immunity in Body.HandlePeriodicChecks")
-            .InsertAndAdvance(
-                new CodeInstruction(OpCodes.Ldarg_0),
-                new CodeInstruction(OpCodes.Call, reductionMethod),
-                new CodeInstruction(OpCodes.Sub),
-                new CodeInstruction(OpCodes.Ldc_R4, 0f),
-                new CodeInstruction(OpCodes.Call, maxMethod))
-            .InstructionEnumeration();
+        var list = instructions.ToList();
+
+        // 扫描所有 stfld immunity 的位置
+        var stfldIndexes = new List<int>();
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].opcode == OpCodes.Stfld &&
+                list[i].operand is FieldInfo fi &&
+                fi.Name == immunityField.Name &&
+                fi.DeclaringType == immunityField.DeclaringType)
+            {
+                stfldIndexes.Add(i);
+            }
+        }
+
+        // 找不到任何 stfld immunity：记录警告并返回原指令，避免整个 patch 崩溃
+        if (stfldIndexes.Count == 0)
+        {
+            Plugin.Log.LogWarning("[ImmunityReduction] Could not find any stfld immunity in Body.HandlePeriodicChecks. Patch skipped.");
+            return instructions;
+        }
+
+        // 在第一个 stfld immunity 前插入 bonus 加成（基础计算后立即生效）
+        var bonusInsert = new List<CodeInstruction>
+        {
+            new CodeInstruction(OpCodes.Ldarg_0),
+            new CodeInstruction(OpCodes.Call, bonusMethod),
+            new CodeInstruction(OpCodes.Add)
+        };
+
+        // 在最后一个 stfld immunity 前插入 reduction 减幅（Clamp 后生效）
+        var reductionInsert = new List<CodeInstruction>
+        {
+            new CodeInstruction(OpCodes.Ldarg_0),
+            new CodeInstruction(OpCodes.Call, reductionMethod),
+            new CodeInstruction(OpCodes.Sub),
+            new CodeInstruction(OpCodes.Ldc_R4, 0f),
+            new CodeInstruction(OpCodes.Call, maxMethod)
+        };
+
+        // 从后往前插入，避免索引变化
+        list.InsertRange(stfldIndexes[stfldIndexes.Count - 1], reductionInsert);
+        list.InsertRange(stfldIndexes[0], bonusInsert);
+
+        return list.AsEnumerable();
     }
 }
 

@@ -6,12 +6,12 @@ namespace CUTarkovMedicalMod.Framework;
 
 /// <summary>
 /// 医疗箱专属针剂刷新系统。
-/// 当医疗箱被破坏时，30% 概率随机掉 0~3 根模组针剂（按权重分布）。
+/// 当医疗箱被破坏时，30% 概率随机掉 1~3 根模组针剂（按权重分布）。
 /// </summary>
 [HarmonyPatch(typeof(BuildingEntity), nameof(BuildingEntity.Update))]
 public static class MedcrateStimSpawner
 {
-    /// <summary>权重配置：总权重 95</summary>
+    /// <summary>权重配置：总权重 100</summary>
     private static readonly (string itemKey, int weight)[] WeightedStims =
     {
         (MorphineItemSystem.ItemKey, 12),
@@ -34,6 +34,7 @@ public static class MedcrateStimSpawner
         (AdrenalineItemSystem.ItemKey, 4),
         (P22ItemSystem.ItemKey, 5),
         (ThreeBTGItemSystem.ItemKey, 7),
+        (TrimadolItemSystem.ItemKey, 5),
     };
 
     private static readonly int TotalWeight;
@@ -72,7 +73,7 @@ public static class MedcrateStimSpawner
             return;
         }
 
-        int count = Random.Range(0, 4);
+        int count = Random.Range(1, 4);
         Plugin.Log.LogInfo($"[MedcrateStimSpawner] Roll success! Dropping {count} stim(s).");
         for (int i = 0; i < count; i++)
         {
@@ -195,6 +196,8 @@ public static class MedcrateStimSpawner
             P22ItemSystem.ConfigureSpawnedItem(item, req);
         else if (ThreeBTGItemSystem.Is3BTGRequest(req))
             ThreeBTGItemSystem.ConfigureSpawnedItem(item, req);
+        else if (TrimadolItemSystem.IsTrimadolRequest(req))
+            TrimadolItemSystem.ConfigureSpawnedItem(item, req);
         else
         {
             item.id = itemKey;

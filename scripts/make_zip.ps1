@@ -1,6 +1,6 @@
 $src = "F:\SteamLibrary\steamapps\common\Casualties Unknown Demo\BepInEx\plugins\CUTarkovMedicalMod"
 $staging = "g:\modmake\TKF_medical\Release\.staging"
-$zipPath = "g:\modmake\TKF_medical\Release\CUTarkovMedicalMod_v0.4.0.zip"
+$zipPath = "g:\modmake\TKF_medical\Release\CUTarkovMedicalMod_v0.4.5.zip"
 
 if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
 New-Item -ItemType Directory -Path $staging -Force | Out-Null

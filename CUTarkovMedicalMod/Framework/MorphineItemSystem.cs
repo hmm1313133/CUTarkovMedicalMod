@@ -133,6 +133,7 @@ public static class MorphineItemSystem
     /// </summary>
     private static void MorphineUseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("Morphine useAction invoked by game native system.");

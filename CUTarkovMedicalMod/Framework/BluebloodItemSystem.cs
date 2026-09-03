@@ -118,6 +118,7 @@ public static class BluebloodItemSystem
 
     private static void BluebloodUseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("Blueblood useAction invoked.");

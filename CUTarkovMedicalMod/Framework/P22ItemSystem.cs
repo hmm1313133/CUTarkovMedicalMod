@@ -128,6 +128,8 @@ public static class P22ItemSystem
     /// </summary>
     private static void P22UseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
+
         InjectorSound.Play();
         Plugin.Log.LogInfo("P22 useAction invoked by game native system.");
 

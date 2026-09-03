@@ -128,6 +128,7 @@ public static class PropitalItemSystem
     /// </summary>
     private static void PropitalUseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("Propital useAction invoked by game native system.");

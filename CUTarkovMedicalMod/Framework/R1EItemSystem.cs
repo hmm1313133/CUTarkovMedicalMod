@@ -56,6 +56,8 @@ namespace CUTarkovMedicalMod.Framework
 
         private static void R1EUseAction(Body body, Item item)
         {
+            if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
+
             InjectorSound.Play();
             Plugin.Log.LogInfo("R1E useAction invoked by game native system.");
 

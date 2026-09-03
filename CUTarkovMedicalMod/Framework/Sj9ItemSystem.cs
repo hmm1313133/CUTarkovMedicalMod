@@ -119,6 +119,7 @@ public static class Sj9ItemSystem
 
     private static void Sj9UseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("SJ9 useAction invoked.");

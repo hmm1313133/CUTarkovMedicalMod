@@ -5,6 +5,27 @@
     "fw.unrecognized_name": "Unknown Substance",
     "fw.unrecognized_desc": "Drug effect is taking effect",
 
+    "nightmare.line.0": "No, no, aaaah!!!",
+    "nightmare.line.1": "Stay away from me, stay away!!",
+    "nightmare.line.2": "No... no... I don't want to get on that broken aircraft... I don't want to go there...",
+    "nightmare.line.3": "What is that?!     AAAAAH!!!",
+    "nightmare.line.4": "No! Don't die! Hold on!",
+    "nightmare.line.5": "AAAAAAAAAH!!!!",
+    "nightmare.line.6": "No no no I'm going to die! I'm going to die!",
+    "nightmare.line.7": "Stop testing me! Please! Ah!!",
+
+    "nightmare.exclaim.0": "Ha... ha... it was just a dream",
+    "nightmare.exclaim.1": "Scared... scared me to death...",
+    "nightmare.exclaim.2": "I just wanted a good night's sleep...",
+    "nightmare.exclaim.3": "Why is this happening to me.",
+    "nightmare.exclaim.4": "I can't take it anymore, I want to go home, to my companions...",
+
+    "nightmare.buff_name": "Nightmare",
+    "nightmare.buff_desc": "You were scared by a nightmare and can't fall asleep for a while...\nSlightly lowers mood",
+
+    "nightmare.setting_name": "Nightmare System",
+    "nightmare.setting_desc": "When mood is negative, active sleep has a chance to trigger a nightmare (higher chance with lower mood). No nightmares while sleeping pills or antidepressants are in your body.",
+
     "etg_c.name": "eTG-change Regenerative Stimulant [eTG-c]",
     "etg_c.desc": "A powerful regenerative process promoter. Used for rapid recovery of wounded personnel after injury or during transport of severely wounded casualties. Only to be used by qualified physicians and medical personnel. Labeled 'TerraGroup Labs'.\n\n<color=#54ff9f>Effect: Restores 1 muscle health per limb per second, blood volume recovers 20ml/s, for 60 seconds.</color>\n<color=#ff6666>Side effect: After effect ends, continuously drains hunger and hydration for 20 seconds and causes severe chest pain; permanent -200 strength exp.</color>",
     "etg_c.buff": "eTG-c",

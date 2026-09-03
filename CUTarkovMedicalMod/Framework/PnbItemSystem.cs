@@ -127,6 +127,7 @@ public static class PnbItemSystem
     /// </summary>
     private static void PnbUseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("PNB useAction invoked by game native system.");

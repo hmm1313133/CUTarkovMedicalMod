@@ -186,6 +186,7 @@ public static class IbuprofenItemSystem
 
     private static void IbuprofenUseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         try
         {

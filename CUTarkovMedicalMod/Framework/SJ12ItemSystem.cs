@@ -145,6 +145,7 @@ public static class SJ12ItemSystem
     /// </summary>
     private static void SJ12UseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("SJ12 useAction invoked by game native system.");

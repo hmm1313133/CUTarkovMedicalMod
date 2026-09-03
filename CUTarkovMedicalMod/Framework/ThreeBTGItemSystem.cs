@@ -128,6 +128,8 @@ public static class ThreeBTGItemSystem
     /// </summary>
     private static void ThreeBTGUseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
+
         InjectorSound.Play();
         Plugin.Log.LogInfo("3-(b-TG) useAction invoked by game native system.");
 

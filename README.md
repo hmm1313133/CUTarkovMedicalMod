@@ -2,18 +2,19 @@
 
 > `未知伤亡（Casualties: Unknown）：塔科夫医疗模组`
 >
-> **v0.4.0**
+> **v0.4.5**
 
 一个为 **Casualties: Unknown Demo** 开发的 BepInEx 模组，将《逃离塔科夫》中的 21 种战斗兴奋剂注射器、16 种医疗物品及其完整医疗系统引入游戏。
 
 > **相关模组：** 枪械/弹药/弹匣系统已拆分至独立模组 [CUTarkovWeaponMod](https://github.com/hmm1313133/CUTarkovWeaponMod)（`com.yourname.cu.tarkovweaponmod`）。
 > 武器模组依赖本医疗模组，需同时安装。
+> 本模组硬依赖 **CUCoreLib**（`net.cucorelib`），请确保已安装。
 
 ## 目录
 
 - [功能概览](#功能概览)
-- [18 种针剂一览](#18-种针剂一览)
-- [14 种医疗物品一览](#14-种医疗物品一览)
+- [21 种针剂一览](#21-种针剂一览)
+- [16 种医疗物品一览](#16-种医疗物品一览)
 - [项目结构](#项目结构)
 - [核心架构](#核心架构)
 - [原生游戏系统](#原生游戏系统)
@@ -27,12 +28,12 @@
 
 | 功能 | 说明 |
 |------|------|
-| 18 种自定义针剂 | 每种针剂有独立的 ItemKey、ItemInfo、useAction 委托和效果控制器；无临时技能等级增加 |
-| 14 种医疗物品 | 急救包（BandageMinigame）、手术包（自动检测）、药膏/药片（液体系统）、骨折夹板 |
+| 21 种自定义针剂 | 每种针剂有独立的 ItemKey、ItemInfo、useAction 委托和效果控制器；无临时技能等级增加 |
+| 16 种医疗物品 | 急救包（BandageMinigame）、手术包（自动检测）、药膏/药片（液体系统）、骨折夹板、净水片 |
 | 可穿戴容器 | 注射器收纳盒（手臂槽位，100% 负重减免，只收纳 mod 针剂） |
 | 开局发放 | 默认不发放（可通过配置 MinItems/MaxItems 开启）；MaxItems=0 时完全跳过（含保证针剂） |
 | 世界战利品 | 医疗物品在世界中刷新 |
-| 容器掉落 | 医疗箱/物资箱/尸体破坏时按概率掉落针剂、药品 |
+| 容器掉落 | 医疗箱 30% 掉 1~3 根针剂（含曲马多）且另有 30% 掉 1~2 药品；物资箱 15% 掉 1~3 药品；尸体 15% 掉 1 药品；空投舱 15% / 空投胶囊 20% 各掉 1 根针剂 |
 | 智力识别系统 | 所有物品支持原生 Recognition 系统，智力不足时隐藏名称和效果 |
 | 多语言支持 | 中/英双语 I18n 系统，通过 Lang 文件夹下的 JSON 加载 |
 | 外部模组集成 | I18n 支持外部翻译注入；ConsoleSpawnPatch 支持外部物品配置回调 |
@@ -40,19 +41,20 @@
 | 管视效果 | URP Vignette 后处理实现暗角遮罩，部分针剂副作用触发 |
 | 注射器音效 | 自定义 `med_stimulator_use.wav` 音效，使用时播放 |
 | 悬停描述 | 按住 SHIFT 展开物品效果详情，不按则仅显示简介 |
+| 噩梦系统 | 心情为负时主动睡眠有概率做噩梦（心情越差/创伤越高概率越大）：惊醒 + 惊恐表情 + 流泪 + 60s 无法再睡 + 心情 -5；可在游戏设置中关闭 |
 | 控制台 Spawn | 控制台 `spawn` 命令支持所有自定义物品 ID |
-| 多人兼容 | 自动检测 KrokMP，安全模式下仅启用开局发放 |
+| 多人兼容 | 完整支持 KrokMP：针剂效果仅在本地玩家生效（useAction 守卫过滤同步调用）、活跃效果期间健康同步保护、多人存档保存/恢复所有玩家医疗效果、状态栏仅显示本地玩家 buff、世界掉落仅主机生成 |
 
 ## 21 种针剂一览
 
 | # | 针剂 | ItemKey | 定位 | 增益 | 副作用 | 持续 |
 |---|------|---------|------|------|--------|------|
 | 1 | **eTG-c** | `etg_c` | 再生兴奋剂 | 每部位 +1 肌肉/s，血容量 +20ml/s 至 5L | 60s 后：每秒 -1 饱食/水分，胸口 +40 疼痛，STR 经验 -200 永久 | 60s + 20s debuff |
-| 2 | **Zagustin** | `zagustin` | 止血剂（紫针） | 立即止血 + 180s 防出血 | 血液粘稠度 +50，前 120s 每秒 -0.3 水分 | 180s |
+| 2 | **Zagustin** | `zagustin` | 止血剂（紫针） | 立即止血 + 600s 防出血 | 血液粘稠度 +50，前 120s 每秒 -0.3 水分 | 600s（10min） |
 | 3 | **Morphine** | `cu_morphine` | 止痛剂 | 原生 Painkillers 止疼（opiateAmount=100） | 一次性 -10 饱食 / -15 水分 | ~300s |
 | 4 | **SJ12** | `sj12` | 体温调节 | 体温每秒 -0.05°C（下限 -4°C），每秒 +0.2 饱食/水分 | +4 患病，-2kg；增益后体温每秒 +0.15°C（上限 +4°C） | 600s + 120s debuff |
-| 5 | **M.U.L.E.** | `mule` | 负重增强 | 负重上限 +15（Transpiler） | +10 患病，每秒 -0.2 肌肉/s（25min），意识 ≤90 | 2400s（40min） |
-| 6 | **Propital** | `propital` | 再生兴奋剂 | 每部位 +0.1 肌肉/s +0.1 表皮/s，阿片 +20 | +10 患病；3min 后 RES/STR 永久 -90 经验值；10min 后管视+震颤 5min | 900s（15min） |
+| 5 | **M.U.L.E.** | `mule` | 负重增强 | 负重上限 +10（Transpiler） | +10 患病，每秒 -0.1 肌肉/s（25min），意识 ≤90 | 2400s（40min） |
+| 6 | **Propital** | `propital` | 再生兴奋剂 | 每部位 +0.2 肌肉/s +0.2 表皮/s，阿片 +20 | +10 患病；3min 后 RES/STR 永久 -90 经验值；10min 后管视+震颤 5min | 900s（15min） |
 | 7 | **SJ1** | `sj1` | 耐力强化 | 耐力上限 +10%、耐力恢复 +50%，阿片镇痛 +5 | +10 患病，每秒 -0.1 饱食/水分 | 300s（5min） |
 | 8 | **SJ6** | `sj6` | 耐力强化 | +20% 耐力上限，+20% 移动速度，+20% 跳跃速度 | +25 患病，10min 后管视+震颤 5min，15min 后 STR/RES 经验 -90 永久 | 900s（15min） |
 | 9 | **SJ9** | `sj9` | 体温抑制 | 体温锁定 31°C | +15 患病，RES 永久 -200 经验值；10min 后胸口疼痛+肌肉损伤 10min | 1200s（20min） |
@@ -62,12 +64,12 @@
 | 13 | **Blue Blood** | `blueblood` | 人造血/解毒 | 止血+防出血 120s，毒素 -70%，辐射 -10Gy | 延迟 3min 后免疫力 -40（60s），33% 呕吐，-0.3 饱食/s | 120s + 60s debuff |
 | 14 | **xTG-12** | `xtg12` | 解毒剂 | +70 免疫力，毒素清零，感染 -95%（2min），败血 -70（2min） | 3min 时 20% 呕吐；5min 后颤栗 1min | 300s + 60s debuff |
 | 15 | **Mildronate** | `mildronate` | 心脏保护 | 纤颤 -20%，+10% 耐力上限，+50% 耐力恢复 | 前 15min 每秒 -0.1 饱食/水分 | 1500s（25min） |
-| 16 | **2A2-(b-TG)** | `2a2btg` | 负重增强 | 负重 +7u，心情 +5 | 前 15min 每秒 -0.1 水分 | 1200s（20min） |
+| 16 | **2A2-(b-TG)** | `2a2btg` | 负重增强 | 负重 +4u，心情 +5 | 前 15min 每秒 -0.1 水分 | 1200s（20min） |
 | 17 | **R1E** | `r1e` | 军用兴奋剂 | 心情+15；3min 内脑部治疗（大脑完整度+30、创伤-40）；1min 内患病-65、听力损失-50；5min 内治疗中风-200 | 延迟30s后饱食-1/s、体重-0.04kg/s（1min）；延迟2min后20%几率心脏纤颤+10 | 300s（5min） |
 | 18 | **Trimadol** | `trimadol` | 镇痛兴奋剂 | 阿片镇痛 +30，耐力每秒 +1（上限100） | 延迟 5s 后每秒 -0.2 饱食/水分 | 360s（6min） |
 | 19 | **Adrenaline** | `adrenaline` | 肾上腺素 | 注射 20ml epinephrine + 10ml oxyline（原生液体效果） | - | 一次性 |
 | 20 | **P22** | `p22` | 战斗兴奋剂 | 战斗增益效果 | 延迟副作用 | - |
-| 21 | **3B-TG** | `3btg` | 感知增强 | 听力 +3db，体力 +0.2/s | 2min 后饱食 -0.1/2s（2min）；10min 后颤栗（3min） | 15min |
+| 21 | **3B-TG** | `3btg` | 感知增强 | 听力 +3db，体力 +0.2/s，RES 经验 +100 永久 | 2min 后饱食 -0.1/2s（2min）；10min 后颤栗（3min） | 13min（正面 10min） |
 
 ## 16 种医疗物品一览
 
@@ -82,13 +84,14 @@
 | 7 | **CMS 手术包** | `cms` | bruisekit | 贴肢自动检测 | 拔弹片(ShrapnelMinigame)/复位脱臼(DislocationMinigame)/加速50%骨折恢复(+50疼痛) | - |
 | 8 | **Surv12 手术包** | `multitool` | bruisekit | 贴肢自动检测 | 拔弹片/复位脱臼/加速90%骨折恢复(+30疼痛)，耐久很高 | - |
 | 9 | **金星药膏** | `goldenstar` | bruisekit | 贴肢（10ml，每次2ml） | 消毒 30s，延迟止痛 15s（疼痛降至10%） | 表皮 -5，心情 -5，意识清醒度降低 10s |
-| 10 | **凡士林** | `vaseline` | bruisekit | 贴肢（10ml，每次2ml） | 脏污度 -2，表皮 +5，手部使用爪子 +10 | - |
+| 10 | **凡士林** | `vaseline` | bruisekit | 贴肢（10ml，每次2ml） | 脏污度 -2，表皮 +10，手部使用爪子 +10 | - |
 | 11 | **力百汀** | `libatine` | bruisekit | 物品栏饮用（2ml，1次） | 抵抗力 +80 持续5min，1min内感染降至60% | 心情 -3，5/7/10min各5%概率呕吐 |
-| 12 | **布洛芬** | `ibuprofen` | bruisekit | 物品栏饮用（10ml，每次2ml） | 抵抗力+50%/感染降至15%/体温-2°C/止痛/耐力恢复+20% 持续7min | 心情-3，7/10min各10%呕吐；10min内二次服用触发过量（可能致死） |
+| 12 | **布洛芬** | `ibuprofen` | bruisekit | 物品栏饮用（10ml，每次2ml） | 抵抗力+100%、耐力恢复+20% 持续7min；1min 内感染降至 10%；中幅止痛；体温-2°C | 心情-3，7/10min各10%呕吐；20min内二次服用触发过量（过量后连续服用可能致死） |
 | 13 | **铝固定夹板** | `alusplint` | splint | 贴肢 | 骨折夹板5min，骨折愈合加快约三倍（4次使用） | 取下不返还物品 |
 | 14 | **Tigzresq 夹板** | `tigzresq` | splint | 贴肢 | 骨折夹板6min，骨折愈合加快约三倍（6次使用） | 取下不返还物品 |
-| 15 | **双氧水** | `h2o2` | bruisekit | 贴肢（10ml，每次2ml） | 消毒 8min，疼痛随皮肤完整度降低而增加（最低1最高90） | - |
+| 15 | **双氧水** | `h2o2` | bruisekit | 贴肢直接使用（5 次耐久） | 消毒 8min，疼痛随皮肤完整度降低而增加（最低1最高90） | - |
 | 16 | **维生素** | `multivitamin` | bruisekit | 物品栏使用 | 维生素补充，多项身体状态恢复 | - |
+| 17 | **净水片** | `aquapeps` | bruisekit | 配方界面消耗耐久 | 净化地下水：10% 耐久 + 100ml 地下水 → 100ml 饮用水（每片 10 次） | - |
 
 ### 可穿戴容器
 
@@ -100,7 +103,7 @@
 
 ```
 CasualtiesUnknownTarkovMedicalMod/
-├── CasualtiesUnknownTarkovMedicalMod.sln      # VS 解决方案（含医疗+武器两个项目）
+├── CasualtiesUnknownTarkovMedicalMod.sln      # VS 解决方案（当前为医疗模组项目；武器模组已拆至独立仓库）
 ├── vars.targets                                # 游戏路径 & BepInEx 输出目录配置
 ├── README.md                                   # 本文件
 └── CUTarkovMedicalMod/                         # 医疗模组主项目
@@ -120,8 +123,23 @@ CasualtiesUnknownTarkovMedicalMod/
         ├── ImmunityReductionManager.cs          # 免疫力降低/加成管理（Transpiler + BonusManager）
         ├── ConsoleSpawnPatch.cs                 # 控制台 spawn + ConfigureCustomItem + ExternalItemConfigurer
         ├── HasTagNullSafetyPatch.cs             # ItemInfo.HasTag 空安全补丁
-        ├── WorldContainerLootSpawner.cs         # 世界容器战利品刷新
+        ├── WorldContainerLootSpawner.cs         # 世界容器战利品刷新（物资箱/尸体/空投）
+        ├── MedcrateStimSpawner.cs               # 医疗箱针剂掉落（30% 必掉 1~3 根，含曲马多）
+        ├── RecipePatch.cs                       # 合成配方注册（净水片净水）
+        ├── StimStatusPatch.cs                   # 针剂状态栏补丁
+        ├── Eff.cs                               # 医疗效果序列化/恢复（存档兼容）
+        ├── EffectBackup.cs                      # 效果备份
+        ├── NightmareSystem.cs                   # 噩梦系统（心情为负时睡眠概率触发）
+        ├── UpdateNotifier.cs                    # 模组更新通知
         ├── I18n.cs                              # 多语言系统（支持外部模组翻译注入）
+        ├── ItemI18nRegistry.cs                  # 物品 I18n 注册
+        ├── LiquidContainerRestrictPatch.cs      # 液体容器限制补丁
+        ├── MiniBarrelLiquidFilterPatch.cs       # 迷你桶液体过滤补丁
+        ├── KrokMpHelper.cs                      # KrokMP API 封装（多人状态检测 + useAction 守卫）
+        ├── KrokMpHealthSyncPatch.cs             # KrokMP 健康同步保护（活跃效果期间防覆盖）
+        ├── KrokMpLiquidSyncPatch.cs             # KrokMP 液体同步补丁
+        ├── KrokMpStateBridge.cs                 # KrokMP 状态桥接（断线重连效果恢复）
+        ├── QolMpSaveCompat.cs                   # QoL 多人存档兼容（效果保存/恢复）
         ├── EtgCItemSystem.cs                    # eTG-c + 全局注册 Patch
         ├── ZagustinItemSystem.cs                # Zagustin 止血剂
         ├── MorphineItemSystem.cs                # 吗啡止痛剂
@@ -139,7 +157,11 @@ CasualtiesUnknownTarkovMedicalMod/
         ├── MildronateItemSystem.cs              # 米屈肼
         ├── TwoATwoBTGItemSystem.cs              # 2A2-(b-TG) 负重针
         ├── R1EItemSystem.cs                     # R1E 军用兴奋剂
-        ├── InjectorBoxItemSystem.cs             # 注射器收纳盒（可穿戴容器）
+        ├── TrimadolItemSystem.cs                # 曲马多止痛剂
+        ├── AdrenalineItemSystem.cs              # 肾上腺素
+        ├── P22ItemSystem.cs                     # P22 战斗兴奋剂
+        ├── ThreeBTGItemSystem.cs                # 3B-TG 感知增强
+        ├── InjectorBoxItemSystem.cs             # 注射器收纳盒（可穿戴容器，含合成配方）
         ├── AluSplintItemSystem.cs               # 铝固定夹板
         ├── TigzresqItemSystem.cs                # Tigzresq 夹板
         ├── AI2ItemSystem.cs                     # AI-2 急救组合注射器
@@ -153,10 +175,17 @@ CasualtiesUnknownTarkovMedicalMod/
         ├── VaselineItemSystem.cs                # 凡士林
         ├── LibatineItemSystem.cs                # 力百汀抗生素
         ├── IbuprofenItemSystem.cs               # 布洛芬止痛药
+        ├── H2O2ItemSystem.cs                    # 双氧水消毒液
+        ├── MultivitaminItemSystem.cs            # 维生素补充剂
+        ├── AquapepsItemSystem.cs                # 净水片（地下水净化）
         ├── Lang/                                # 中英文翻译 JSON
         └── Assets/                              # 图标/音效资源
             ├── *.png / *.webp                   # 物品图标
             └── *.wav                            # 音效（注射器、药瓶等）
+    └── Integration/                             # CUCoreLib 集成层
+        ├── CUCoreLibMode.cs                     # CUCoreLib 模式（物品注册、配方注册、存档提供者）
+        ├── MedicalItemDefinitions.cs            # 医疗物品中央注册表（CUCoreLib 模板元数据）
+        └── MultiPlayerStateSaveProvider.cs      # 多人玩家全局存档提供者（QoL 存档兼容）
 ```
 
 ## 核心架构
@@ -244,7 +273,7 @@ Plugin.Awake()
 |------|-------------|-------------|
 | **疼痛** | `Body.averagePain`、`Limb.pain`、`Painkillers` 组件 | 吗啡注入 `opiateAmount`，原生系统自动降低 `limb.pain` |
 | **体温** | `Body.temperature`、`HandleBodyTemperature()` | SJ12 渐进降温/升温（0.05°C/s）；SJ9 锁定 31°C；Salewa 低温保温；布洛芬 -2°C |
-| **负重** | `Body.maxEncumberance`、`HandlePeriodicChecks()` | M.U.L.E. 用 Transpiler 追加 +15；2A2-(b-TG) 追加 +7u；Obdolbos2 追加 +10u |
+| **负重** | `Body.maxEncumberance`、`HandlePeriodicChecks()` | M.U.L.E. 用 Transpiler 追加 +10；2A2-(b-TG) 追加 +4u；Obdolbos2 追加 +10u |
 | **耐力** | `Body.stamina`、`staminaStrength` 曲线 | Mildronate/SJ1/Ibuprofen 通过 StaminaBonusManager；SJ6 通过 StaminaCapBonusManager；Trimadol 直接操作 stamina |
 | **技能** | `Skills.STR/RES/INT`、`AddExp()` | PNB/Propital/SJ9/eTG-c/SJ6 永久降低经验值；Obdolbos2/Obdolbos 永久提升经验值 |
 | **智力识别** | `Recognition.min`、`recognizable` | 所有物品设置智力要求；Hover Patch 检查 recognizable |
@@ -371,12 +400,36 @@ AI-2、力百汀、布洛芬、金星药膏、凡士林使用原生 `LiquidItemI
 
 `I18n.RegisterExternalLangDir()` 方法允许其他模组（如武器模组）注册额外的翻译文件目录，翻译键会合并到统一的翻译字典中。
 
+### 多人模式（KrokMP）兼容
+
+模组完整支持 KrokMP 多人游戏，各玩家医疗效果独立生效：
+
+| 机制 | 实现 |
+|------|------|
+| **useAction 守卫** | 所有针剂使用效果第一行检查 `KrokMpHelper.ShouldApplyUseEffect(body, item)`：单机总执行；多人仅当 body 是本地玩家且物品在其背包中才执行，过滤 KrokMP 同步的 phantom `UseItem` 调用（防止远程 body 附加效果控制器、双重销毁物品镜像、效果双倍应用） |
+| **健康同步保护** | `KrokMpHealthSyncPatch` 拦截 KrokMP `CharacterHealthStateSyncPacket.Apply`：本地玩家存在活跃医疗效果控制器时，同步前保存本地字段值、同步后恢复（客户端是本地身体的权威） |
+| **效果存档** | `Eff.Ser/Res` 序列化所有效果控制器状态（含 debuff/副作用阶段）；`QolMpSaveCompat` 补丁 QoL 多人存档，主机存档保存所有玩家的医疗效果，客户端重连后恢复 |
+| **状态栏过滤** | `StimBuffIndicator.AddBuffs` 多人模式下仅显示本地 body 上有活跃效果控制器的 buff（过滤远程 body 的 ShowBuff 广播） |
+| **世界掉落** | 所有战利品生成器检查 `ShouldSpawnLoot`：仅主机生成，物品经 `Utils.Create` 创建并自动 KrokMP 网络同步到客户端 |
+| **液体同步** | `KrokMpLiquidSyncPatch` 处理液体物品的网络同步 |
+
+useLimbAction（肢体使用）不加守卫——跨体治疗（帮其他玩家包扎）是正当操作。
+
+### 噩梦系统
+
+心情为负时主动睡眠有概率做噩梦（`NightmareSystem`）：
+
+- 触发概率随心情降低而升高，创伤值（`trauma`）进一步增加概率
+- 效果：立即惊醒 + 惊恐表情 20s + 流泪 40s + 60s 无法再次入睡 + 心情 -5 + 惊呼台词
+- 可在游戏内设置（Settings）中开关
+
 ## 依赖
 
 | 包 | 版本 | 用途 |
 |----|------|------|
 | BepInEx.Core | 5.* | 插件框架 |
 | BepInEx.AssemblyPublicizer | 0.4.2 | 公开化游戏程序集私有成员 |
+| CUCoreLib | - | 硬依赖；物品注册、存档、多人同步等基础服务（`net.cucorelib`） |
 | UnityEngine.Modules | 2022.3.18 | Unity 引擎模块 |
 | Assembly-CSharp | - | 游戏主程序集（通过 `vars.targets` 路径引用） |
 | Unity.RenderPipelines.Universal.Runtime | - | URP 后处理（管视遮罩） |

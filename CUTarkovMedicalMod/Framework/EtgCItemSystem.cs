@@ -146,6 +146,7 @@ public static class EtgCItemSystem
     /// </summary>
     private static void EtgUseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("ETG-c useAction invoked by game native system.");

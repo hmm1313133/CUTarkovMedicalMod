@@ -5,6 +5,27 @@
     "fw.unrecognized_name": "某种药剂",
     "fw.unrecognized_desc": "药效正在发作",
 
+    "nightmare.line.0": "不要，不要，啊啊啊！！！",
+    "nightmare.line.1": "离我远一点，离我远一点！！",
+    "nightmare.line.2": "不要啊...不要...我不要上这个破烂飞行器...我不要去那里...",
+    "nightmare.line.3": "什么东西。？    啊啊啊啊！！！",
+    "nightmare.line.4": "不要！不要死！撑住啊！",
+    "nightmare.line.5": "啊啊啊啊啊啊！！！！",
+    "nightmare.line.6": "不不不我要死了！我要死了！",
+    "nightmare.line.7": "不要再测试我了！求求你！啊！！",
+
+    "nightmare.exclaim.0": "哈...哈...原来是梦啊",
+    "nightmare.exclaim.1": "吓...吓死我了...",
+    "nightmare.exclaim.2": "我只想睡个好觉而已...",
+    "nightmare.exclaim.3": "为什么这样对我。",
+    "nightmare.exclaim.4": "受不了了，我想回到家里，和我的同伴...",
+
+    "nightmare.buff_name": "噩梦",
+    "nightmare.buff_desc": "你被噩梦吓到了，一时半会是睡不着了...\n略微降低心情",
+
+    "nightmare.setting_name": "噩梦机制",
+    "nightmare.setting_desc": "心情为负时，主动睡眠有概率做噩梦惊醒（心情越差概率越高）。体内有安眠药或抗抑郁药成分时不会做噩梦。",
+
     "etg_c.name": "eTG-change再生兴奋剂注射器【eTG-c】",
     "etg_c.desc": "强大的再生过程促进剂。用于伤员受伤后或重伤员运输过程中的快速恢复，只允许专业医师和护理人员使用。写着'TerraGroup 实验室开发'\n\n<color=#54ff9f>效果：每秒恢复每个部位1点肌肉健康，血容量每秒回升20ml，持续60秒。</color>\n<color=#ff6666>副作用：效果结束后20秒内持续消耗饱食度与水分，并引发胸口剧烈疼痛；力量经验-200永久。</color>",
     "etg_c.buff": "eTG-c",

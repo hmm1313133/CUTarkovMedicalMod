@@ -164,6 +164,7 @@ public static class LibatineItemSystem
     /// </summary>
     private static void LibatineUseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         try
         {

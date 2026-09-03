@@ -118,6 +118,7 @@ public static class TwoATwoBTGItemSystem
 
     private static void TwoATwoBTGUseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("2A2-(b-TG) useAction invoked by game native system.");

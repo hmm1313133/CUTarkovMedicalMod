@@ -127,6 +127,7 @@ public static class MildronateItemSystem
     /// </summary>
     private static void MildronateUseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("Mildronate useAction invoked by game native system.");

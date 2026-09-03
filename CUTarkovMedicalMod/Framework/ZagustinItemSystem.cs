@@ -127,6 +127,7 @@ public static class ZagustinItemSystem
     /// </summary>
     private static void ZagustinUseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("Zagustin useAction invoked by game native system.");

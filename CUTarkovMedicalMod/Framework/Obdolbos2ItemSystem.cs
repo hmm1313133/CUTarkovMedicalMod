@@ -119,6 +119,7 @@ public static class Obdolbos2ItemSystem
 
     private static void Obdolbos2UseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("Obdolbos 2 useAction invoked by game native system.");
@@ -361,8 +362,13 @@ public sealed class Obdolbos2EffectController : MonoBehaviour
         }
 
         // ===== 副作用阶段 =====
-        if (!_sideEffectActive && !_sideEffectCompleted)
+        if (_sideEffectCompleted)
         {
+            // 副作用已结束：不再执行任何消耗（此前落入 else 分支导致 drain 持续到 buff 结束）
+        }
+        else if (!_sideEffectActive)
+        {
+            // 延迟期
             _sideEffectTimer -= Time.deltaTime;
             if (_sideEffectTimer <= 0f)
             {
@@ -374,6 +380,7 @@ public sealed class Obdolbos2EffectController : MonoBehaviour
         }
         else
         {
+            // 副作用激活期
             _sideEffectTimer -= Time.deltaTime;
             _tickAccumulator += Time.deltaTime;
             while (_tickAccumulator >= 1f)

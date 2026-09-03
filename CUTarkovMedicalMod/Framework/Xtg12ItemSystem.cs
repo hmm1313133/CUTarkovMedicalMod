@@ -119,6 +119,7 @@ public static class Xtg12ItemSystem
 
     private static void Xtg12UseAction(Body body, Item item)
     {
+        if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("xTG-12 useAction invoked.");
