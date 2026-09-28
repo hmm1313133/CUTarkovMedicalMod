@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using BepInEx;
@@ -562,11 +563,28 @@ public static class MuleEncumberancePatch
     public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var bonusMethod = AccessTools.Method(typeof(MuleEncumberancePatch), nameof(GetEncumberanceBonus));
-        var maxEncumberanceField = AccessTools.Field(typeof(Body), nameof(Body.maxEncumberance));
+        var list = instructions.ToList();
 
-        return new CodeMatcher(instructions)
-            .MatchForward(false, new CodeMatch(OpCodes.Stfld, maxEncumberanceField))
-            .ThrowIfInvalid("Could not find maxEncumberance assignment in Body.HandlePeriodicChecks")
+        // 匹配改用"字段名"判断，而不是 AccessTools.Field 得到的 FieldInfo 引用比较：
+        // 游戏版本不同时字段的声明类型/引用可能不一致，引用比较会失配（锚点找不到）。
+        var matcher = new CodeMatcher(list).MatchForward(false,
+            new CodeMatch(ci => ci.opcode == OpCodes.Stfld
+                                && ci.operand is FieldInfo fi
+                                && fi.Name == nameof(Body.maxEncumberance)));
+
+        // 关键：找不到锚点时必须"安静跳过"，绝不能抛异常。
+        // ThrowIfInvalid 抛出的 InvalidOperationException 会中断 Harmony 的 PatchAll() 遍历，
+        // 使排在本类之后的所有补丁类（含 StimBuffPatch_UpdateMoodles / StimStatusPatch
+        // 这些状态栏 buff 图标补丁）都不被安装，玩家表现为状态栏完全不显示针剂 buff。
+        if (matcher.IsInvalid)
+        {
+            Plugin.Log.LogWarning(
+                "[Mule] 未在 Body.HandlePeriodicChecks 中找到 maxEncumberance 赋值，负重加成 Transpiler 已跳过" +
+                "（通常说明游戏版本与模组编译时不一致）。");
+            return list;
+        }
+
+        return matcher
             .InsertAndAdvance(
                 new CodeInstruction(OpCodes.Ldarg_0),
                 new CodeInstruction(OpCodes.Call, bonusMethod),

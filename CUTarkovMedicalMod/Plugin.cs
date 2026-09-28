@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Reflection;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
@@ -13,7 +15,7 @@ public sealed class Plugin : BaseUnityPlugin
 {
     public const string ModGuid = "com.yourname.cu.tarkovmedicalmod";
     public const string ModName = "Casualties: Unknown - Tarkov-Style Medical Mod";
-    public const string ModVersion = "0.4.5";
+    public const string ModVersion = "0.4.6";
 
     internal static ManualLogSource Log = null!;
     internal static CUCoreLibMode IntegrationMode = null!;
@@ -53,8 +55,7 @@ public sealed class Plugin : BaseUnityPlugin
         }
 
         var harmony = new Harmony(ModGuid);
-        try { harmony.PatchAll(); }
-        catch (Exception ex) { Log.LogError($"PatchAll() threw: {ex}"); }
+        PatchAllIsolated(harmony);
 
         // Initialize CUCoreLib integration mode.
         try
@@ -132,5 +133,64 @@ public sealed class Plugin : BaseUnityPlugin
     private void OnGUI()
     {
         _updateNotifier?.OnGUI();
+    }
+
+    /// <summary>
+    /// 逐类安装 Harmony 补丁，替代 harmony.PatchAll()。
+    ///
+    /// 原因：HarmonyX 的 PatchAll() 内部是无 try/catch 的 foreach（CollectionExtensions.Do），
+    /// 只要有一个补丁类抛异常（Transpiler 找不到 IL 锚点、目标方法在游戏更新后改名等），
+    /// 整个遍历就会中断，排在它之后的所有补丁类会被静默跳过——日志里只留下一条
+    /// "PatchAll() threw"，很难看出有多少功能因此失效。
+    ///
+    /// 实际事故：Body.HandlePeriodicChecks 的 IL 与编译期不一致时，
+    /// MuleEncumberancePatch.Transpiler 抛 InvalidOperationException →
+    /// PatchAll 中断 → 其后 36 个补丁类（v0.4.5 Release DLL 实测，含 StimBuffPatch_UpdateMoodles、
+    /// StimBuffPatch_MoodleManagerAwake、StimStatusPatch、Nightmare 系列）全部未安装，
+    /// 玩家表现为"鼠标放到状态栏也不显示针剂 buff 图标和详情"。
+    ///
+    /// 这里对每个补丁类单独 try/catch，单个补丁类失败只影响它自己。
+    /// </summary>
+    private static void PatchAllIsolated(Harmony harmony)
+    {
+        var applied = new List<string>();
+        var failed = new List<string>();
+
+        foreach (var type in AccessTools.GetTypesFromAssembly(typeof(Plugin).Assembly))
+        {
+            if (!HasHarmonyPatchAttribute(type)) continue;
+
+            try
+            {
+                harmony.CreateClassProcessor(type).Patch();
+                applied.Add(type.Name);
+            }
+            catch (Exception ex)
+            {
+                failed.Add(type.Name);
+                Log.LogError($"[PatchAll] 补丁类 '{type.FullName}' 安装失败，已跳过：" +
+                             $"{ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        Log.LogInfo($"[PatchAll] 已安装 {applied.Count} 个补丁类，失败 {failed.Count} 个。");
+        if (failed.Count > 0)
+            Log.LogWarning($"[PatchAll] 失败的补丁类：{string.Join(", ", failed)}");
+    }
+
+    /// <summary>
+    /// 判断类型是否携带 Harmony 补丁声明（类型级或方法级 [HarmonyPatch]）。
+    /// </summary>
+    private static bool HasHarmonyPatchAttribute(Type type)
+    {
+        if (type.GetCustomAttributes(typeof(HarmonyPatch), true).Length > 0) return true;
+
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.Instance |
+                                   BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        foreach (var method in type.GetMethods(flags))
+        {
+            if (method.GetCustomAttributes(typeof(HarmonyPatch), true).Length > 0) return true;
+        }
+        return false;
     }
 }
