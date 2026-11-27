@@ -66,6 +66,10 @@ public static class ConsoleSpawnPatch
         { H2O2ItemSystem.ItemKey, "bruisekit" },
         { MultivitaminItemSystem.ItemKey, "bruisekit" },
         { AquapepsItemSystem.ItemKey, "bruisekit" },
+        { OrganSupportItems.LiverId, "bruisekit" },
+        { OrganSupportItems.KidneyId, "bruisekit" },
+        { OrganSupportItems.LiverSurgeryId, "bruisekit" },
+        { OrganSupportItems.KidneySurgeryId, "bruisekit" },
     };
 
     /// <summary>判断是否为自定义物品 ID</summary>
@@ -131,9 +135,43 @@ public static class ConsoleSpawnPatch
     /// </summary>
     internal static Func<Item, MedicalGrantRequest, bool>? ExternalItemConfigurer { get; set; }
 
-    internal static void ConfigureCustomItem(Item item, MedicalGrantRequest request)
+    private static readonly HashSet<string> MedicalItemIds = new(CustomItemPrefabs.Keys, StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsCustomMedicalItem(string id)
+        => !string.IsNullOrEmpty(id) && MedicalItemIds.Contains(id);
+
+    public static void ConfigureNetworkItem(Item item)
     {
-        if (EtgCItemSystem.IsEtgRequest(request))
+        if (item == null || string.IsNullOrEmpty(item.id)) return;
+
+        // 网络克隆的针剂 Stats 可能仍是原版 syringe 的 ItemInfo，
+        // 导致自定义 useLimbAction/usableOnLimb 没有生效。
+        if (Item.GlobalItems != null && Item.GlobalItems.TryGetValue(item.id, out var customInfo))
+        {
+            var statsField = typeof(Item).GetField("<Stats>k__BackingField",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            if (statsField != null && !ReferenceEquals(item.Stats, customInfo))
+            {
+                statsField.SetValue(item, customInfo);
+                Plugin.Log.LogWarning($"[MedicalNetwork] Restored custom Stats for '{item.id}'.");
+            }
+        }
+
+        if (!IsCustomMedicalItem(item.id)) return;
+        float condition = item.condition;
+        var liquid = item.GetComponent<WaterContainerItem>();
+        string? liquidState = liquid != null ? Newtonsoft.Json.JsonConvert.SerializeObject(liquid.stack) : null;
+        ConfigureCustomItem(item, new MedicalGrantRequest(item.id, item.id, 1, "network", item.id));
+        item.condition = condition;
+        if (liquid != null && liquidState != null)
+            liquid.stack = Newtonsoft.Json.JsonConvert.DeserializeObject<List<LiquidStack>>(liquidState);
+    }
+
+    public static void ConfigureCustomItem(Item item, MedicalGrantRequest request)
+    {
+        if (OrganSupportItems.Matches(request.ItemKey))
+            OrganSupportItems.Configure(item, request.ItemKey);
+        else if (EtgCItemSystem.IsEtgRequest(request))
             EtgCItemSystem.ConfigureSpawnedItem(item, request);
         else if (ZagustinItemSystem.IsZagustinRequest(request))
             ZagustinItemSystem.ConfigureSpawnedItem(item, request);

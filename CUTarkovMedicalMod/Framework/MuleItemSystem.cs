@@ -344,6 +344,7 @@ public sealed class MuleEffectController : MonoBehaviour
     private float _clampTimer;
     private bool _active;
     private static FieldInfo? _consciousField;
+    private static bool _consciousFieldWarned;
 
     /// <summary>
     /// 当前活跃的 M.U.L.E. 控制器实例（静态），供 Harmony 补丁读取。
@@ -481,7 +482,10 @@ public sealed class MuleEffectController : MonoBehaviour
     }
 
     /// <summary>
-    /// 限制意识清醒度（conscious）在 90 以下，模拟药物对神经系统的抑制。
+    /// 限制意识清醒度（Body.consciousness，0~100）在 90 以下，模拟药物对神经系统的抑制。
+    ///
+    /// 注意：Body.conscious 是只读属性（consciousness > 30f），不是可写字段；
+    /// 旧实现按 "conscious" 反射永远取不到，导致该效果完全失效且被 catch{} 吞掉。
     /// </summary>
     private void ClampConscious()
     {
@@ -491,16 +495,31 @@ public sealed class MuleEffectController : MonoBehaviour
         {
             if (_consciousField == null)
             {
-                _consciousField = typeof(Body).GetField("conscious",
+                _consciousField = typeof(Body).GetField("consciousness",
                     BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                if (_consciousField == null) return;
+
+                if (_consciousField == null)
+                {
+                    if (!_consciousFieldWarned)
+                    {
+                        _consciousFieldWarned = true;
+                        Plugin.Log.LogWarning("[MULE] Body.consciousness field not found; consciousness clamp disabled.");
+                    }
+                    return;
+                }
             }
 
-            var current = (float)(_consciousField.GetValue(_body) ?? 0f);
-            if (current > ConsciousLimit)
+            if (_consciousField.GetValue(_body) is float current && current > ConsciousLimit)
                 _consciousField.SetValue(_body, ConsciousLimit);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            if (!_consciousFieldWarned)
+            {
+                _consciousFieldWarned = true;
+                Plugin.Log.LogWarning($"[MULE] consciousness clamp failed: {ex.Message}");
+            }
+        }
     }
 
     private void OnDisable()

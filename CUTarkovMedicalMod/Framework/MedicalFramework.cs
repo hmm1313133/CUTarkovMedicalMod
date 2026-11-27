@@ -161,7 +161,7 @@ public static class MedicalCatalog
         new MedicalItemDefinition("splint", "Splint", MedicalItemCategory.Splint, 30, 1, 1, "splint"),
         new MedicalItemDefinition("painkillers", "Painkillers", MedicalItemCategory.Painkiller, 25, 1, 1, "painkillers"),
         new MedicalItemDefinition("tourniquet", "Tourniquet", MedicalItemCategory.Hemostatic, 18, 1, 1, "tourniquet"),
-        new MedicalItemDefinition("procoagulant", "Procoagulant", MedicalItemCategory.Hemostatic, 10, 1, 1, "procoagulant"),
+        // "procoagulant" 在游戏里不是物品（只是血液凝固液体 id），原定义会让掉落 Resources.Load 失败，已移除。
         new MedicalItemDefinition("medkit", "Medkit", MedicalItemCategory.Support, 20, 1, 1, "medkit"),
         new MedicalItemDefinition("bruisekit", "Bruise Kit", MedicalItemCategory.Support, 14, 1, 1, "bruisekit"),
         new MedicalItemDefinition("antibiotics", "Antibiotics", MedicalItemCategory.Support, 9, 1, 1, "antibiotics"),
@@ -328,6 +328,10 @@ public sealed class MedicalFramework
         return new MedicalPlan(_effectiveMode, _contentSource, startingLoadout, worldLoot);
     }
 
+    /// <summary>
+    /// 起始装备计划：当前**没有实际调用者**（开局发放已在 MedicalSpawnHooks 中禁用），
+    /// 仅由 BuildPlan() 用于日志展示。保留以便后续重新启用，不要误以为它还在生效。
+    /// </summary>
     public IReadOnlyList<MedicalGrantRequest> BuildStartingLoadout()
     {
         if (!IsFeatureEnabledForStartingLoadout())
@@ -559,7 +563,9 @@ public sealed class MedicalFramework
         {
             var name = assemblies[i].GetName().Name ?? string.Empty;
             if (name.IndexOf("KrokoshaCasualtiesMP", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                name.IndexOf("KrokMP", StringComparison.OrdinalIgnoreCase) >= 0)
+                name.IndexOf("KrokMP", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("CasualtiesMP", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("Together", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 return true;
             }

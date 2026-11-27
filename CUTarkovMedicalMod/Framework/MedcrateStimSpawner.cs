@@ -8,7 +8,10 @@ namespace CUTarkovMedicalMod.Framework;
 /// 医疗箱专属针剂刷新系统。
 /// 当医疗箱被破坏时，30% 概率随机掉 1~3 根模组针剂（按权重分布）。
 /// </summary>
-[HarmonyPatch(typeof(BuildingEntity), nameof(BuildingEntity.Update))]
+/// <summary>
+/// 由 WorldContainerLootSpawner.Prefix 的医疗箱分支调用。
+/// 不再单独挂 BuildingEntity.Update：那样每个建筑每帧都会多一次 Harmony 调用。
+/// </summary>
 public static class MedcrateStimSpawner
 {
     /// <summary>权重配置：总权重 100</summary>
@@ -49,8 +52,7 @@ public static class MedcrateStimSpawner
             TotalWeight += w;
     }
 
-    [HarmonyPrefix]
-    private static void Prefix(BuildingEntity __instance)
+    internal static void Roll(BuildingEntity __instance)
     {
         // 多人模式下仅主机执行医疗箱针剂生成
         if (!KrokMpHelper.ShouldSpawnLoot) return;

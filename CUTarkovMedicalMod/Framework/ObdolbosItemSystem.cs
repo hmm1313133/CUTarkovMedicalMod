@@ -118,9 +118,17 @@ public static class ObdolbosItemSystem
         }
     }
 
+    private static float _lastUseTime;
+
     private static void ObdolbosUseAction(Body body, Item item)
     {
         if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
+        if (Time.unscaledTime - _lastUseTime < 1f)
+        {
+            Plugin.Log.LogWarning("[Obdolbos] duplicate use blocked (1s cooldown).");
+            return;
+        }
+        _lastUseTime = Time.unscaledTime;
 
         InjectorSound.Play();
         Plugin.Log.LogInfo("Obdolbos useAction invoked.");
@@ -323,6 +331,7 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     private float _timer;
     private Outcome _outcome = Outcome.None;
     private bool _outcomeApplied;
+    private bool _replicated;
     private bool _combatStimActive;
     private float _tickAccumulator;
     // GodMode 子计时器与初始值
@@ -366,10 +375,10 @@ public sealed class ObdolbosEffectController : MonoBehaviour
         }
 
         _timer = ActivationDelay;
-        _outcome = Outcome.None;
+        // 立即决定结果，确保通过 Eff.Ser 同步到客机；应用仍延迟 5 秒。
+        _outcome = RollOutcome();
+        _initialTemp = _body != null ? _body.temperature : 0f;
         _outcomeApplied = false;
-        _combatStimActive = false;
-        _tickAccumulator = 0f;
         enabled = true;
 
         StimBuffIndicator.ShowBuff(
@@ -395,6 +404,29 @@ public sealed class ObdolbosEffectController : MonoBehaviour
 
         _timer -= Time.deltaTime;
 
+        // 从服务器/Eff.Res 复制来的控制器：只显示 buff，不在客机执行效果。
+        if (_replicated)
+        {
+            if (!_outcomeApplied && _timer <= 0f)
+            {
+                _outcomeApplied = true;
+                _timer = GetOutcomeDuration(_outcome);
+            }
+
+            StimBuffIndicator.ShowBuff(
+                _instanceKey,
+                I18n.Tr("obdolbos.buff"),
+                TryGetObdolbosIcon(),
+                Mathf.Max(0f, _timer),
+                Mathf.Max(1f, _timer),
+                new Color(1f, 0.55f, 0f),
+                positiveDescs: null,
+                negativeDescs: null);
+
+            if (_timer <= 0f) Cleanup();
+            return;
+        }
+
         // 延迟阶段
         if (!_outcomeApplied)
         {
@@ -410,8 +442,7 @@ public sealed class ObdolbosEffectController : MonoBehaviour
 
             if (_timer <= 0f)
             {
-                _outcome = RollOutcome();
-                _initialTemp = _body!.temperature;
+                if (_outcome == Outcome.None) _outcome = RollOutcome();
                 ApplyOutcome(_outcome);
                 _outcomeApplied = true;
                 _timer = GetOutcomeDuration(_outcome);
@@ -434,19 +465,21 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     private static Outcome RollOutcome()
     {
         // 权重总和 115
-        const int TotalWeight = 115;
-        var roll = Random.Range(0, TotalWeight);
+        const int TotalWeight = 121;
+        // 使用独立随机源，避免 Unity 全局 Random 状态被其它系统影响。
+        var roll = new System.Random(Guid.NewGuid().GetHashCode()).Next(0, TotalWeight);
+        Plugin.Log.LogInfo($"[Obdolbos] roll={roll}/{TotalWeight}");
         var cumulative = 0;
 
-        cumulative += 10; if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 天神下凡 (10%)"); return Outcome.GodMode; }
-        cumulative += 15; if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 精神抹除 (15%)"); return Outcome.MindWipe; }
-        cumulative += 15; if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 生理恢复 (15%)"); return Outcome.PhysRecovery; }
-        cumulative += 15; if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 脑损伤 (15%)"); return Outcome.BrainDamage; }
-        cumulative += 15; if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 猝死 (15%)"); return Outcome.InstantDeath; }
-        cumulative += 15; if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 代谢紊乱 (15%)"); return Outcome.MetabolicChaos; }
-        cumulative += 15; if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 战斗兴奋 (15%)"); return Outcome.CombatStim; }
-        // 剩余 15: Radioactive
-        Plugin.Log.LogInfo("[Obdolbos] Rolled: 放射性污染 (15%)");
+        cumulative += 7;  if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 天神下凡 (7/121)"); return Outcome.GodMode; }
+        cumulative += 16; if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 精神抹除 (16/121)"); return Outcome.MindWipe; }
+        cumulative += 13; if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 生理恢复 (13/121)"); return Outcome.PhysRecovery; }
+        cumulative += 16; if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 脑损伤 (16/121)"); return Outcome.BrainDamage; }
+        cumulative += 15; if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 猝死 (15/121)"); return Outcome.InstantDeath; }
+        cumulative += 19; if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 代谢紊乱 (19/121)"); return Outcome.MetabolicChaos; }
+        cumulative += 15; if (roll < cumulative) { Plugin.Log.LogInfo("[Obdolbos] Rolled: 战斗兴奋 (15/121)"); return Outcome.CombatStim; }
+        // 剩余 20: Radioactive
+        Plugin.Log.LogInfo("[Obdolbos] Rolled: 放射性污染 (20/121)");
         return Outcome.Radioactive;
     }
 
@@ -512,6 +545,8 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     private void ApplyGodMode()
     {
         if (_body == null) return;
+        // 已猝死（大脑被清零）或已死亡：不再执行天神下凡修复，避免把猝死结果覆盖掉
+        if (!_body.alive || _body.brainHealth <= 0f) return;
 
         // === 瞬时效果 ===
         var limbs = _body.limbs;
@@ -612,19 +647,15 @@ public sealed class ObdolbosEffectController : MonoBehaviour
                 mindwipeLiquid.onDrink.Invoke(1f, _body);
                 Plugin.Log.LogInfo("[Obdolbos] Mindwipe triggered via native onDrink callback (1ml).");
             }
-            else
+            if (_body.mindWipe == null)
             {
-                // Fallback: 直接设置 mindWipe.active（无视觉特效）
-                Plugin.Log.LogWarning("[Obdolbos] mindwipe liquid not found in Registry, falling back to direct active=true.");
-                var mindWipe = _body.mindWipe;
+                var mindWipe = _body.GetComponent<MindwipeScript>();
                 if (mindWipe == null)
-                {
                     mindWipe = _body.gameObject.AddComponent<MindwipeScript>();
-                    mindWipe.body = _body;
-                    _body.mindWipe = mindWipe;
-                }
-                mindWipe.active = true;
+                mindWipe.body = _body;
+                _body.mindWipe = mindWipe;
             }
+            Plugin.Log.LogInfo($"[Obdolbos] Mindwipe component={_body.mindWipe.GetInstanceID()}, active={_body.mindWipe.active}.");
 
             StimBuffIndicator.ShowOneTimeEffect(_instanceKey, I18n.Tr("obdolbos.ot.2"), isNegative: true);
 
@@ -668,8 +699,21 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     {
         if (_body == null) return;
         _body.brainHealth = Mathf.Max(0f, _body.brainHealth - 25f);
+        KrokMpHealthSyncPatch.MarkLocalBrainChange(_body);
+        EffectSyncNetwork.PushClientState();
+        CoroutineRunner.Run(TraceBrainDamage(_body));
         StimBuffIndicator.ShowOneTimeEffect(_instanceKey, I18n.Tr("obdolbos.ot.4"), isNegative: true);
         Plugin.Log.LogInfo($"[Obdolbos] 脑损伤: brainHealth -25 (now {_body.brainHealth:F1}).");
+    }
+
+    private static IEnumerator TraceBrainDamage(Body body)
+    {
+        foreach (var delay in new[] { 1f, 4f, 10f })
+        {
+            yield return new WaitForSeconds(delay);
+            if (body == null) yield break;
+            Plugin.Log.LogInfo($"[Obdolbos] BrainDamage follow-up: body={body.GetInstanceID()}, brain={body.brainHealth:F2}, client={KrokMpHelper.IsClient}, protected={KrokMpHealthSyncPatch.HasLocalBrainAuthority(body)}.");
+        }
     }
 
     /// <summary>
@@ -695,12 +739,25 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     /// <summary>
     /// 战斗兴奋：+20% 移动速度 +20% 跳跃速度（可叠加），持续 20min。
     /// </summary>
+    internal void RestorePersistentBonuses()
+    {
+        _combatStimActive = false;
+        if (_replicated || _body == null || !_outcomeApplied || _timer <= 0f) return;
+        if (_outcome == Outcome.CombatStim)
+        {
+            if (MedicalAuthorityService.IsAuthority)
+                _body.stimulantMultiplier += CombatStimSpeedBonus;
+            _body.jumpSpeed *= 1f + CombatStimJumpBonus;
+            _combatStimActive = true;
+        }
+    }
+
     private void ApplyCombatStim()
     {
         if (_body == null) return;
         _combatStimActive = true;
         // 移动速度加成（仅本地玩家，可与其他针剂叠加）
-        if (_body == PlayerCamera.main?.body)
+        if (MedicalAuthorityService.IsAuthority)
             _body.stimulantMultiplier += CombatStimSpeedBonus;
         // 跳跃速度加成（可叠加）
         _body.jumpSpeed *= (1f + CombatStimJumpBonus);
@@ -769,8 +826,11 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     private void TickGodMode()
     {
         if (_body == null) return;
+        // 猝死一旦生效（大脑归零/已死亡），天神下凡的持续修复必须停止，否则会把大脑从 0 加回来覆盖猝死
+        if (!_body.alive || _body.brainHealth <= 0f) return;
 
         float dt = Time.deltaTime;
+        float brainHealTime = Mathf.Max(0f, Mathf.Min(dt, 30f - _godModeElapsed));
         _godModeElapsed += dt;
 
         // === 1. 血容量每秒+0.1L (4.0单位/s) 持续30s ===
@@ -785,11 +845,8 @@ public sealed class ObdolbosEffectController : MonoBehaviour
         }
 
         // === 2. 脑组织30s内线性增加50 ===
-        if (_godModeElapsed < 30f)
-        {
-            float progress = _godModeElapsed / 30f;
-            _body.brainHealth = Mathf.Min(100f, _godModeBrainInitial + 50f * progress);
-        }
+        if (brainHealTime > 0f)
+            _body.brainHealth = Mathf.Min(100f, _body.brainHealth + 50f / 30f * brainHealTime);
 
         // === 3. 饱食/水分每秒+2(上限120) 持续30s ===
         if (_godModeElapsed < 30f)
@@ -923,7 +980,7 @@ public sealed class ObdolbosEffectController : MonoBehaviour
         if (_combatStimActive && _body != null)
         {
             // 移除战斗兴奋速度加成
-            if (_body == PlayerCamera.main?.body)
+            if (MedicalAuthorityService.IsAuthority)
                 _body.stimulantMultiplier = Mathf.Max(0f, _body.stimulantMultiplier - CombatStimSpeedBonus);
             _body.jumpSpeed /= (1f + CombatStimJumpBonus);
             _combatStimActive = false;
@@ -976,7 +1033,7 @@ public sealed class ObdolbosEffectController : MonoBehaviour
     {
         if (_combatStimActive && _body != null)
         {
-            if (_body == PlayerCamera.main?.body)
+            if (MedicalAuthorityService.IsAuthority)
                 _body.stimulantMultiplier = Mathf.Max(0f, _body.stimulantMultiplier - CombatStimSpeedBonus);
             _body.jumpSpeed /= (1f + CombatStimJumpBonus);
             _combatStimActive = false;

@@ -42,23 +42,24 @@ public static class KrokMpStateBridge
         if (_installed) return;
         if (!KrokMpHelper.IsKrokMpInstalled) return;
 
-        _netPlayerType = AccessTools.TypeByName("KrokoshaCasualtiesMP.NetPlayer");
-        _netBodyType = AccessTools.TypeByName("KrokoshaCasualtiesMP.NetBody");
+        var together = KrokMpHelper.IsTogetherInstalled;
+        _netPlayerType = AccessTools.TypeByName(together ? "Together.ScavPlayer" : "KrokoshaCasualtiesMP.NetPlayer");
+        _netBodyType = AccessTools.TypeByName(together ? "Together.NetBody" : "KrokoshaCasualtiesMP.NetBody");
 
         if (_netPlayerType == null)
         {
-            Plugin.Log.LogWarning("[KrokMpStateBridge] NetPlayer type not found, skipping.");
+            Plugin.Log.LogWarning("[KrokMpStateBridge] Multiplayer player type not found, skipping.");
             return;
         }
 
-        // NetPlayer.body 是字段
+        // ScavPlayer/NetPlayer.body 都是字段。
         _npBodyField = AccessTools.Field(_netPlayerType, "body");
         _npGetPersistentId = AccessTools.Method(_netPlayerType, "GetPersistentId");
 
         if (_netBodyType != null)
         {
-            // NetBody.is_player 和 NetBody.plr 是属性（property），不是字段！
-            _nbIsPlayerProp = AccessTools.Property(_netBodyType, "is_player");
+            _nbIsPlayerProp = AccessTools.Property(_netBodyType, together ? "IsPlayer" : "is_player")
+                ?? AccessTools.Property(_netBodyType, together ? "is_player" : "IsPlayer");
             _nbPlrProp = AccessTools.Property(_netBodyType, "plr");
         }
 
@@ -138,7 +139,7 @@ public static class KrokMpStateBridge
             var pid = _npGetPersistentId.Invoke(__instance, null) as string;
             if (string.IsNullOrEmpty(pid)) return;
 
-            var json = Eff.Ser(body);
+            var json = EffectSyncNetwork.CapturePlayerEffects(body, pid!);
             _savedEffects[pid!] = json ?? "";
 
             Plugin.Log.LogInfo($"[KrokMpStateBridge] Saved medical effects for player {pid} (json length={json?.Length ?? 0}).");
@@ -378,7 +379,8 @@ public static class KrokMpStateBridge
             // 优先检查临时断线重连数据（同一服务器会话内的内存暂存）
             if (_savedEffects.TryGetValue(pid!, out var json) && !string.IsNullOrEmpty(json))
             {
-                Eff.Res(json, body);
+                EffectSyncNetwork.RestorePlayerEffects(body, pid!, json);
+                EffectSyncNetwork.BroadcastEffects(pid!, json);
                 _savedEffects.Remove(pid!);
                 Plugin.Log.LogInfo($"[KrokMpStateBridge] Restored medical effects for player {pid} (from temp reconnect).");
                 restored = true;
@@ -394,7 +396,7 @@ public static class KrokMpStateBridge
                 {
                     restoredEffectsJson = effectsToken.ToString(Newtonsoft.Json.Formatting.None);
                     if (!string.IsNullOrEmpty(restoredEffectsJson))
-                        Eff.Res(restoredEffectsJson, body);
+                        EffectSyncNetwork.RestorePlayerEffects(body, pid!, restoredEffectsJson);
                     Plugin.Log.LogInfo($"[KrokMpStateBridge] Restored medical effects for player {pid} (from persistent save).");
                 }
 
@@ -417,6 +419,10 @@ public static class KrokMpStateBridge
                     SkillEffectHelper.SetLevel(body, SkillEffectHelper.StatSTR, skills["STR"]?.Value<int>() ?? body.skills.STR);
                     SkillEffectHelper.SetLevel(body, SkillEffectHelper.StatRES, skills["RES"]?.Value<int>() ?? body.skills.RES);
                     SkillEffectHelper.SetLevel(body, SkillEffectHelper.StatINT, skills["INT"]?.Value<int>() ?? body.skills.INT);
+                    body.skills.expSTR = skills["expSTR"]?.Value<float>() ?? body.skills.expSTR;
+                    body.skills.expRES = skills["expRES"]?.Value<float>() ?? body.skills.expRES;
+                    body.skills.expINT = skills["expINT"]?.Value<float>() ?? body.skills.expINT;
+                    body.skills.UpdateExpBoundaries();
                     Plugin.Log.LogInfo($"[KrokMpStateBridge] Restored skills for player {pid}.");
                 }
 
@@ -453,7 +459,7 @@ public static class KrokMpStateBridge
                 var backup = EffectBackup.TryGetBackup(pid!);
                 if (!string.IsNullOrEmpty(backup))
                 {
-                    Eff.Res(backup!, body);
+                    EffectSyncNetwork.RestorePlayerEffects(body, pid!, backup!);
                     Plugin.Log.LogInfo($"[KrokMpStateBridge] Restored medical effects for player {pid} (from EffectBackup fallback).");
                     restored = true;
                     EffectSyncNetwork.BroadcastEffects(pid!, backup!);

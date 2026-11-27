@@ -89,6 +89,21 @@ public static class EtgCItemSystem
 
             if (map.Contains(EtgItemKey))
             {
+                // 网络克隆/其它系统可能先创建了 etg_c，但没有 useAction。
+                if (map[EtgItemKey] is ItemInfo existing && existing.useAction == null)
+                {
+                    var repairMethod = typeof(EtgCItemSystem).GetMethod(
+                        nameof(EtgUseAction), BindingFlags.Static | BindingFlags.NonPublic);
+                    if (repairMethod != null)
+                    {
+                        existing.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
+                            typeof(ItemInfo.Use), repairMethod);
+                        existing.usable = true;
+                        existing.usableOnLimb = false;
+                        existing.usableWithLMB = false;
+                        Plugin.Log.LogWarning("[ETG-c] Repaired missing useAction on existing ItemInfo.");
+                    }
+                }
                 return true;
             }
 
@@ -392,6 +407,10 @@ public static class EtgStimRegistryPatch
         {
             Plugin.Log.LogWarning($"[EtgStimRegistry] Failed to refresh names: {ex.Message}");
         }
+
+        // 原版 + 自定义物品统一写入器官负担明细（在 CUCoreLib 浅拷贝前）。
+        try { OrganBurdenRules.DescribeAll(); }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[OrganBurden] DescribeAll failed: {ex.Message}"); }
 
         Plugin.Log.LogInfo("[EtgStimRegistry] Item.SetupItems Postfix complete. Calling OnItemsSetup...");
 

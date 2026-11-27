@@ -658,26 +658,6 @@ public static class MedicalSpawnHooks
 
 }
 
-[HarmonyPatch]
-public static class MedicalWorldLootHooks
-{
-    private static ManualLogSource? _log;
-    public static void SetLog(ManualLogSource log) => _log = log;
-
-    [HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.FinishWorldGeneration))]
-    [HarmonyPostfix]
-    static void Postfix()
-    {
-        if (!MedicalFrameworkApi.IsInitialized || MedicalFrameworkApi.EffectiveMode == MedicalFeatureMode.Disabled)
-            return;
-
-        // 多人模式下仅主机执行世界掉落生成，客户端通过 KrokMP 同步接收物品
-        if (!KrokMpHelper.ShouldSpawnLoot)
-            return;
-
-        var plan = MedicalFrameworkApi.BuildWorldLoot();
-        if (plan.Count == 0) return;
-
-        MedicalInjectionBridge.TryInjectWorldLoot(WorldGeneration.world, plan, _log ?? Plugin.Log);
-    }
-}
+// 每层「脚边白送 1~4 件医疗」已移除（审查报告医疗刷率）。
+// FinishWorldGeneration 每下一层都会执行，原实现等于每层免费补给；
+// 世界获取渠道保留：医疗箱 / 物资箱 / 空投 / 尸体（均由各自的池或 spawner 提供）。

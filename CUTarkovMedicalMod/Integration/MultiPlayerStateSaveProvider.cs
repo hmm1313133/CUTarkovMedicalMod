@@ -54,7 +54,7 @@ public sealed class MultiPlayerStateSaveProvider : ICustomSaveProvider
                 {
                     ["pid"] = pid,
                     ["biomeDepth"] = WorldGeneration.world?.biomeDepth ?? 0,
-                    ["effects"] = CaptureEffects(body),
+                    ["effects"] = JToken.Parse(EffectSyncNetwork.CapturePlayerEffects(body, pid!) is { Length: > 0 } effects ? effects : "{}"),
                     ["health"] = CaptureHealth(body),
                     ["skills"] = CaptureSkills(body),
                     ["position"] = CapturePosition(body),
@@ -148,6 +148,9 @@ public sealed class MultiPlayerStateSaveProvider : ICustomSaveProvider
             ["STR"] = (int)skills.STR,
             ["RES"] = (int)skills.RES,
             ["INT"] = (int)skills.INT,
+            ["expSTR"] = skills.expSTR,
+            ["expRES"] = skills.expRES,
+            ["expINT"] = skills.expINT,
         };
     }
 
@@ -238,31 +241,11 @@ public sealed class MultiPlayerStateSaveProvider : ICustomSaveProvider
 
     private static IDictionary<Body, object>? GetBodyToPlayerDict()
     {
-        var netPlayerType = AccessTools.TypeByName("KrokoshaCasualtiesMP.NetPlayer");
-        if (netPlayerType == null) return null;
-
-        var dictField = AccessTools.Field(netPlayerType, "BodyToPlayerDict");
-        if (dictField == null) return null;
-
-        var dict = dictField.GetValue(null);
-        if (dict is IDictionary<Body, object> typed) return typed;
-
-        if (dict is System.Collections.IDictionary raw)
-        {
-            var result = new Dictionary<Body, object>();
-            foreach (System.Collections.DictionaryEntry e in raw)
-            {
-                if (e.Key is Body b && e.Value != null)
-                    result[b] = e.Value;
-            }
-            return result;
-        }
-        return null;
+        return EffectBackup.GetBodyToPlayerDict();
     }
 
     private static string? InvokeGetPersistentId(object plr)
     {
-        var m = AccessTools.Method(plr.GetType(), "GetPersistentId");
-        return m?.Invoke(plr, null) as string;
+        return EffectBackup.InvokeGetPersistentId(plr);
     }
 }

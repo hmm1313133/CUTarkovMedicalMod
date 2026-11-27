@@ -347,10 +347,18 @@ public sealed class SJ6EffectController : MonoBehaviour
     {
         bool isRefresh = enabled;
 
-        if (isRefresh)
+        if (isRefresh && _body != null)
         {
+            // 刷新前撤销上一轮增益：jumpSpeed 是乘法加成，不还原会在已加成值上再次乘算，导致重复使用效果叠加
+            if (_jumpSpeedBaseline > 0f) _body.jumpSpeed = _jumpSpeedBaseline;
+            _body.stimulantMultiplier = 0f;
+            StaminaCapBonusManager.ClearBonus(_body, SJ6ItemSystem.ItemKey);
+            SkillEffectHelper.ClearTunnelVision(_body);
+            _tunnelTremorActive = false;
+            _tunnelTremorRemaining = 0f;
+
             StimBuffIndicator.ShowOneTimeEffect(SJ6ItemSystem.ItemKey, I18n.Tr("sj6.ot.0"));
-            Plugin.Log.LogInfo("[SJ6] Refresh: timer reset, negatives re-trigger.");
+            Plugin.Log.LogInfo("[SJ6] Refresh: prior buffs restored, timer reset, negatives re-trigger.");
         }
 
         // 立即副作用：患病 +25（每次注射都触发）
@@ -418,8 +426,8 @@ public sealed class SJ6EffectController : MonoBehaviour
             _phaseTimer = BuffDuration;
             _elapsed = 0f;
 
-            // 以当前耐力值为基准
-            _staminaCapBaseline = _body!.stamina;
+            // 只在首次生效时记录耐力基准；刷新时保留基准，避免耐力上限在已加成值上继续膨胀
+            if (_staminaCapBaseline <= 0f) _staminaCapBaseline = _body!.stamina;
 
             // 保存原始跳跃速度并提升 20%
             _jumpSpeedBaseline = _body.jumpSpeed;
@@ -460,7 +468,7 @@ public sealed class SJ6EffectController : MonoBehaviour
         }
 
         // 2. 移动速度 +20%（仅本地玩家，防止远程 Body 影响主机）
-        if (_body == PlayerCamera.main?.body)
+        if (MedicalAuthorityService.IsAuthority)
             _body!.stimulantMultiplier = SpeedBoost;
 
         // 延迟 10 分钟：管视 + 兴奋剂震颤（持续 5 分钟）

@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text;
 using UnityEngine;
 using HarmonyLib;
+using Newtonsoft.Json.Linq;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -19,7 +20,84 @@ namespace CUTarkovMedicalMod.Framework;
 /// </summary>
 public static class StimBuffIndicator
 {
-    private static readonly Dictionary<string, BuffEntry> _activeBuffs = new();
+    private static readonly Dictionary<string, BuffEntry> LocalBuffs = new();
+    private static readonly Dictionary<Body, Dictionary<string, BuffEntry>> BodyBuffs = new();
+    private static Dictionary<string, BuffEntry> _activeBuffs
+    {
+        get
+        {
+            var body = MedicalAuthorityService.ContextBody;
+            if (body == null || body == PlayerCamera.main?.body) return LocalBuffs;
+            if (!BodyBuffs.TryGetValue(body, out var buffs)) BodyBuffs[body] = buffs = new();
+            return buffs;
+        }
+    }
+
+    internal static Newtonsoft.Json.Linq.JArray CaptureView(Body body)
+    {
+        var previous = MedicalAuthorityService.ContextBody;
+        MedicalAuthorityService.ContextBody = body;
+        try
+        {
+            var result = new Newtonsoft.Json.Linq.JArray();
+            foreach (var buff in _activeBuffs.Values)
+            {
+                if (!buff.IsActive || buff.Remaining <= 0f) continue;
+                result.Add(new Newtonsoft.Json.Linq.JObject
+                {
+                    ["key"] = buff.Key, ["name"] = buff.DisplayName,
+                    ["remaining"] = buff.Remaining, ["total"] = buff.Total,
+                    ["color"] = ColorUtility.ToHtmlStringRGBA(buff.TintColor),
+                    ["positive"] = new Newtonsoft.Json.Linq.JArray(buff.PositiveEffects),
+                    ["negative"] = new Newtonsoft.Json.Linq.JArray(buff.NegativeEffects),
+                    ["oneTime"] = new Newtonsoft.Json.Linq.JArray(buff.OneTimeEffects.ConvertAll(e =>
+                        new Newtonsoft.Json.Linq.JObject { ["text"] = e.Text, ["negative"] = e.IsNegative,
+                            ["remaining"] = Mathf.Max(0f, e.ExpireTime - Time.time) }))
+                });
+            }
+            return result;
+        }
+        finally { MedicalAuthorityService.ContextBody = previous; }
+    }
+
+    internal static void ApplyView(Newtonsoft.Json.Linq.JArray payload)
+    {
+        LocalBuffs.Clear();
+        foreach (var token in payload)
+        {
+            string key = token["key"]?.Value<string>() ?? "";
+            if (string.IsNullOrEmpty(key)) continue;
+            foreach (var kind in Eff.ControllerTypes.Keys)
+                if (key == kind || key.StartsWith(kind + "_", StringComparison.Ordinal))
+                {
+                    EnsureRemoteIconAlias(key, kind);
+                    break;
+                }
+            ColorUtility.TryParseHtmlString("#" + token["color"]?.Value<string>(), out var color);
+            ShowBuff(key, token["name"]?.Value<string>() ?? key, null,
+                token["remaining"]?.Value<float>() ?? 0f, token["total"]?.Value<float>() ?? 0f,
+                color, token["positive"]?.ToObject<string[]>(), token["negative"]?.ToObject<string[]>());
+            if (token["oneTime"] is JArray prompts && LocalBuffs.TryGetValue(key, out var entry))
+                foreach (var prompt in prompts)
+                {
+                    float remaining = prompt["remaining"]?.Value<float>() ?? 0f;
+                    if (remaining <= 0f) continue;
+                    entry.OneTimeEffects.Add(new OneTimeEffectEntry
+                    {
+                        Text = prompt["text"]?.Value<string>() ?? "",
+                        IsNegative = prompt["negative"]?.Value<bool>() ?? false,
+                        ExpireTime = Time.time + remaining
+                    });
+                }
+        }
+    }
+
+    internal static void PruneViews()
+    {
+        var dead = new List<Body>();
+        foreach (var body in BodyBuffs.Keys) if (body == null) dead.Add(body!);
+        foreach (var body in dead) BodyBuffs.Remove(body);
+    }
     private static MethodInfo? _addMoodleMethod;
     private static bool _iconsInjected;
     private static int _maxValidIntensity = 2; // 至少保证 3 个背景图标可用
@@ -74,6 +152,9 @@ public static class StimBuffIndicator
             };
             _activeBuffs[key] = entry;
         }
+        entry.DisplayName = displayName;
+        entry.TintColor = tintColor;
+        entry.IsOneTimeOnly = false;
         entry.Remaining = remainingSeconds;
         entry.Total = totalSeconds;
         entry.IsActive = true;
@@ -82,6 +163,25 @@ public static class StimBuffIndicator
     }
 
     public static void HideBuff(string key) => _activeBuffs.Remove(key);
+
+    public static void EnsureRemoteIconAlias(string key, string sourceKey)
+    {
+        try
+        {
+            EnsureIconsInjected();
+            var manager = MoodleManager.main;
+            if (manager == null) return;
+            var f = typeof(MoodleManager).GetField("icons", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            if (f?.GetValue(manager) is not IDictionary icons) return;
+            var src = "stim_" + sourceKey;
+            var dst = "stim_" + key;
+            if (!icons.Contains(dst) && icons.Contains(src)) icons[dst] = icons[src];
+        }
+        catch { }
+    }
+
+    public static bool HasActiveBuff(string key)
+        => _activeBuffs.TryGetValue(key, out var entry) && entry.IsActive && entry.Remaining > 0f;
 
     /// <summary>
     /// 显示一次性效果（触发后显示10秒，标记"○一次性"）。
@@ -115,7 +215,8 @@ public static class StimBuffIndicator
     /// </summary>
     public static void ClearAllBuffs()
     {
-        _activeBuffs.Clear();
+        LocalBuffs.Clear();
+        BodyBuffs.Clear();
         _iconsInjected = false; // 允许重新注入（以防 MoodleManager 被重建）
     }
 
@@ -193,6 +294,13 @@ public static class StimBuffIndicator
             InjectIconAlias(icons, PnbItemSystem.ItemKey);
             InjectIconAlias(icons, Sj1ItemSystem.ItemKey);
             InjectIconAlias(icons, ObdolbosItemSystem.ItemKey);
+
+            // 远程 Obdolbos buff 使用 stim_obdolbos_remote 作为 moodle key
+            if (icons.Contains("stim_obdolbos"))
+            {
+                icons["stim_obdolbos_remote"] = icons["stim_obdolbos"];
+                if (!icons.Contains("obdolbos_remote")) icons["obdolbos_remote"] = icons["stim_obdolbos"];
+            }
             InjectIconAlias(icons, Sj9ItemSystem.ItemKey);
             InjectIconAlias(icons, BluebloodItemSystem.ItemKey);
             InjectIconAlias(icons, Xtg12ItemSystem.ItemKey);
@@ -359,9 +467,15 @@ public static class StimBuffIndicator
             foreach (var buff in _activeBuffs.Values)
             {
                 if (!buff.IsActive || buff.Remaining <= 0f) continue;
+                bool isRemoteBuff = buff.Key.StartsWith("remote_", StringComparison.OrdinalIgnoreCase) || buff.Key.IndexOf("_remote", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (isRemoteBuff)
+                {
+                    buff.Remaining -= Time.deltaTime;
+                    if (buff.Remaining <= 0f) continue;
+                }
 
                 // 多人模式：检查本地 body 是否有该控制器的活跃实例
-                if (localBody != null)
+                if (MedicalAuthorityService.IsAuthority && !isRemoteBuff && localBody != null)
                 {
                     Type? ctrlType = null;
                     if (Eff.ControllerTypes.TryGetValue(buff.Key, out var exactType))
@@ -538,7 +652,6 @@ public static class StimBuffPatch_UpdateMoodles
     public static void Postfix()
     {
         StimBuffIndicator.AddBuffs();
-        EffectBackup.Tick();
     }
 }
 

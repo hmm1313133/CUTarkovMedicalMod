@@ -21,8 +21,14 @@ namespace CUTarkovMedicalMod.Framework;
 
 /// <summary>
 /// 医疗箱和物资箱的战利品掉落（BuildingEntity 被破坏时触发）。
+///
+/// 正式版把摧毁逻辑从 Update() 移到了 CheckDamage()（health 属性的 setter 内调用），
+/// 所以这里改挂 CheckDamage 的 Postfix：
+/// - CUCoreLib 1.2 对已知建筑会用自己的前缀接管掉落并 return false，
+///   前缀返回 false 后排在后面的前缀会被跳过，但 Postfix 一定会执行；
+/// - CheckDamage 每次受伤都会被调用，因此必须在 Postfix 里判断 health &lt; 0.5。
 /// </summary>
-[HarmonyPatch(typeof(BuildingEntity), nameof(BuildingEntity.Update))]
+[HarmonyPatch(typeof(BuildingEntity), nameof(BuildingEntity.CheckDamage))]
 public static class WorldContainerLootSpawner
 {
     private static readonly HashSet<int> _processed = new();
@@ -65,13 +71,15 @@ public static class WorldContainerLootSpawner
         (AfakKitItemSystem.ItemKey, 6),
         (IfakKitItemSystem.ItemKey, 10),
         (SalewaKitItemSystem.ItemKey, 8),
-        (MultiToolItemSystem.ItemKey, 5),
-        (CmsKitItemSystem.ItemKey, 10),
+        (MultiToolItemSystem.ItemKey, 2),
+        (CmsKitItemSystem.ItemKey, 4),
         (AluSplintItemSystem.ItemKey, 6),
         (TigzresqItemSystem.ItemKey, 4),
         (H2O2ItemSystem.ItemKey, 8),
         (MultivitaminItemSystem.ItemKey, 10),
         (AquapepsItemSystem.ItemKey, 10),
+        (OrganSupportItems.LiverId, 7),
+        (OrganSupportItems.KidneyId, 7),
     };
 
     internal static int TotalStimWeight { get; }
@@ -90,12 +98,17 @@ public static class WorldContainerLootSpawner
             TotalMedicineWeight += w;
     }
 
-    [HarmonyPrefix]
-    private static void Prefix(BuildingEntity __instance)
+    [HarmonyPostfix]
+    private static void Postfix(BuildingEntity __instance)
     {
+        if (__instance == null) return;
+
         // 多人模式下仅主机执行容器战利品生成
         if (!KrokMpHelper.ShouldSpawnLoot) return;
 
+        // CheckDamage 每次受伤都会走一遍；只有血量跌破阈值才是"被摧毁"。
+        // 不可摧毁建筑会把血量归零但不掉东西，直接跳过。
+        if (__instance.indestructible) return;
         if (__instance.health >= 0.5f) return;
 
         int instanceId = __instance.GetInstanceID();
@@ -114,7 +127,7 @@ public static class WorldContainerLootSpawner
 
         if (isMedcrate)
         {
-            // 医疗箱：30% 掉 1~2 药品（针剂由 MedcrateStimSpawner 独立刷新，不互斥）
+            // 医疗箱：30% 掉 1~2 药品
             if (Random.value <= 0.30f)
             {
                 int count = Random.Range(1, 3);
@@ -126,6 +139,10 @@ public static class WorldContainerLootSpawner
                     SpawnItem(key, __instance.transform.position, prefab);
                 }
             }
+
+            // 针剂刷新合并到这里（原 MedcrateStimSpawner 的独立 Prefix），
+            // 这样 CheckDamage 上只保留一个模组 Postfix。
+            MedcrateStimSpawner.Roll(__instance);
         }
         else if (isContainerCrate)
         {
@@ -230,7 +247,9 @@ public static class WorldContainerLootSpawner
     private static void ConfigureItem(string itemKey, MedicalGrantRequest req, Item item)
     {
         // 针剂
-        if (PropitalItemSystem.IsPropitalRequest(req))
+        if (OrganSupportItems.Matches(itemKey))
+            OrganSupportItems.Configure(item, itemKey);
+        else if (PropitalItemSystem.IsPropitalRequest(req))
             PropitalItemSystem.ConfigureSpawnedItem(item, req);
         else if (PnbItemSystem.IsPnbRequest(req))
             PnbItemSystem.ConfigureSpawnedItem(item, req);
@@ -391,13 +410,15 @@ public static class CorpseLootSpawner
         (AfakKitItemSystem.ItemKey, 6),
         (IfakKitItemSystem.ItemKey, 10),
         (SalewaKitItemSystem.ItemKey, 8),
-        (MultiToolItemSystem.ItemKey, 5),
-        (CmsKitItemSystem.ItemKey, 10),
+        (MultiToolItemSystem.ItemKey, 2),
+        (CmsKitItemSystem.ItemKey, 4),
         (AluSplintItemSystem.ItemKey, 6),
         (TigzresqItemSystem.ItemKey, 4),
         (H2O2ItemSystem.ItemKey, 8),
         (MultivitaminItemSystem.ItemKey, 10),
         (AquapepsItemSystem.ItemKey, 10),
+        (OrganSupportItems.LiverId, 7),
+        (OrganSupportItems.KidneyId, 7),
     };
 
     private static readonly int TotalMedicineWeight;

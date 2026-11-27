@@ -23,7 +23,7 @@ public sealed class MedicalEffectSaveProvider : IBodySaveProvider
     {
         // 多人模式下仅保存本地玩家的效果，客户端效果由 MultiPlayerStateSaveProvider 处理
         // 防止 CUCoreLib 将非本地玩家的效果嵌入存档后，在加载时被错误应用到其他身体
-        if (KrokMpHelper.IsMultiplayer && body != LocalBody)
+        if (KrokMpHelper.IsMultiplayer)
             return null!;
         var json = Eff.Ser(body);
         return string.IsNullOrEmpty(json) ? null! : JToken.Parse(json);
@@ -34,9 +34,9 @@ public sealed class MedicalEffectSaveProvider : IBodySaveProvider
         if (payload == null) return;
         // 多人模式下仅恢复到本地玩家身体
         // 防止从客户端存档文件恢复时，将效果数据错误应用到主机身体
-        if (KrokMpHelper.IsMultiplayer && body != LocalBody)
+        if (KrokMpHelper.IsMultiplayer)
         {
-            Plugin.Log.LogWarning("[MedicalEffectSaveProvider] Skipping restore on non-local body in multiplayer.");
+            Plugin.Log.LogInfo("[MedicalEffectSaveProvider] Multiplayer effects restored by persistent player identity.");
             return;
         }
         var json = payload.ToString(Newtonsoft.Json.Formatting.None);
@@ -68,6 +68,7 @@ public sealed class CUCoreLibMode
         try
         {
             SaveRegistry.RegisterBodyProvider("cutarkovmedical.effects", new MedicalEffectSaveProvider());
+            SaveRegistry.RegisterBodyProvider("cutarkovmedical.organs.v1", new OrganFunctionSaveProvider());
             Plugin.Log.LogInfo("[CUCoreLib] Registered medical effect save provider.");
         }
         catch (Exception ex)
@@ -77,8 +78,9 @@ public sealed class CUCoreLibMode
 
         try
         {
-            SaveRegistry.RegisterGlobalProvider("cutarkovmedical.mpplayers", new MultiPlayerStateSaveProvider());
-            Plugin.Log.LogInfo("[CUCoreLib] Registered multiplayer player state save provider.");
+            SaveRegistry.RegisterGlobalProvider("cutarkovmedical.authority.v2", new AuthoritativeMedicalSaveProvider());
+            SaveRegistry.RegisterGlobalProvider("cutarkovmedical.mpplayers", new LegacyMedicalStateMigration());
+            Plugin.Log.LogInfo("[CUCoreLib] Registered authoritative effects only; QoL owns inventory restore.");
         }
         catch (Exception ex)
         {
@@ -102,6 +104,8 @@ public sealed class CUCoreLibMode
         //
         // 不设置 Syringe/Bandage/Tool 属性，保留各 ItemSystem 自定义的 useAction/useLimbAction 委托。
         if (Item.GlobalItems == null) return;
+        MedicalTemplateFactory.Invalidate();
+        OrganSupportItems.Register();
 
         var registered = 0;
         var fallback = 0;
@@ -121,6 +125,7 @@ public sealed class CUCoreLibMode
                 {
                     var plainInfo = Item.GlobalItems[def.ItemId];
                     if (plainInfo == null) continue;
+                    OrganInjectionExposurePatch.Describe(def.ItemId, plainInfo);
 
                     // 正常路径：从 GlobalItems 浅拷贝构建 CustomItemInfo
                     customInfo = new CustomItemInfo();
@@ -210,7 +215,7 @@ public sealed class CUCoreLibMode
     /// 此方法加载基础预制体（syringe/bruisekit），读取其精灵的 PPU 和尺寸，
     /// 计算使自定义图标世界尺寸匹配基础物品的 PPU。
     /// </summary>
-    private static Sprite? AdjustIconToWorldSize(Sprite? icon, BasePrefabType basePrefab, float worldSizeMultiplier)
+    internal static Sprite? AdjustIconToWorldSize(Sprite? icon, BasePrefabType basePrefab, float worldSizeMultiplier)
     {
         if (icon == null || icon.texture == null) return icon;
 

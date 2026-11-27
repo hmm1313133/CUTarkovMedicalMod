@@ -42,7 +42,10 @@ public static class KrokMpLiquidSyncPatch
 
         try
         {
-            _listenerType = AccessTools.TypeByName("KrokoshaCasualtiesMP.Item_SetupItems_Listener");
+            var together = KrokMpHelper.IsTogetherInstalled;
+            _listenerType = AccessTools.TypeByName(together
+                ? "Together.Item_SetupItems_Listener"
+                : "KrokoshaCasualtiesMP.Item_SetupItems_Listener");
             if (_listenerType == null)
             {
                 Plugin.Log.LogWarning("[KrokMpLiquidSync] Item_SetupItems_Listener type not found.");
@@ -58,16 +61,21 @@ public static class KrokMpLiquidSyncPatch
                 return;
             }
 
-            // Finalizer 作为后备：如果注册失败，至少吞掉异常让物品同步继续
-            var packDataType = AccessTools.TypeByName("KrokoshaCasualtiesMP.NewCoolerObjectPacketWriteReadSystem");
-            if (packDataType != null)
+            // Together 将液体读写移入 SyncInfo；旧版仍位于 PackData2。
+            var finalizer = new HarmonyMethod(typeof(KrokMpLiquidSyncPatch), nameof(PackData2_Finalizer));
+            if (together)
             {
+                var syncInfoType = AccessTools.TypeByName("Together.SyncInfo");
+                var syncLiquidStack = AccessTools.Method(syncInfoType, "SyncLiquidStack");
+                var lastLiquidMl = AccessTools.Method(syncInfoType, "LastLiquidMl");
+                if (syncLiquidStack != null) harmony.Patch(syncLiquidStack, finalizer: finalizer);
+                if (lastLiquidMl != null) harmony.Patch(lastLiquidMl, finalizer: finalizer);
+            }
+            else
+            {
+                var packDataType = AccessTools.TypeByName("KrokoshaCasualtiesMP.NewCoolerObjectPacketWriteReadSystem");
                 var method = AccessTools.Method(packDataType, "PackData2");
-                if (method != null)
-                {
-                    var finalizer = new HarmonyMethod(typeof(KrokMpLiquidSyncPatch), nameof(PackData2_Finalizer));
-                    harmony.Patch(method, finalizer: finalizer);
-                }
+                if (method != null) harmony.Patch(method, finalizer: finalizer);
             }
 
             _installed = true;

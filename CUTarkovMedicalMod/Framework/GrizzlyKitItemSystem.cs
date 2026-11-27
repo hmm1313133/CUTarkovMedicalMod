@@ -29,6 +29,10 @@ public static class GrizzlyKitItemSystem
     private const float SkinHealFactor = 330f;      // 每圈表皮恢复 6.6（原3.3×2）
     private const float MuscleHealFactor = 300f;    // 每圈肌肉恢复 6（原3×2）
 
+    // 消毒：每整圈（normalAngle 累计 1.0）增加 10 秒。
+    // 旧实现是 `+= 20f`，而回调每 20° 触发一次（一圈 18 次）→ 每圈 +360s、整盒约 5 小时免疫。
+    private const float DisinfectSecondsPerCircle = 10f;
+
     private static Sprite? _cachedIcon;
 
     public static bool IsGrizzlyKitRequest(MedicalGrantRequest request)
@@ -179,8 +183,8 @@ public static class GrizzlyKitItemSystem
                     // 2.5) 脱臼加速恢复
                     limb.dislocationTimer = Mathf.Max(0f, limb.dislocationTimer - perf * DislocationHealReduction);
 
-                    // 3) 消毒（每圈 +20s，无上限）
-                    limb.disinfectionTime += 20f;
+                    // 3) 消毒（每圈 +10s；normalAngle 一圈累计为 1.0）
+                    limb.disinfectionTime += normalAngle * DisinfectSecondsPerCircle;
 
                     // 4) 表皮恢复（直接加，立即生效）
                     limb.skinHealth = Mathf.Min(100f, limb.skinHealth + perf * SkinHealFactor);

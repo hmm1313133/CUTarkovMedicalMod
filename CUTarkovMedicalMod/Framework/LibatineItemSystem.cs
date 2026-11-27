@@ -201,14 +201,9 @@ public static class LibatineItemSystem
                 var soundPath = Path.Combine(assemblyDir, "Framework", "Assets", $"{soundName}.wav");
                 if (File.Exists(soundPath))
                 {
-                    using var uwr = UnityWebRequestMultimedia.GetAudioClip("file:///" + soundPath, AudioType.WAV);
-                    uwr.SendWebRequest();
-                    while (!uwr.isDone) { }
-                    if (uwr.result == UnityWebRequest.Result.Success)
-                    {
-                        _cachedUseSound = DownloadHandlerAudioClip.GetContent(uwr);
+                    _cachedUseSound = MedAudioCache.Get(soundPath);
+                    if (_cachedUseSound != null)
                         _cachedUseSoundName = soundName;
-                    }
                 }
             }
             if (_cachedUseSound != null)

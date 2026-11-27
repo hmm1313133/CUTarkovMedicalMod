@@ -43,6 +43,7 @@
 | 悬停描述 | 按住 SHIFT 展开物品效果详情，不按则仅显示简介 |
 | 噩梦系统 | 心情为负时主动睡眠有概率做噩梦（心情越差/创伤越高概率越大）：惊醒 + 惊恐表情 + 流泪 + 60s 无法再睡 + 心情 -5；可在游戏设置中关闭 |
 | 控制台 Spawn | 控制台 `spawn` 命令支持所有自定义物品 ID |
+| 假肢兼容 | 治疗/手术/夹板/AI-2 对假肢无效（与原版 bruisekit 一致）；消毒/清洁类仍可对假肢使用 |
 | 多人兼容 | 完整支持 KrokMP：针剂效果仅在本地玩家生效（useAction 守卫过滤同步调用）、活跃效果期间健康同步保护、多人存档保存/恢复所有玩家医疗效果、状态栏仅显示本地玩家 buff、世界掉落仅主机生成 |
 
 ## 21 种针剂一览
@@ -76,7 +77,7 @@
 | # | 物品 | ItemKey | 模板 | 使用方式 | 效果 | 副作用 |
 |---|------|---------|------|----------|------|--------|
 | 1 | **AI-2** | `ai2` | syringe | 贴肢 SyringeMinigame（100ml，每次10ml） | 辐射 -1Gy，阿片 +0.2，内出血 -2（每10ml） | +3 患病，-10% 免疫力，-1 饱食/水分 |
-| 2 | **Grizzly** | `grizzlykit` | bruisekit | 贴肢 BandageMinigame | 大幅止血+骨折恢复+脱臼恢复+表皮+肌肉恢复+消毒，耐久极高 | 重量 3u（很重） |
+| 2 | **Grizzly** | `grizzlykit` | bruisekit | 贴肢 BandageMinigame | 大幅止血+骨折恢复+脱臼恢复+表皮+肌肉恢复+消毒（每整圈 10s），耐久极高 | 重量 3u（很重） |
 | 3 | **AFAK** | `afak` | bruisekit | 贴肢 BandageMinigame | 中幅止血+骨折/脱臼恢复+表皮恢复，耐久较高 | - |
 | 4 | **IFAK** | `ifak` | bruisekit | 贴肢 BandageMinigame | 中幅止血+骨折/脱臼恢复+表皮恢复，耐久中等 | - |
 | 5 | **Salewa** | `salewa` | bruisekit | 贴肢 BandageMinigame | 中幅止血+骨折/脱臼恢复+表皮恢复，耐久很高 | - |
@@ -338,10 +339,13 @@ Casualties: Unknown - Tarkov-Style Medical Mod loaded. Enabled=True
 | Content | `UseExternalContentFile` | `true` | 从 JSON 文件加载物品定义 |
 | Content | `AutoCreateContentFile` | `true` | JSON 不存在时自动创建 |
 | StartingLoadout | `MinItems` / `MaxItems` | `0` / `0` | 起始医疗物品数量范围；MaxItems=0 完全禁用（含保证针剂） |
-| WorldLoot | `MinItems` / `MaxItems` | `1` / `4` | 世界战利品数量范围 |
+| WorldLoot | `MinItems` / `MaxItems` | `1` / `4` | **已不再生效**：每层"脚边发放"入口已移除（保留配置项仅为兼容旧配置文件） |
 | Distribution | `AllowDuplicateItems` | `true` | 允许重复物品 |
 | Distribution | `Seed` | `0` | 随机种子（0 = 随机） |
 | Debug | `LogGeneratedPlans` | `true` | 日志输出发放计划 |
+
+> 本次工作区改动已移除"每下一层在玩家脚边发放 1~4 件医疗物品"的入口，
+> 因此 `WorldLoot` 配置不再生效；世界获取渠道保留医疗箱 / 物资箱 / 空投 / 尸体各自的刷新逻辑。
 
 ## 调试热键
 

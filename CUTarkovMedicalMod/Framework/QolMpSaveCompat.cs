@@ -160,7 +160,9 @@ public static class QolMpSaveCompat
     {
         try
         {
-            var savesystemPatchType = AccessTools.TypeByName("KrokoshaCasualtiesMP.SavesystemPatch");
+            var savesystemPatchType = AccessTools.TypeByName(KrokMpHelper.IsTogetherInstalled
+                ? "Together.SavesystemPatch"
+                : "KrokoshaCasualtiesMP.SavesystemPatch");
             if (savesystemPatchType == null) return null;
 
             var field = AccessTools.Field(savesystemPatchType, "savedatapathreplacement");
@@ -441,7 +443,9 @@ public static class QolMpSaveCompat
     {
         try
         {
-            _netObjectRegistryType = AccessTools.TypeByName("KrokoshaCasualtiesMP.NetObjectRegistry");
+            _netObjectRegistryType = AccessTools.TypeByName(KrokMpHelper.IsTogetherInstalled
+                ? "Together.NetObjectRegistry"
+                : "KrokoshaCasualtiesMP.NetObjectRegistry");
             if (_netObjectRegistryType == null) return;
 
             // NewGO(GameObject) - 服务器端注册物品到网络同步

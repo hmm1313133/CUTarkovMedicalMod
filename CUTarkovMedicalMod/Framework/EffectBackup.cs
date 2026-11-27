@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -26,7 +27,8 @@ public static class EffectBackup
     private static Body? _lastClientBody;
     private static bool _hadClientBody;
     private static bool _firstTickLogged;
-    private const float SaveInterval = 3f;
+    private const float SaveInterval = 30f;
+    private static readonly Dictionary<string, string> LastSavedJson = new();
 
     public static void Tick()
     {
@@ -38,17 +40,24 @@ public static class EffectBackup
             Plugin.Log.LogInfo($"[EffectBackup] Tick running. IsHost={KrokMpHelper.IsHost}, IsClient={KrokMpHelper.IsClient}");
         }
 
+        MedicalUseActionRepair.Tick();
         KrokMpLiquidSyncPatch.TryRegisterCustomLiquids();
 
         if (!KrokMpHelper.IsHost && !KrokMpHelper.IsServer)
         {
             TryClientRestore();
+            EffectSyncNetwork.PushClientState();
         }
 
         if (Time.time - _lastSaveTime >= SaveInterval)
         {
             _lastSaveTime = Time.time;
+            EffectSyncNetwork.Install();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             SaveEffects();
+            sw.Stop();
+            if (sw.ElapsedMilliseconds >= 30)
+                Plugin.Log.LogWarning($"[Perf] EffectBackup.SaveEffects took {sw.ElapsedMilliseconds}ms.");
         }
     }
 
@@ -69,9 +78,7 @@ public static class EffectBackup
                     if (body == localBody) continue;
                     var pid = InvokeGetPersistentId(plr);
                     if (string.IsNullOrEmpty(pid)) continue;
-                    var json = Eff.Ser(body);
-                    if (string.IsNullOrEmpty(json) && _backups.TryGetValue(pid!, out var existing) && !string.IsNullOrEmpty(existing))
-                        continue;
+                    var json = EffectSyncNetwork.CapturePlayerEffects(body, pid!);
                     _backups[pid!] = json ?? "";
                 }
             }
@@ -80,8 +87,6 @@ public static class EffectBackup
                 var body = PlayerCamera.main?.body;
                 if (body == null) return;
                 var json = Eff.Ser(body);
-                if (string.IsNullOrEmpty(json) && _backups.TryGetValue("local", out var existing) && !string.IsNullOrEmpty(existing))
-                    return;
                 _backups["local"] = json ?? "";
             }
         }
@@ -131,6 +136,7 @@ public static class EffectBackup
     public static void ClearAllBackups()
     {
         _backups.Clear();
+        EffectSyncNetwork.ClearClientSnapshots();
         _hadClientBody = false;
         _lastClientBody = null;
         Plugin.Log.LogInfo("[EffectBackup] All backups cleared.");
@@ -157,15 +163,25 @@ public static class EffectBackup
     // ===== 反射辅助 =====
 
     internal static Type? _netPlayerType;
+    internal static Type? _krokNetPlayerType;
     internal static FieldInfo? _dictField;
 
     internal static IDictionary<Body, object>? GetBodyToPlayerDict()
     {
         try
         {
-            _netPlayerType ??= AccessTools.TypeByName("KrokoshaCasualtiesMP.NetPlayer");
+            if (KrokMpHelper.IsTogetherInstalled)
+            {
+                _netPlayerType ??= AccessTools.TypeByName("Together.ScavPlayer");
+            }
+            else
+            {
+                _krokNetPlayerType ??= AccessTools.TypeByName("KrokoshaCasualtiesMP.NetPlayer");
+                _netPlayerType = _krokNetPlayerType;
+            }
             if (_netPlayerType == null) return null;
-            _dictField ??= AccessTools.Field(_netPlayerType, "BodyToPlayerDict");
+            if (_dictField == null || _dictField.DeclaringType != _netPlayerType)
+                _dictField = AccessTools.Field(_netPlayerType, "BodyToPlayerDict");
             if (_dictField == null) return null;
 
             var dict = _dictField.GetValue(null);
@@ -204,32 +220,437 @@ public static class EffectSyncNetwork
 {
     private const string Channel = "cutarkov.effects.sync";
     private const string RequestChannel = "cutarkov.effects.request";
+    private const string PushChannel = "cutarkov.effects.push";
+    private static float _lastPushTime;
+    private static float _lastPushAttemptTime = -1f;
+    private static string _lastPushStateKey = "";
+    private static int _pushCount;
+    private static readonly Dictionary<string, string> _lastEffectKeys = new();
+
+    internal static string CapturePlayerEffects(Body body, string pid)
+    {
+        if (KrokMpHelper.IsTogetherInstalled && body != PlayerCamera.main?.body &&
+            _lastEffectKeys.TryGetValue(pid, out var snapshot))
+            return snapshot;
+        return Eff.Ser(body) ?? "";
+    }
+
+    internal static void RestorePlayerEffects(Body body, string pid, string json)
+    {
+        if (KrokMpHelper.IsTogetherInstalled && body != PlayerCamera.main?.body)
+        {
+            _lastEffectKeys[pid] = json;
+            return;
+        }
+        Eff.Res(json, body);
+    }
+
+    internal static void ClearClientSnapshots() => _lastEffectKeys.Clear();
+    private static readonly Dictionary<string, string> _lastClientSkillSig = new();
+    private static readonly Dictionary<string, string> _lastClientHealthSig = new();
+    private static readonly Dictionary<string, string> _lastHostSkillSig = new();
+    private static float _lastHostSkillTick;
+
+    internal static void TickHostSkills()
+    {
+        if (!_installed || (!KrokMpHelper.IsHost && !KrokMpHelper.IsServer)) return;
+        if (Time.time - _lastHostSkillTick < 1f) return;
+        _lastHostSkillTick = Time.time;
+
+        try
+        {
+            var dict = EffectBackup.GetBodyToPlayerDict();
+            if (dict == null) return;
+            foreach (var entry in dict)
+            {
+                var body = entry.Key;
+                var plr = entry.Value;
+                if (body?.skills == null || plr == null) continue;
+                var pid = EffectBackup.InvokeGetPersistentId(plr);
+                if (string.IsNullOrEmpty(pid)) continue;
+
+                var s = body.skills;
+                var sig = $"{s.STR},{s.RES},{s.INT},{s.expSTR:F2},{s.expRES:F2},{s.expINT:F2}";
+                if (_lastHostSkillSig.TryGetValue(pid!, out var old) && old == sig) continue;
+                _lastHostSkillSig[pid!] = sig;
+
+                BroadcastEffects(pid!, ""); // 只同步技能，不重建客机效果控制器
+                Plugin.Log.LogInfo($"[EffectSync] host skill broadcast pid={pid} STR={s.STR} RES={s.RES} INT={s.INT}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning($"[EffectSync] TickHostSkills failed: {ex.Message}");
+        }
+    }
+    private static bool _hasServerSkills;
+    private static int _srvStr, _srvRes, _srvInt;
+    private static float _srvExpStr, _srvExpRes, _srvExpInt;
+
+    internal static bool LocalSkillsDiffer(Body body)
+    {
+        if (body?.skills == null) return false;
+        if (!_hasServerSkills) return true;
+        return body.skills.STR != _srvStr || body.skills.RES != _srvRes || body.skills.INT != _srvInt
+            || Math.Abs(body.skills.expSTR - _srvExpStr) > 0.01f
+            || Math.Abs(body.skills.expRES - _srvExpRes) > 0.01f
+            || Math.Abs(body.skills.expINT - _srvExpInt) > 0.01f;
+    }
+
+    internal static void GetSkillDelta(Body body, out int dStr, out int dRes, out int dInt,
+        out float dExpStr, out float dExpRes, out float dExpInt)
+    {
+        dStr = dRes = dInt = 0; dExpStr = dExpRes = dExpInt = 0f;
+        if (body?.skills == null || !_hasServerSkills) return;
+        dStr = body.skills.STR - _srvStr;
+        dRes = body.skills.RES - _srvRes;
+        dInt = body.skills.INT - _srvInt;
+        dExpStr = body.skills.expSTR - _srvExpStr;
+        dExpRes = body.skills.expRES - _srvExpRes;
+        dExpInt = body.skills.expINT - _srvExpInt;
+    }
+
+    internal static void ApplySkillDelta(Body body, int dStr, int dRes, int dInt,
+        float dExpStr, float dExpRes, float dExpInt)
+    {
+        if (body?.skills == null) return;
+        body.skills.STR += dStr; body.skills.RES += dRes; body.skills.INT += dInt;
+        body.skills.expSTR += dExpStr; body.skills.expRES += dExpRes; body.skills.expINT += dExpInt;
+    }
+
+    internal static void RecordServerSkills(Body body)
+    {
+        if (body?.skills == null) return;
+        _hasServerSkills = true;
+        _srvStr = body.skills.STR; _srvRes = body.skills.RES; _srvInt = body.skills.INT;
+        _srvExpStr = body.skills.expSTR; _srvExpRes = body.skills.expRES; _srvExpInt = body.skills.expINT;
+    }
     private static bool _installed;
     private static float _lastRequestTime;
 
     public static void Install()
     {
+        if (!_installed)
+            Plugin.Log.LogInfo($"[EffectSync] Install called together={KrokMpHelper.IsTogetherInstalled}");
         if (_installed) return;
         if (!KrokMpHelper.IsKrokMpInstalled) return;
 
         try
         {
-            // 客户端注册 handler：接收主机广播的状态
+
             MultiplayerApi.RegisterClientHandler(Channel, OnReceiveState);
-
-            // 主机注册 handler：响应客户端的状态请求（兜底机制）
-            if (KrokMpHelper.IsHost || KrokMpHelper.IsServer)
-            {
-                MultiplayerApi.RegisterServerHandler(RequestChannel, OnClientRequestState);
-            }
-
+            MultiplayerApi.RegisterServerHandler(RequestChannel, OnClientRequestState);
+            MultiplayerApi.RegisterServerHandler(PushChannel, OnClientStatePush);
+            MedicalUseRequestSync.Install();
+            OrganDoseSync.Install();
+            LimbProcedureSync.Install();
             _installed = true;
-            Plugin.Log.LogInfo("[EffectSyncNetwork] Installed handlers for state sync.");
+            Plugin.Log.LogInfo("[EffectSyncNetwork] Installed handlers for state sync via MultiplayerApi.");
         }
         catch (Exception ex)
         {
             Plugin.Log.LogWarning($"[EffectSyncNetwork] Install failed: {ex.Message}");
         }
+    }
+
+    /// <summary>客户端把本地健康/效果推给主机，主机应用到客户端 Body 后再同步给其他人。</summary>
+    internal static void PushClientState()
+    {
+        if (!_installed) return;
+        if (KrokMpHelper.IsHost || KrokMpHelper.IsServer) return;
+        if (Time.time - _lastPushAttemptTime < 1f) return;
+        _lastPushAttemptTime = Time.time;
+
+        try
+        {
+            var body = PlayerCamera.main?.body;
+            if (body == null) return;
+
+            // 先构造轻量状态签名；没有变化时最多 5 秒心跳一次，避免每 1 秒全量序列化。
+            var sb = new System.Text.StringBuilder(256);
+            sb.Append(body.bloodVolume.ToString("F2")).Append('|')
+              .Append(body.hunger.ToString("F2")).Append('|')
+              .Append(body.thirst.ToString("F2")).Append('|')
+              .Append(body.temperature.ToString("F2")).Append('|')
+              .Append(body.brainHealth.ToString("F2")).Append('|')
+              .Append(body.bloodOxygen.ToString("F2")).Append('|')
+              .Append(body.heartRate.ToString("F2")).Append('|')
+              .Append(body.radiationSickness.ToString("F2")).Append('|')
+              .Append(body.stamina.ToString("F2")).Append('|')
+              .Append(body.consciousness.ToString("F2")).Append('|')
+              .Append(body.energy.ToString("F2")).Append('|')
+              .Append(body.hearingLoss.ToString("F2")).Append('|')
+              .Append(body.sleeping ? '1' : '0').Append('|')
+              .Append(body.strokeAmount.ToString("F2")).Append('|')
+              .Append(body.immunity.ToString("F2")).Append('|')
+              .Append(body.antibioticImmunityTime.ToString("F2")).Append('|')
+              .Append(body.sicknessAmount.ToString("F2")).Append('|')
+              .Append(body.happiness.ToString("F2")).Append('|')
+              .Append(body.dirtyness.ToString("F2")).Append('|')
+              .Append(body.clawHealth.ToString("F2")).Append('|')
+              .Append(body.hemothorax.ToString("F2")).Append('|')
+              .Append(body.internalBleeding.ToString("F2")).Append('|')
+              .Append(body.miscShakeIntensity.ToString("F2")).Append('|')
+              .Append(body.fibrillationForced ? '1' : '0').Append('|')
+              .Append(body.fibrillationProgress.ToString("F2")).Append('|')
+              .Append(body.stimulantMultiplier.ToString("F2")).Append('|')
+              .Append(body.jumpSpeed.ToString("F2")).Append('|');
+
+            if (body.skills != null)
+                sb.Append(body.skills.STR).Append(',').Append(body.skills.RES).Append(',').Append(body.skills.INT).Append('|')
+                  .Append(body.skills.expSTR.ToString("F2")).Append(',').Append(body.skills.expRES.ToString("F2")).Append(',').Append(body.skills.expINT.ToString("F2")).Append('|');
+
+            for (int i = 0; i < body.limbs.Length; i++)
+            {
+                var l = body.limbs[i];
+                if (l == null) continue;
+                sb.Append(i).Append(':').Append(l.bleedAmount.ToString("F2")).Append(',')
+                  .Append(l.pain.ToString("F2")).Append(',').Append(l.skinHealth.ToString("F2")).Append(',')
+                  .Append(l.muscleHealth.ToString("F2")).Append('|');
+            }
+
+            var stateKey = sb.ToString();
+            bool changed = stateKey != _lastPushStateKey;
+            if (!changed && Time.time - _lastPushTime < 5f) return;
+
+            var limbs = new JArray();
+            for (int i = 0; i < body.limbs.Length; i++)
+            {
+                var limb = body.limbs[i];
+                if (limb == null) continue;
+                limbs.Add(new JObject
+                {
+                    ["i"] = i,
+                    ["bl"] = limb.bleedAmount,
+                    ["pa"] = limb.pain,
+                    ["sk"] = limb.skinHealth,
+                    ["mu"] = limb.muscleHealth
+                });
+            }
+
+            var payload = new JObject
+            {
+                ["pid"] = GetLocalPlayerPid() ?? "",
+                ["effects"] = Eff.Ser(body) ?? "",
+                ["health"] = new JObject
+                {
+                    ["bloodVolume"] = body.bloodVolume,
+                    ["hunger"] = body.hunger,
+                    ["thirst"] = body.thirst,
+                    ["temperature"] = body.temperature,
+                    ["brainHealth"] = body.brainHealth,
+                    ["bloodOxygen"] = body.bloodOxygen,
+                    ["heartRate"] = body.heartRate,
+                    ["radiationSickness"] = body.radiationSickness,
+                    ["stamina"] = body.stamina,
+                    ["consciousness"] = body.consciousness,
+                    ["energy"] = body.energy,
+                    ["hearingLoss"] = body.hearingLoss,
+                    ["sleeping"] = body.sleeping,
+                    ["strokeAmount"] = body.strokeAmount,
+                    ["immunity"] = body.immunity,
+                    ["antibioticImmunityTime"] = body.antibioticImmunityTime,
+                    ["sicknessAmount"] = body.sicknessAmount,
+                    ["happiness"] = body.happiness,
+                    ["dirtyness"] = body.dirtyness,
+                    ["clawHealth"] = body.clawHealth,
+                    ["hemothorax"] = body.hemothorax,
+                    ["internalBleeding"] = body.internalBleeding,
+                    ["miscShakeIntensity"] = body.miscShakeIntensity,
+                    ["fibrillationForced"] = body.fibrillationForced,
+                    ["fibrillationProgress"] = body.fibrillationProgress,
+                    ["stimulantMultiplier"] = body.stimulantMultiplier,
+                    ["jumpSpeed"] = body.jumpSpeed,
+                    ["opiateAmount"] = body.GetComponent<Painkillers>()?.opiateAmount ?? 0f
+                },
+                ["skills"] = body.skills == null ? null : new JObject
+                {
+                    ["STR"] = body.skills.STR,
+                    ["RES"] = body.skills.RES,
+                    ["INT"] = body.skills.INT,
+                    ["expSTR"] = body.skills.expSTR,
+                    ["expRES"] = body.skills.expRES,
+                    ["expINT"] = body.skills.expINT
+                },
+                ["limbs"] = limbs
+            };
+
+            if (MultiplayerApi.SendToServer(PushChannel, payload))
+            {
+                _lastPushTime = Time.time;
+                _lastPushStateKey = stateKey;
+                if (++_pushCount % 20 == 0)
+                    Plugin.Log.LogInfo($"[EffectSync] push pid={payload["pid"]} (throttled log)");
+            }
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log?.LogWarning($"[EffectSyncNetwork] PushClientState failed: {ex.Message}");
+        }
+    }
+
+
+    private static object? ResolveNetBody(Body body)
+    {
+        var ext = AccessTools.TypeByName("Together.Util_MPExtensions")
+                  ?? AccessTools.TypeByName("CasualtiesTogetherUtils.Util_BodyExtensions");
+        var nbType = AccessTools.TypeByName("Together.NetBody");
+        if (ext == null || nbType == null) return null;
+
+        var tryMethod = AccessTools.Method(ext, "TryGetNetBody", new[] { typeof(Body), nbType.MakeByRefType() });
+        if (tryMethod != null)
+        {
+            var args = new object?[] { body, null };
+            if (tryMethod.Invoke(null, args) is bool ok && ok) return args[1];
+        }
+
+        var getMethod = AccessTools.Method(ext, "GetNetBody", new[] { typeof(Body) });
+        return getMethod?.Invoke(null, new object[] { body });
+    }
+
+    private static void OnTogetherClientStatePush(JToken payload) => OnClientStatePush(payload);
+
+    private static JToken? OnClientStatePush(JToken payload)
+    {
+        try
+        {
+            var pid = payload["pid"]?.ToString() ?? "";
+            var body = FindBodyByPid(pid);
+            if (body == null)
+            {
+                Plugin.Log.LogWarning($"[EffectSync] push rejected: body not found pid={pid}.");
+                return null;
+            }
+            if (!_lastClientHealthSig.ContainsKey(pid))
+                Plugin.Log.LogInfo($"[EffectSync] first health received pid={pid}, brain={payload["health"]?["brainHealth"]}, happiness={payload["health"]?["happiness"]}.");
+            if (payload["effects"]?.Type == JTokenType.String)
+                _lastEffectKeys[pid] = payload["effects"]!.Value<string>() ?? "";
+
+            var health = payload["health"] as JObject;
+            if (health != null)
+            {
+                body.bloodVolume = health["bloodVolume"]?.Value<float>() ?? body.bloodVolume;
+                body.hunger = health["hunger"]?.Value<float>() ?? body.hunger;
+                body.thirst = health["thirst"]?.Value<float>() ?? body.thirst;
+                body.temperature = health["temperature"]?.Value<float>() ?? body.temperature;
+                body.brainHealth = health["brainHealth"]?.Value<float>() ?? body.brainHealth;
+                body.bloodOxygen = health["bloodOxygen"]?.Value<float>() ?? body.bloodOxygen;
+                body.heartRate = health["heartRate"]?.Value<float>() ?? body.heartRate;
+                body.radiationSickness = health["radiationSickness"]?.Value<float>() ?? body.radiationSickness;
+                body.jumpSpeed = health["jumpSpeed"]?.Value<float>() ?? body.jumpSpeed;
+                var pkApply = body.GetComponent<Painkillers>();
+                if (pkApply != null) pkApply.opiateAmount = health["opiateAmount"]?.Value<float>() ?? pkApply.opiateAmount;
+                body.stimulantMultiplier = health["stimulantMultiplier"]?.Value<float>() ?? body.stimulantMultiplier;
+                body.stamina = health["stamina"]?.Value<float>() ?? body.stamina;
+                body.consciousness = health["consciousness"]?.Value<float>() ?? body.consciousness;
+                body.energy = health["energy"]?.Value<float>() ?? body.energy;
+                body.hearingLoss = health["hearingLoss"]?.Value<float>() ?? body.hearingLoss;
+                body.sleeping = health["sleeping"]?.Value<bool>() ?? body.sleeping;
+                body.strokeAmount = health["strokeAmount"]?.Value<float>() ?? body.strokeAmount;
+                body.immunity = health["immunity"]?.Value<float>() ?? body.immunity;
+                body.antibioticImmunityTime = health["antibioticImmunityTime"]?.Value<float>() ?? body.antibioticImmunityTime;
+                body.sicknessAmount = health["sicknessAmount"]?.Value<float>() ?? body.sicknessAmount;
+                body.happiness = health["happiness"]?.Value<float>() ?? body.happiness;
+                body.dirtyness = health["dirtyness"]?.Value<float>() ?? body.dirtyness;
+                body.clawHealth = health["clawHealth"]?.Value<float>() ?? body.clawHealth;
+                body.hemothorax = health["hemothorax"]?.Value<float>() ?? body.hemothorax;
+                body.internalBleeding = health["internalBleeding"]?.Value<float>() ?? body.internalBleeding;
+                body.miscShakeIntensity = health["miscShakeIntensity"]?.Value<float>() ?? body.miscShakeIntensity;
+                body.fibrillationForced = health["fibrillationForced"]?.Value<bool>() ?? body.fibrillationForced;
+                body.fibrillationProgress = health["fibrillationProgress"]?.Value<float>() ?? body.fibrillationProgress;
+                body.stimulantMultiplier = health["stimulantMultiplier"]?.Value<float>() ?? body.stimulantMultiplier;
+                body.jumpSpeed = health["jumpSpeed"]?.Value<float>() ?? body.jumpSpeed;
+            }
+
+            bool skillChanged = false;
+            var skills = payload["skills"] as JObject;
+            if (skills != null && body.skills != null)
+            {
+                var sig = $"{skills["STR"]},{skills["RES"]},{skills["INT"]},{skills["expSTR"]},{skills["expRES"]},{skills["expINT"]}";
+                if (!_lastClientSkillSig.TryGetValue(pid, out var oldSig) || oldSig != sig)
+                {
+                    _lastClientSkillSig[pid] = sig;
+                    body.skills.STR = skills["STR"]?.Value<int>() ?? body.skills.STR;
+                    body.skills.RES = skills["RES"]?.Value<int>() ?? body.skills.RES;
+                    body.skills.INT = skills["INT"]?.Value<int>() ?? body.skills.INT;
+                    body.skills.expSTR = skills["expSTR"]?.Value<float>() ?? body.skills.expSTR;
+                    body.skills.expRES = skills["expRES"]?.Value<float>() ?? body.skills.expRES;
+                    body.skills.expINT = skills["expINT"]?.Value<float>() ?? body.skills.expINT;
+                    body.skills.UpdateExpBoundaries();
+                    skillChanged = true;
+                }
+            }
+
+            if (payload["limbs"] is JArray limbs)
+            {
+                foreach (var item in limbs)
+                {
+                    int idx = item["i"]?.Value<int>() ?? -1;
+                    if (idx < 0 || idx >= body.limbs.Length) continue;
+                    var limb = body.limbs[idx];
+                    if (limb == null) continue;
+                    limb.bleedAmount = item["bl"]?.Value<float>() ?? limb.bleedAmount;
+                    limb.pain = item["pa"]?.Value<float>() ?? limb.pain;
+                    limb.skinHealth = item["sk"]?.Value<float>() ?? limb.skinHealth;
+                    limb.muscleHealth = item["mu"]?.Value<float>() ?? limb.muscleHealth;
+                }
+            }
+
+            // 健康/肢体/技能任一真正变化时才广播；避免每次 push 都广播，同时保证脑组织等健康变化能刷新主机 UI。
+            bool healthChanged = false;
+            try
+            {
+                var healthSig = (payload["health"]?.ToString(Newtonsoft.Json.Formatting.None) ?? "") + "|" +
+                                (payload["limbs"]?.ToString(Newtonsoft.Json.Formatting.None) ?? "") + "|" +
+                                (payload["skills"]?.ToString(Newtonsoft.Json.Formatting.None) ?? "");
+                if (!_lastClientHealthSig.TryGetValue(pid, out var oldHealthSig) || oldHealthSig != healthSig)
+                {
+                    _lastClientHealthSig[pid] = healthSig;
+                    healthChanged = true;
+                }
+            }
+            catch { healthChanged = true; }
+
+            if (!skillChanged && !healthChanged) return null;
+
+            try
+            {
+                var nb = ResolveNetBody(body);
+                var medicalSync = AccessTools.TypeByName("Together.MedicalSync");
+                var queue = nb != null && medicalSync != null
+                    ? AccessTools.Method(medicalSync, "Server_QueueSendCharacterHealth", new[] { nb.GetType(), typeof(bool) })
+                    : null;
+                if (queue == null)
+                    Plugin.Log?.LogWarning("[EffectSync] Server_QueueSendCharacterHealth not resolved.");
+                else
+                    queue.Invoke(null, new object[] { nb!, true });
+            }
+            catch (Exception qex) { Plugin.Log?.LogWarning($"[EffectSync] queue health failed: {qex.Message}"); }
+
+
+            
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log?.LogWarning($"[EffectSyncNetwork] OnClientStatePush failed: {ex.Message}");
+        }
+        return null;
+    }
+
+    private static void OnTogetherClientRequestState(JToken payload)
+    {
+        var states = OnClientRequestState(payload);
+        if (states != null) TogetherMpTransport.Broadcast(Channel, states);
+    }
+
+    private static void OnTogetherReceiveState(JToken payload)
+    {
+        if (payload is JArray states && states.Count == 0)
+        {
+            EffectBackup.ClearAllBackups();
+            return;
+        }
+        OnReceiveState(payload);
     }
 
     /// <summary>
@@ -254,6 +675,10 @@ public static class EffectSyncNetwork
                     ["bloodOxygen"] = body.bloodOxygen,
                     ["temperature"] = body.temperature,
                     ["radiationSickness"] = body.radiationSickness,
+                    ["jumpSpeed"] = body.jumpSpeed,
+                    ["stimulantMultiplier"] = body.stimulantMultiplier,
+                    ["stamina"] = body.stamina,
+                    ["consciousness"] = body.consciousness,
                 };
                 if (body.skills != null)
                 {
@@ -262,11 +687,14 @@ public static class EffectSyncNetwork
                         ["STR"] = (int)body.skills.STR,
                         ["RES"] = (int)body.skills.RES,
                         ["INT"] = (int)body.skills.INT,
+                        ["expSTR"] = body.skills.expSTR,
+                        ["expRES"] = body.skills.expRES,
+                        ["expINT"] = body.skills.expINT,
                     };
                 }
             }
 
-            // 立即广播一次
+            // 立即广播一次；统一走 MultiplayerApi，TogetherMpTransport 在 Together 下注册不稳定。
             MultiplayerApi.Broadcast(Channel, payload, includeHost: false, reliable: true);
             Plugin.Log.LogInfo($"[EffectSyncNetwork] Broadcast state for player {pid} (effects len={effectsJson?.Length ?? 0}).");
 
@@ -308,8 +736,6 @@ public static class EffectSyncNetwork
 
         try
         {
-            // RequestServer 发送 "request" 类型消息，主机通过 RegisterServerHandler 处理并返回数据
-            // 客户端在 onResponse 回调中接收返回的数据
             MultiplayerApi.RequestServer(RequestChannel, null, OnResponseState, reliable: true);
             Plugin.Log.LogInfo("[EffectSyncNetwork] Requested state from host.");
         }
@@ -366,7 +792,7 @@ public static class EffectSyncNetwork
                 var pid = EffectBackup.InvokeGetPersistentId(plr);
                 if (string.IsNullOrEmpty(pid)) continue;
 
-                var effectsJson = Eff.Ser(body);
+                var effectsJson = CapturePlayerEffects(body, pid!);
                 var playerData = new JObject
                 {
                     ["pid"] = pid!,
@@ -387,6 +813,9 @@ public static class EffectSyncNetwork
                         ["STR"] = (int)body.skills.STR,
                         ["RES"] = (int)body.skills.RES,
                         ["INT"] = (int)body.skills.INT,
+                        ["expSTR"] = body.skills.expSTR,
+                        ["expRES"] = body.skills.expRES,
+                        ["expINT"] = body.skills.expINT,
                     };
                 }
                 playersArray.Add(playerData);
@@ -443,7 +872,7 @@ public static class EffectSyncNetwork
             {
                 // Broadcast：单个玩家状态
                 var dataPid = obj["pid"]?.ToString();
-                if (dataPid == myPid || string.IsNullOrEmpty(myPid))
+                if (!string.IsNullOrEmpty(myPid) && dataPid == myPid)
                     myData = obj;
             }
 
@@ -492,7 +921,8 @@ public static class EffectSyncNetwork
             // 恢复健康状态
             if (health != null)
             {
-                body.brainHealth = health["brainHealth"]?.Value<float>() ?? body.brainHealth;
+                if (!KrokMpHealthSyncPatch.HasLocalBrainAuthority(body))
+                    body.brainHealth = health["brainHealth"]?.Value<float>() ?? body.brainHealth;
                 body.heartRate = health["heartRate"]?.Value<float>() ?? body.heartRate;
                 body.bloodOxygen = health["bloodOxygen"]?.Value<float>() ?? body.bloodOxygen;
                 body.temperature = health["temperature"]?.Value<float>() ?? body.temperature;
@@ -501,12 +931,12 @@ public static class EffectSyncNetwork
             }
 
             // 恢复技能
-            if (skills != null && body.skills != null)
+            // 客户端技能以本地为准（自然经验/药剂经验），不再应用主机技能包，避免被旧值覆盖。
+            if (skills != null && !KrokMpHelper.IsClient)
             {
                 SkillEffectHelper.SetLevel(body, SkillEffectHelper.StatSTR, skills["STR"]?.Value<int>() ?? body.skills.STR);
                 SkillEffectHelper.SetLevel(body, SkillEffectHelper.StatRES, skills["RES"]?.Value<int>() ?? body.skills.RES);
                 SkillEffectHelper.SetLevel(body, SkillEffectHelper.StatINT, skills["INT"]?.Value<int>() ?? body.skills.INT);
-                Plugin.Log.LogInfo($"[EffectSyncNetwork] Restored skills from host: STR={body.skills.STR}, RES={body.skills.RES}, INT={body.skills.INT}.");
             }
         }
         catch (Exception ex)
@@ -515,7 +945,7 @@ public static class EffectSyncNetwork
         }
     }
 
-    private static Body? FindBodyByPid(string pid)
+    internal static Body? FindBodyByPid(string pid)
     {
         var dict = EffectBackup.GetBodyToPlayerDict();
         if (dict == null) return null;
@@ -526,6 +956,8 @@ public static class EffectSyncNetwork
         }
         return null;
     }
+
+    internal static string? GetLocalPlayerPidPublic() => GetLocalPlayerPid();
 
     private static string? GetLocalPlayerPid()
     {

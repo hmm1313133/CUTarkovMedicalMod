@@ -11,6 +11,8 @@ namespace CUTarkovMedicalMod;
 
 [BepInPlugin(ModGuid, ModName, ModVersion)]
 [BepInDependency("net.cucorelib")]
+[BepInDependency("CasualtiesMP", BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency("KrokoshaCasualtiesMP", BepInDependency.DependencyFlags.SoftDependency)]
 public sealed class Plugin : BaseUnityPlugin
 {
     public const string ModGuid = "com.yourname.cu.tarkovmedicalmod";
@@ -24,10 +26,15 @@ public sealed class Plugin : BaseUnityPlugin
     private MedicalDebugHotkeys _debugHotkeys = null!;
     private UpdateNotifier _updateNotifier = null!;
     private int _tickCounter;
+    private bool _organDescriptionsApplied;
 
     private void Awake()
     {
         Log = Logger;
+
+        // 音效预加载：把 Framework/Assets 下的 wav 在主菜单阶段逐帧载入缓存，
+        // 避免首次注射/用药时在主线程自旋解码（审查报告医疗 P0-1）。
+        MedAudioCache.BeginPreload(this);
 
         // 初始化管视遮罩系统（全屏黑色径向渐变叠加层）
         try { SkillEffectHelper.InitializeTunnelVision(); }
@@ -40,6 +47,10 @@ public sealed class Plugin : BaseUnityPlugin
         }
         catch (Exception ex) { Log.LogError($"MedicalFramework init threw: {ex}"); }
 
+        // 启动自检：确认所有 *EffectController 都登记进了存档/联机序列化表。
+        try { Eff.SelfCheck(); }
+        catch (Exception ex) { Log.LogWarning($"Eff.SelfCheck threw: {ex.Message}"); }
+
         try { _debugHotkeys = new MedicalDebugHotkeys(Logger); }
         catch (Exception ex) { Log.LogError($"MedicalDebugHotkeys init threw: {ex}"); }
 
@@ -47,7 +58,6 @@ public sealed class Plugin : BaseUnityPlugin
         {
             MedicalInjectionBridge.RegisterSink(new DefaultMedicalItemGrantSink());
             MedicalSpawnHooks.SetLog(Logger);
-            MedicalWorldLootHooks.SetLog(Logger);
         }
         catch (Exception ex)
         {
@@ -57,6 +67,10 @@ public sealed class Plugin : BaseUnityPlugin
         var harmony = new Harmony(ModGuid);
         PatchAllIsolated(harmony);
 
+        // Item.SetupItems 可能已在插件加载前执行，这里补一次假肢安装代理覆盖。
+        try { ProsthesisInstallBridge.Apply(); }
+        catch (Exception ex) { Log.LogWarning($"ProsthesisInstallBridge.Apply threw: {ex.Message}"); }
+
         // Initialize CUCoreLib integration mode.
         try
         {
@@ -65,26 +79,11 @@ public sealed class Plugin : BaseUnityPlugin
         }
         catch (Exception ex) { Log.LogError($"IntegrationMode.Initialize() threw: {ex}"); }
 
-        // 安装 KrokMP PlayerSavedState 桥接（仅 KrokMP 已安装时生效）
-        try
-        {
-            KrokMpStateBridge.Install(harmony);
-        }
-        catch (Exception ex) { Log.LogError($"KrokMpStateBridge.Install() threw: {ex}"); }
+        MedicalAuthorityService.Install();
 
-        // 安装 KrokMP 健康同步保护补丁（防止主机同步覆盖客户端本地医疗效果）
-        try
-        {
-            KrokMpHealthSyncPatch.Install(harmony);
-        }
-        catch (Exception ex) { Log.LogError($"KrokMpHealthSyncPatch.Install() threw: {ex}"); }
-
-        // 安装 QoL 多人存档兼容补丁（仅 QoL Unknown 已安装时生效）
-        try
-        {
-            QolMpSaveCompat.Install(harmony);
-        }
-        catch (Exception ex) { Log.LogError($"QolMpSaveCompat.Install() threw: {ex}"); }
+        // 注册器官修复服务器处理器（多人手术同步）
+        try { OrganRepairSync.Install(); }
+        catch (Exception ex) { Log.LogWarning($"OrganRepairSync.Install threw: {ex.Message}"); }
 
         // 安装 KrokMP 液体同步补丁（捕获 PackData2 的 KeyNotFoundException）
         try
@@ -93,12 +92,6 @@ public sealed class Plugin : BaseUnityPlugin
         }
         catch (Exception ex) { Log.LogError($"KrokMpLiquidSyncPatch.Install() threw: {ex}"); }
 
-        // 安装效果网络同步（主机广播存档效果到客户端）
-        try
-        {
-            EffectSyncNetwork.Install();
-        }
-        catch (Exception ex) { Log.LogError($"EffectSyncNetwork.Install() threw: {ex}"); }
 
         // 挂载噩梦系统（心情为负时主动睡眠有概率做噩梦）
         try
@@ -119,8 +112,17 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void Update()
     {
+        // 首次 Update 时补写器官负担描述：保证 I18n 已完成语言检测。
+        if (!_organDescriptionsApplied)
+        {
+            _organDescriptionsApplied = true;
+            try { OrganBurdenRules.DescribeAll(); }
+            catch (Exception ex) { Log.LogWarning($"OrganBurden DescribeAll threw: {ex.Message}"); }
+        }
+
         _updateNotifier?.Tick();
         _debugHotkeys?.Tick();
+        MedicalAuthorityService.Tick();
         NightmareSettings.Tick(); // 延迟注册噩梦设置开关（等待 Settings 就绪）
 
         _tickCounter++;

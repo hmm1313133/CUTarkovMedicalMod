@@ -7,12 +7,8 @@ namespace CUTarkovMedicalMod.Framework;
 /// <summary>
 /// 补丁 KrokMP 的 CharacterHealthStateSyncPacket.Apply 方法。
 ///
-/// 问题：KrokMP 主机每隔约 1 秒将所有身体状态（temperature/hunger/thirst/sicknessAmount/
-/// weightOffset/brainHealth/heartRate 等）同步到客户端，覆盖客户端本地医疗效果控制器的修改。
-/// 导致客户端使用针剂后效果每秒被重置。
-///
-/// 修复：当 Apply 的目标 body 是本地玩家身体且存在活跃的医疗效果控制器时，跳过同步。
-/// 客户端是自己身体的权威，医疗效果在本地独立运行，不应被主机状态覆盖。
+/// Together 客机本地执行医疗效果，保护本地技能和活跃效果字段，
+/// 防止主机尚未收到最新推送时的旧健康包撤销本地结果。
 /// </summary>
 public static class KrokMpHealthSyncPatch
 {
@@ -26,14 +22,17 @@ public static class KrokMpHealthSyncPatch
     {
         if (_installed) return;
 
-        var packetType = AccessTools.TypeByName("KrokoshaCasualtiesMP.CharacterHealthStateSyncPacket");
+        var together = KrokMpHelper.IsTogetherInstalled;
+        var packetType = AccessTools.TypeByName(together
+            ? "Together.CharacterHealthStateSyncPacket"
+            : "KrokoshaCasualtiesMP.CharacterHealthStateSyncPacket");
         if (packetType == null)
         {
             Plugin.Log.LogInfo("[KrokMpHealthSyncPatch] CharacterHealthStateSyncPacket type not found, skipping.");
             return;
         }
 
-        _netBodyType = AccessTools.TypeByName("KrokoshaCasualtiesMP.NetBody");
+        _netBodyType = AccessTools.TypeByName(together ? "Together.NetBody" : "KrokoshaCasualtiesMP.NetBody");
 
         // 补丁 Apply(Body body) -- 直接接收 Body 参数的方法
         var applyBodyMethod = AccessTools.Method(packetType, "Apply", new[] { typeof(Body) });
@@ -41,7 +40,8 @@ public static class KrokMpHealthSyncPatch
         {
             harmony.Patch(applyBodyMethod,
                 prefix: new HarmonyMethod(typeof(KrokMpHealthSyncPatch), nameof(Apply_Body_Prefix)),
-                postfix: new HarmonyMethod(typeof(KrokMpHealthSyncPatch), nameof(Apply_Body_Postfix)));
+                postfix: new HarmonyMethod(typeof(KrokMpHealthSyncPatch), nameof(Apply_Body_Postfix)),
+                transpiler: new HarmonyMethod(typeof(KrokMpHealthSyncPatch), nameof(ProtectLocalMindwipe)));
             Plugin.Log.LogInfo("[KrokMpHealthSyncPatch] Patched CharacterHealthStateSyncPacket.Apply(Body).");
         }
         else
@@ -50,9 +50,10 @@ public static class KrokMpHealthSyncPatch
         }
 
         // 补丁 Apply(NetBody npc) -- 接收 NetBody 参数的方法（客户端接收同步包时可能调用此重载）
-        if (_netBodyType != null)
+        if (_netBodyType != null && applyBodyMethod == null)
         {
-            var applyNetBodyMethod = AccessTools.Method(packetType, "Apply", new[] { _netBodyType });
+            var applyNetBodyMethod = AccessTools.Method(packetType, "Apply", new[] { _netBodyType, typeof(bool) })
+                ?? AccessTools.Method(packetType, "Apply", new[] { _netBodyType });
             if (applyNetBodyMethod != null)
             {
                 harmony.Patch(applyNetBodyMethod,
@@ -61,6 +62,13 @@ public static class KrokMpHealthSyncPatch
                 Plugin.Log.LogInfo("[KrokMpHealthSyncPatch] Patched CharacterHealthStateSyncPacket.Apply(NetBody).");
             }
         }
+
+        var skillsPacket = AccessTools.TypeByName(together
+            ? "Together.CharacterSkillsStateSyncPacket"
+            : "KrokoshaCasualtiesMP.CharacterSkillsStateSyncPacket");
+        var applySkills = skillsPacket == null ? null : AccessTools.Method(skillsPacket, "Apply", new[] { typeof(Body) });
+        if (applySkills != null)
+            harmony.Patch(applySkills, prefix: new HarmonyMethod(typeof(KrokMpHealthSyncPatch), nameof(ApplySkillsPrefix)));
 
         _installed = true;
     }
@@ -75,12 +83,24 @@ public static class KrokMpHealthSyncPatch
     private static bool Apply_Body_Prefix(object __0)
     {
         if (!KrokMpHelper.IsMultiplayer) return true;
+        // 主机已执行权威医疗效果；客机恢复本地预测字段会破坏双方健康一致性。
+        if (!KrokMpHelper.IsTogetherInstalled && !KrokMpHelper.IsHost && !KrokMpHelper.IsServer) return true;
         if (__0 is not Body body) return true;
 
         var localBody = PlayerCamera.main?.body;
         if (body != localBody) return true;
 
-        if (!HasActiveMedicalEffects(body)) return true;
+        _hasSavedBrain = HasLocalBrainAuthority(body);
+        if (_hasSavedBrain) _savedBrain = body.brainHealth;
+
+        if (body.skills != null)
+        {
+            _savedStr = body.skills.STR; _savedRes = body.skills.RES; _savedInt = body.skills.INT;
+            _savedExpStr = body.skills.expSTR; _savedExpRes = body.skills.expRES; _savedExpInt = body.skills.expINT;
+            _hasSavedSkills = true;
+        }
+
+        if (!HasActiveMedicalEffects(body) && body.mindWipe == null) return true;
 
         // 保存被医疗效果直接修改的字段，Apply 后恢复
         _savedFibrillationForced = body.fibrillationForced;
@@ -88,6 +108,10 @@ public static class KrokMpHealthSyncPatch
         _savedStimulantMultiplier = body.stimulantMultiplier;
         _savedJumpSpeed = body.jumpSpeed;
         _savedBloodVolume = body.bloodVolume;
+        _savedHunger = body.hunger;
+        _savedThirst = body.thirst;
+        SaveLimbFields(body);
+        MedicalFieldProtection.Save(body);
         _savedOpiateAmount = 0f;
         var pk = body.GetComponent<Painkillers>();
         if (pk != null) _savedOpiateAmount = pk.opiateAmount;
@@ -101,6 +125,20 @@ public static class KrokMpHealthSyncPatch
     /// </summary>
     private static void Apply_Body_Postfix(object __0)
     {
+        if (__0 is not Body bodyCheck) return;
+        if (bodyCheck != PlayerCamera.main?.body) return;
+        if (_hasSavedBrain)
+        {
+            bodyCheck.brainHealth = _savedBrain;
+            _hasSavedBrain = false;
+        }
+        if (_hasSavedSkills && bodyCheck.skills != null)
+        {
+            bodyCheck.skills.STR = _savedStr; bodyCheck.skills.RES = _savedRes; bodyCheck.skills.INT = _savedInt;
+            bodyCheck.skills.expSTR = _savedExpStr; bodyCheck.skills.expRES = _savedExpRes; bodyCheck.skills.expINT = _savedExpInt;
+            bodyCheck.skills.UpdateExpBoundaries();
+            _hasSavedSkills = false;
+        }
         if (!_hasSavedFields) return;
         if (__0 is not Body body) return;
         if (body != PlayerCamera.main?.body) return;
@@ -110,6 +148,10 @@ public static class KrokMpHealthSyncPatch
         body.stimulantMultiplier = _savedStimulantMultiplier;
         body.jumpSpeed = _savedJumpSpeed;
         body.bloodVolume = _savedBloodVolume;
+        body.hunger = _savedHunger;
+        body.thirst = _savedThirst;
+        RestoreLimbFields(body);
+        MedicalFieldProtection.Restore(body);
         var pk = body.GetComponent<Painkillers>();
         if (pk != null) pk.opiateAmount = _savedOpiateAmount;
 
@@ -117,12 +159,87 @@ public static class KrokMpHealthSyncPatch
     }
 
     // 被保护的字段
+    private static bool ApplySkillsPrefix(object __0) =>
+        !KrokMpHelper.IsTogetherInstalled || !KrokMpHelper.IsClient ||
+        __0 is not Body body || body != PlayerCamera.main?.body;
+
     private static bool _hasSavedFields;
+    private static Body? _localBrainAuthorityBody;
+    private static bool _hasSavedBrain;
+    private static float _savedBrain;
+    internal static void MarkLocalBrainChange(Body body)
+    {
+        if (body == PlayerCamera.main?.body)
+            _localBrainAuthorityBody = body;
+    }
+
+    internal static bool HasLocalBrainAuthority(Body body) =>
+        _localBrainAuthorityBody != null && body == _localBrainAuthorityBody &&
+        body == PlayerCamera.main?.body && KrokMpHelper.IsTogetherInstalled && KrokMpHelper.IsClient;
+    private static System.Collections.Generic.IEnumerable<CodeInstruction> ProtectLocalMindwipe(
+        System.Collections.Generic.IEnumerable<CodeInstruction> instructions)
+    {
+        var destroy = AccessTools.Method(typeof(UnityEngine.Object), nameof(UnityEngine.Object.Destroy), new[] { typeof(UnityEngine.Object) });
+        var guardedDestroy = AccessTools.Method(typeof(KrokMpHealthSyncPatch), nameof(DestroySyncedComponent));
+        foreach (var instruction in instructions)
+        {
+            if (instruction.Calls(destroy))
+                instruction.operand = guardedDestroy;
+            yield return instruction;
+        }
+    }
+
+    private static void DestroySyncedComponent(UnityEngine.Object target)
+    {
+        if (KrokMpHelper.IsTogetherInstalled && KrokMpHelper.IsMultiplayer &&
+            target is MindwipeScript mindwipe && mindwipe.GetComponent<Body>() == PlayerCamera.main?.body)
+            return;
+        UnityEngine.Object.Destroy(target);
+    }
     private static bool _savedFibrillationForced;
     private static float _savedFibrillationProgress;
     private static float _savedStimulantMultiplier;
     private static float _savedJumpSpeed;
     private static float _savedBloodVolume;
+    private static float _savedHunger;
+    private static float _savedThirst;
+    private static bool _hasSavedSkills;
+    private static int _savedStr, _savedRes, _savedInt;
+    private static float _savedExpStr, _savedExpRes, _savedExpInt;
+    private static int _pendingStr, _pendingRes, _pendingInt;
+    private static float _pendingExpStr, _pendingExpRes, _pendingExpInt;
+    private static readonly float[] _savedBleed = new float[32];
+    private static readonly float[] _savedPain = new float[32];
+    private static readonly float[] _savedSkin = new float[32];
+    private static readonly float[] _savedMuscle = new float[32];
+
+    private static void SaveLimbFields(Body body)
+    {
+        if (body == null || body.limbs == null) return;
+        for (int i = 0; i < body.limbs.Length && i < 32; i++)
+        {
+            var l = body.limbs[i];
+            if (l == null) continue;
+            _savedBleed[i] = l.bleedAmount;
+            _savedPain[i] = l.pain;
+            _savedSkin[i] = l.skinHealth;
+            _savedMuscle[i] = l.muscleHealth;
+        }
+    }
+
+    private static void RestoreLimbFields(Body body)
+    {
+        if (body == null || body.limbs == null) return;
+        for (int i = 0; i < body.limbs.Length && i < 32; i++)
+        {
+            var l = body.limbs[i];
+            if (l == null) continue;
+            l.bleedAmount = _savedBleed[i];
+            l.pain = _savedPain[i];
+            l.skinHealth = _savedSkin[i];
+            l.muscleHealth = _savedMuscle[i];
+        }
+    }
     private static float _savedOpiateAmount;
 
     /// <summary>
@@ -131,6 +248,7 @@ public static class KrokMpHealthSyncPatch
     private static bool Apply_NetBody_Prefix(object __0)
     {
         if (!KrokMpHelper.IsMultiplayer) return true;
+        if (!KrokMpHelper.IsTogetherInstalled && !KrokMpHelper.IsHost && !KrokMpHelper.IsServer) return true;
         if (__0 == null) return true;
 
         Body? body = null;
@@ -183,28 +301,18 @@ public static class KrokMpHealthSyncPatch
     /// 检查 body 上是否有活跃（enabled）的医疗效果控制器。
     /// 使用 Eff.ControllerTypes 中注册的所有效果控制器类型。
     /// </summary>
-    private static float _hasEffectsCacheTime = -1f;
-    private static bool _hasEffectsCacheResult;
-
     private static bool HasActiveMedicalEffects(Body body)
     {
         if (body == null) return false;
 
-        // 缓存 0.5s，避免每次同步事件都遍历 19 个控制器类型
-        var now = Time.time;
-        if (now - _hasEffectsCacheTime < 0.5f) return _hasEffectsCacheResult;
-        _hasEffectsCacheTime = now;
-
-        _hasEffectsCacheResult = false;
         foreach (var kv in Eff.ControllerTypes)
         {
-            var comp = body.GetComponent(kv.Value);
-            if (comp is MonoBehaviour mb && mb.enabled)
+            foreach (var comp in body.GetComponents(kv.Value))
             {
-                _hasEffectsCacheResult = true;
-                break;
+                if (comp is MonoBehaviour mb && mb.enabled)
+                    return true;
             }
         }
-        return _hasEffectsCacheResult;
+        return false;
     }
 }

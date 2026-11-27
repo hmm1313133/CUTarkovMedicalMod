@@ -17,7 +17,7 @@ namespace CUTarkovMedicalMod.Framework;
 /// 液体药品，容器 10ml，每次使用 2ml（5 次）。
 /// 效果：抵抗力+100持续7分钟；1分钟内感染线性减少到10%（降低90%）；体温-2°C；耐力恢复+20%持续7分钟。
 /// 副作用：心情-3；第7、10分钟各有10%概率呕吐。
-/// 过量：20分钟内服用第二次→延迟1分钟后1分钟内胸头疼痛+70、肌肉-50；2分钟后每秒-2大脑完整度持续2分钟。
+/// 过量副作用：已移除（不再有重复服用过量与三重过量机制）。
 /// 模式：物品栏饮用（useAction）。
 /// </summary>
 public static class IbuprofenItemSystem
@@ -222,14 +222,9 @@ public static class IbuprofenItemSystem
                 var soundPath = Path.Combine(assemblyDir, "Framework", "Assets", $"{soundName}.wav");
                 if (File.Exists(soundPath))
                 {
-                    using var uwr = UnityWebRequestMultimedia.GetAudioClip("file:///" + soundPath, AudioType.WAV);
-                    uwr.SendWebRequest();
-                    while (!uwr.isDone) { }
-                    if (uwr.result == UnityWebRequest.Result.Success)
-                    {
-                        _cachedUseSound = DownloadHandlerAudioClip.GetContent(uwr);
+                    _cachedUseSound = MedAudioCache.Get(soundPath);
+                    if (_cachedUseSound != null)
                         _cachedUseSoundName = soundName;
-                    }
                 }
             }
             if (_cachedUseSound != null)
@@ -471,10 +466,8 @@ public sealed class IbuprofenItemMarker : MonoBehaviour
 
 /// <summary>
 /// 布洛芬效果控制器。
-/// 正常效果：1分钟内感染减少到10%（降低90%）；第7/10分钟各有10%概率呕吐；7分钟后清除免疫力。
-/// 过量效果（20分钟内第二次服用）：
-///   t=60-120s: 胸部头部疼痛+70、肌肉-50（线性）
-///   t=120-240s: 每秒-2大脑完整度
+/// 效果：1分钟内感染减少到10%（降低90%）；第7/10分钟各有10%概率呕吐；7分钟后清除免疫力。
+/// 过量副作用已移除：不再触发疼痛/肌肉/大脑完整度惩罚。
 /// </summary>
 public sealed class IbuprofenEffectController : MonoBehaviour
 {
@@ -537,7 +530,8 @@ public sealed class IbuprofenEffectController : MonoBehaviour
     public void Activate()
     {
         float now = Time.time;
-        bool overdose = (now - _lastUseTime) < IbuprofenItemSystem.OverdoseWindow;
+        // 过量副作用已按需求移除：不再按重复服用窗口判定过量/三重过量，副作用仅保留心情-3与概率呕吐
+        bool overdose = false;
 
         _timer = 0f;
 
@@ -582,7 +576,7 @@ public sealed class IbuprofenEffectController : MonoBehaviour
         _overdoseVomitTimer = 0f;
 
         // 三重过量检测：上次过量触发后20分钟内再次过量
-        bool tripleOverdose = overdose && (now - _lastOverdoseTime) < IbuprofenItemSystem.TripleOverdoseWindow;
+        bool tripleOverdose = false;
         _tripleOverdoseTriggered = tripleOverdose;
         _triplePainActive = false;
         _triplePainTimer = 0f;

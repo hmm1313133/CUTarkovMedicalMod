@@ -52,15 +52,7 @@ public static class InjectorSound
 
     private static AudioClip? LoadWavSync(string path)
     {
-        try
-        {
-            using var uwr = UnityWebRequestMultimedia.GetAudioClip("file:///" + path, AudioType.WAV);
-            uwr.SendWebRequest();
-            while (!uwr.isDone) { }
-            if (uwr.result == UnityWebRequest.Result.Success)
-                return DownloadHandlerAudioClip.GetContent(uwr);
-        }
-        catch { }
-        return null;
+        // 统一走 MedAudioCache：预加载命中后零 I/O，未命中时同步兜底（2 秒上限）。
+        return MedAudioCache.Get(path);
     }
 }

@@ -69,7 +69,13 @@
     <Content Include="Framework\Assets\*.png" Exclude="Framework\Assets\*_preview.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <Content Include="Framework\Assets\surgery\*.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
     <Content Include="Framework\Assets\*.webp">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Framework\Assets\*.mp3">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="Framework\Assets\*.wav">
@@ -87,6 +93,7 @@
   <Target Name="CopyOutputDllsToPluginsFolder" AfterTargets="AfterBuild">
     <MakeDir Directories="$(BepInExDir)/plugins/$(PluginDirName)" />
     <MakeDir Directories="$(BepInExDir)/plugins/$(PluginDirName)/Framework/Assets" />
+    <MakeDir Directories="$(BepInExDir)/plugins/$(PluginDirName)/Framework/Assets/surgery" />
     <MakeDir Directories="$(BepInExDir)/plugins/$(PluginDirName)/Lang" />
     <CombinePath BasePath="$(OutDir)" Paths="$(RequiredFilesToCopy)">
       <Output TaskParameter="CombinedPaths" ItemName="RequiredFilesToCopy_Combined" />
@@ -94,9 +101,11 @@
     <Copy SourceFiles="@(RequiredFilesToCopy_Combined)" DestinationFolder="$(BepInExDir)/plugins/$(PluginDirName)" />
     <ItemGroup>
       <PluginAssets Include="$(OutDir)Framework\Assets\*.*" />
+      <PluginSurgeryAssets Include="$(OutDir)Framework\Assets\surgery\*.*" />
       <PluginLang Include="$(OutDir)Lang\*.*" />
     </ItemGroup>
     <Copy SourceFiles="@(PluginAssets)" DestinationFolder="$(BepInExDir)/plugins/$(PluginDirName)/Framework/Assets" Condition="Exists('%(Identity)')" />
+    <Copy SourceFiles="@(PluginSurgeryAssets)" DestinationFolder="$(BepInExDir)/plugins/$(PluginDirName)/Framework/Assets/surgery" Condition="Exists('%(Identity)')" />
     <Copy SourceFiles="@(PluginLang)" DestinationFolder="$(BepInExDir)/plugins/$(PluginDirName)/Lang" Condition="Exists('%(Identity)')" />
   </Target>
 

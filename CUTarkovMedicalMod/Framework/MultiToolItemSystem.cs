@@ -23,19 +23,11 @@ public static class MultiToolItemSystem
     public static string DisplayName => I18n.Tr("multitool.name");
     public static string Description => I18n.Tr("multitool.desc");
 
-    internal const float DislocationCost = 0.05f; // 复位关节消耗耐久
-    internal const float ShrapnelCost = 0.02f;    // 拔出弹片消耗耐久
     internal const float FractureCost = 0.08f;    // 加速骨折恢复消耗耐久
     internal const float FractureHealRatio = 0.1f; // 骨折恢复时间保留比例（减少90%）
     internal const float FracturePain = 30f;       // 骨折加速恢复造成的疼痛
 
     private static Sprite? _cachedIcon;
-
-    // 追踪 minigame 前的肢体状态，用于判断是否实际完成了操作
-    internal static Item? _pendingItem;
-    internal static Limb? _pendingLimb;
-    internal static int _pendingShrapnelBefore;
-    internal static bool _pendingDislocatedBefore;
 
     public static bool IsMultiToolRequest(MedicalGrantRequest request)
         => request.ItemKey.Equals(ItemKey, StringComparison.OrdinalIgnoreCase);
@@ -121,7 +113,7 @@ public static class MultiToolItemSystem
             clone.category = "medical";
             clone.weight = 1.5f;
             clone.value = 20;
-            clone.usable = false;
+            clone.usable = true;
             clone.usableOnLimb = true;
             clone.usableWithLMB = false;
             clone.combineable = true;
@@ -130,7 +122,7 @@ public static class MultiToolItemSystem
             clone.tags = MergeTags(clone.tags, "medicine,medical,surgery,combine,craft");
             clone.SetTags();
 
-            clone.useAction = null;
+            clone.useAction = MultiToolUseAction;
             clone.useLimbAction = MultiToolLimbAction;
 
             map[ItemKey] = clone;
@@ -157,59 +149,53 @@ public static class MultiToolItemSystem
                 return;
             }
 
-            // 优先级：弹片 > 脱臼 > 骨折加速恢复
-            Minigame? minigame = null;
-            if (limb.shrapnel > 0)
-            {
-                Plugin.Log.LogInfo($"[MultiTool] Starting ShrapnelMinigame (tweezers=true) for limb {limb.name}.");
-                minigame = new ShrapnelMinigame(limb, true);
-            }
-            else if (limb.dislocated)
-            {
-                Plugin.Log.LogInfo($"[MultiTool] Starting DislocationMinigame (wrench=true) for limb {limb.name}.");
-                minigame = new DislocationMinigame(limb, true);
-            }
-            else if (limb.broken)
-            {
-                // 弹片和脱臼都已治疗完成（或没有），但有骨折 → 直接加速骨折恢复（无需 minigame）
-                Plugin.Log.LogInfo($"[MultiTool] Accelerating fracture recovery for limb {limb.name} (boneHealTimer: {limb.boneHealTimer:F1} -> {limb.boneHealTimer * FractureHealRatio:F1}).");
+            bool mp = ProsthesisInstallBridge.IsMultiplayerRunning();
+            bool localHealer = ProsthesisInstallBridge.IsLocalHealer();
+            var cur = MinigameBase.main != null ? MinigameBase.main.currentMinigame : null;
+            Plugin.Log.LogInfo($"[MultiTool] LimbAction abdomen={limb.isAbdomen} dismembered={limb.dismembered} mp={mp} localHealer={localHealer} currentMinigame={(cur != null ? cur.GetType().Name : "none")}");
 
-                limb.boneHealTimer *= FractureHealRatio; // 减少 90% 恢复时间
-                limb.pain += FracturePain;               // 造成 30 疼痛
-
-                item.condition = Mathf.Max(0f, item.condition - FractureCost);
-                if (item.condition <= 0f)
-                    item.SetCondition(0f);
-
-                PlayerCamera.main?.DoAlert(I18n.Tr("multitool.alert.fracture_done"), false);
-                Plugin.Log.LogInfo($"[MultiTool] Fracture treatment done, condition -{FractureCost} (now {item.condition:F2}), pain +{FracturePain}.");
+            // 多人：服务器端只执行转发后的 useLimbAction，不重复打开菜单
+            if (mp && !localHealer)
+            {
+                Plugin.Log.LogInfo("[MultiTool] skip surgery menu: not local healer.");
                 return;
             }
 
-            if (minigame == null)
-            {
-                PlayerCamera.main?.DoAlert(I18n.Tr("multitool.alert.no_surgery"), true);
-                return;
-            }
-
-            // 记录 minigame 前的肢体状态，用于 EndMinigame 时判断是否实际完成了操作
-            _pendingItem = item;
-            _pendingLimb = limb;
-            _pendingShrapnelBefore = limb.shrapnel;
-            _pendingDislocatedBefore = limb.dislocated;
-
-            MinigameBase.main.StartMinigame(minigame, item);
-
-            // 若 StartMinigame 因已有 minigame 运行而未启动，清除标记
-            if (MinigameBase.main.currentMinigame == null)
-            {
-                _pendingItem = null;
-                _pendingLimb = null;
-            }
+            MinigameBase.main.StartMinigame(new SurgeryMenuMinigame(limb, item, false), item);
+            var now = MinigameBase.main.currentMinigame;
+            Plugin.Log.LogInfo($"[MultiTool] StartMinigame -> currentMinigame={(now != null ? now.GetType().Name : "none")}");
         }
         catch (Exception ex)
         {
-            Plugin.Log.LogWarning($"[MultiTool] Failed to start minigame: {ex.Message}");
+            Plugin.Log.LogWarning($"[MultiTool] Failed to open surgery menu: {ex.Message}");
+        }
+    }
+
+
+    /// <summary>径向菜单"使用"：对当前选中的肢体（没有就腹部）开手术菜单。</summary>
+    private static void MultiToolUseAction(Body body, Item item)
+    {
+        try
+        {
+            var limb = PlayerCamera.main != null ? PlayerCamera.main.selectedLimb : null;
+            if (limb == null || limb.body != body || limb.dismembered)
+            {
+                limb = null;
+                if (body != null && body.limbs != null)
+                {
+                    foreach (var l in body.limbs)
+                    {
+                        if (l != null && l.isAbdomen) { limb = l; break; }
+                    }
+                }
+            }
+            if (limb == null) return;
+            Plugin.Log.LogInfo($"[MultiTool] useAction -> {limb.fullName} abdomen={limb.isAbdomen}");
+            MultiToolLimbAction(limb, item);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning($"[MultiTool] useAction failed: {ex.Message}");
         }
     }
 
@@ -457,53 +443,5 @@ public static class MultiToolHoverPatch
     }
 }
 
-/// <summary>
-/// 监听 MinigameBase.EndMinigame，仅在 minigame 实际完成操作时消耗耐久。
-/// 如果玩家进入 minigame 后直接退出（未拔出弹片/未复位关节），不消耗耐久。
-/// </summary>
-[HarmonyPatch(typeof(MinigameBase), nameof(MinigameBase.EndMinigame))]
-public static class MultiToolEndMinigamePatch
-{
-    [HarmonyPostfix]
-    public static void Postfix()
-    {
-        if (MultiToolItemSystem._pendingItem == null || MultiToolItemSystem._pendingLimb == null)
-            return;
 
-        var item = MultiToolItemSystem._pendingItem;
-        var limb = MultiToolItemSystem._pendingLimb;
-        var shrapnelBefore = MultiToolItemSystem._pendingShrapnelBefore;
-        var dislocatedBefore = MultiToolItemSystem._pendingDislocatedBefore;
-
-        // 清除追踪
-        MultiToolItemSystem._pendingItem = null;
-        MultiToolItemSystem._pendingLimb = null;
-
-        // 判断 minigame 是否实际完成了操作
-        bool didSomething = false;
-        if (limb.shrapnel < shrapnelBefore)
-            didSomething = true; // 弹片被拔出
-        if (dislocatedBefore && !limb.dislocated)
-            didSomething = true; // 脱臼已复位
-
-        if (didSomething)
-        {
-            // 根据操作类型消耗不同耐久
-            float cost = 0f;
-            if (dislocatedBefore && !limb.dislocated)
-                cost = MultiToolItemSystem.DislocationCost;
-            else if (limb.shrapnel < shrapnelBefore)
-                cost = MultiToolItemSystem.ShrapnelCost;
-
-            item.condition = Mathf.Max(0f, item.condition - cost);
-            if (item.condition <= 0f)
-                item.SetCondition(0f);
-            Plugin.Log.LogInfo($"[MultiTool] Surgery completed, condition -{cost} (now {item.condition:F2}).");
-        }
-        else
-        {
-            Plugin.Log.LogInfo("[MultiTool] Minigame exited without progress, no condition cost.");
-        }
-    }
-}
 

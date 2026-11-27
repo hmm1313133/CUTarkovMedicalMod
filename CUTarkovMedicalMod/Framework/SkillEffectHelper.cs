@@ -274,7 +274,7 @@ public static class SkillEffectHelper
     {
         if (body == null || intensity <= 0f) return;
         // 多人模式下只对本地玩家操作屏幕震动
-        if (body != PlayerCamera.main?.body) return;
+        if (!MedicalAuthorityService.IsAuthority && body != PlayerCamera.main?.body) return;
         try
         {
             body.miscShakeIntensity += intensity;
@@ -292,7 +292,7 @@ public static class SkillEffectHelper
     {
         if (body == null || targetIntensity <= 0f) return;
         // 多人模式下只对本地玩家操作屏幕震动
-        if (body != PlayerCamera.main?.body) return;
+        if (!MedicalAuthorityService.IsAuthority && body != PlayerCamera.main?.body) return;
         try
         {
             if (body.miscShakeIntensity < targetIntensity)
@@ -335,8 +335,11 @@ public static class SkillEffectHelper
     /// </summary>
     public static void SetTunnelVision(Body? body, float min, float max)
     {
-        // 多人模式下只对本地玩家激活管视（防止远程 Body 的效果恢复影响主机屏幕）
-        if (body != null && body != PlayerCamera.main?.body) return;
+        if (body != null && body != PlayerCamera.main?.body)
+        {
+            if (MedicalAuthorityService.IsAuthority) MedicalAuthorityService.SetTunnel(body, min, max);
+            return;
+        }
 
         var overlay = TunnelVisionOverlay.Instance;
         if (overlay == null)
@@ -344,6 +347,8 @@ public static class SkillEffectHelper
             Plugin.Log.LogWarning("[SkillEffectHelper] SetTunnelVision: TunnelVisionOverlay.Instance is null! Overlay not initialized?");
             return;
         }
+        if (overlay.Active && Mathf.Approximately(overlay.MinMultiplier, Mathf.Clamp01(min)) &&
+            Mathf.Approximately(overlay.MaxMultiplier, Mathf.Clamp01(max))) return;
         overlay.Active = true;
         overlay.MinMultiplier = Mathf.Clamp01(min);
         overlay.MaxMultiplier = Mathf.Clamp01(max);
@@ -361,11 +366,14 @@ public static class SkillEffectHelper
     /// </summary>
     public static void ClearTunnelVision(Body? body)
     {
-        // 多人模式下只对本地玩家操作管视
-        if (body != null && body != PlayerCamera.main?.body) return;
+        if (body != null && body != PlayerCamera.main?.body)
+        {
+            if (MedicalAuthorityService.IsAuthority) MedicalAuthorityService.ClearTunnel(body);
+            return;
+        }
 
         var overlay = TunnelVisionOverlay.Instance;
-        if (overlay == null) return;
+        if (overlay == null || !overlay.Active) return;
         overlay.Active = false;
         Plugin.Log.LogInfo("[SkillEffectHelper] ClearTunnelVision: Active=false.");
     }
