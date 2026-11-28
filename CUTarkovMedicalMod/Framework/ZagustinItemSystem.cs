@@ -1,10 +1,10 @@
 using System;
-using System.Collections;
 using System.IO;
 using System.Reflection;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -31,8 +31,6 @@ public static class ZagustinItemSystem
     public static void ConfigureSpawnedItem(Item item, MedicalGrantRequest request)
     {
         if (!IsZagustinRequest(request)) return;
-
-        EnsureRegisteredInItemTable();
 
         item.id = ItemKey;
         item.SetCondition(1f);
@@ -62,69 +60,9 @@ public static class ZagustinItemSystem
     }
 
     /// <summary>
-    /// 在 Item.GlobalItems 注册 zagustin 的 ItemInfo。
-    /// </summary>
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            ItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "ModStim";
-            clone.weight = 0.1f;
-            clone.value = 16;
-            clone.usable = true;
-            clone.usableOnLimb = false;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = false;
-            clone.tags = MergeTags(clone.tags, "drug,medicine,medical,hemostatic,stim,combine,craft");
-            clone.SetTags();
-
-            // 设置 useAction 委托
-            var useMethod = typeof(ZagustinItemSystem).GetMethod(
-                nameof(ZagustinUseAction),
-                BindingFlags.Static | BindingFlags.NonPublic);
-            if (useMethod != null)
-            {
-                clone.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                    typeof(ItemInfo.Use), useMethod);
-            }
-            clone.useLimbAction = null;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered Zagustin ItemInfo with custom useAction delegate.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register Zagustin: {ex.Message}");
-            return false;
-        }
-    }
-
-    /// <summary>
     /// Zagustin 使用效果 — 由游戏原生 UseItem 系统通过 useAction 委托调用。
     /// </summary>
+    [MedicalUse("zagustin")]
     private static void ZagustinUseAction(Body body, Item item)
     {
         if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
@@ -139,7 +77,7 @@ public static class ZagustinItemSystem
         StopAllBleeding(body);
 
         // 消耗物品
-        try { body.DropItem(item); } catch { }
+        try { body.DropItem(item); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
         UnityEngine.Object.Destroy(item.gameObject);
 
         Plugin.Log.LogInfo("Applied Zagustin hemostatic effect for 180 seconds.");
@@ -167,93 +105,6 @@ public static class ZagustinItemSystem
 
         // 血胸（胸腔积血）
         body.hemothorax = 0f;
-    }
-
-    private static ItemInfo CreateFallbackItemInfo()
-    {
-        var info = new ItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "ModStim",
-            usable = true,
-            usableOnLimb = false,
-            usableWithLMB = false,
-            combineable = true,
-            destroyAtZeroCondition = true,
-            scaleWeightWithCondition = false,
-            weight = 0.1f,
-            value = 16,
-            tags = "drug,medicine,medical,hemostatic,stim,combine,craft",
-            rec = new Recognition(13)
-        };
-        info.SetTags();
-
-        var useMethod = typeof(ZagustinItemSystem).GetMethod(
-            nameof(ZagustinUseAction), BindingFlags.Static | BindingFlags.NonPublic);
-        if (useMethod != null)
-        {
-            info.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                typeof(ItemInfo.Use), useMethod);
-        }
-
-        return info;
-    }
-
-    private static ItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-
-        var clone = new ItemInfo
-        {
-            fullName = source.fullName,
-            description = source.description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = source.usableOnLimb,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = source.useLimbAction,
-            destroyAtZeroCondition = source.destroyAtZeroCondition,
-            weight = source.weight,
-            scaleWeightWithCondition = source.scaleWeightWithCondition,
-            onlyHoldInHands = source.onlyHoldInHands,
-            autoAttack = source.autoAttack,
-            usableWithLMB = source.usableWithLMB,
-            wearable = source.wearable,
-            wearableCanBeHeld = source.wearableCanBeHeld,
-            desiredWearLimb = source.desiredWearLimb,
-            wearSlotId = source.wearSlotId,
-            wearableArmor = source.wearableArmor,
-            wearableIsolation = source.wearableIsolation,
-            wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-            jumpHeightMultChange = source.jumpHeightMultChange,
-            combineable = source.combineable,
-            ignoreDepression = source.ignoreDepression,
-            value = source.value,
-            wearableVisualOffset = source.wearableVisualOffset,
-            tags = source.tags,
-            decayInfo = source.decayInfo,
-            decayMinutes = source.decayMinutes,
-            rec = new Recognition(13),
-            qualities = source.qualities
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static string MergeTags(string existing, string additions)
-    {
-        if (string.IsNullOrWhiteSpace(existing)) return additions;
-        var merged = existing;
-        foreach (var tag in additions.Split(','))
-        {
-            var t = tag.Trim();
-            if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                merged += "," + t;
-        }
-        return merged;
     }
 
     internal static Sprite? TryLoadIcon()
@@ -327,8 +178,12 @@ public sealed class ZagustinItemMarker : MonoBehaviour
 /// - 效果开始时血液粘稠度 +50（一次性）
 /// - 前120秒持续扣除水分（每秒 -0.3）
 /// </summary>
-public sealed class ZagustinEffectController : MonoBehaviour
+[MedicalEffect("zagustin")]
+public sealed class ZagustinEffectController : MonoBehaviour, IMedicalEffectController
 {
+    public string EffectId => "zagustin";
+    public Newtonsoft.Json.Linq.JObject CaptureState() => CUTarkovMedicalMod.Core.MedicalStateSerializer.Capture(this);
+    public void RestoreState(Newtonsoft.Json.Linq.JObject state) => CUTarkovMedicalMod.Core.MedicalStateSerializer.Restore(this, state);
     private const float DurationSeconds = 600f;
     private const float SideEffectDurationSeconds = 120f; // 副作用持续 2 分钟
     private const float ThirstDrainPerSecond = 0.3f;

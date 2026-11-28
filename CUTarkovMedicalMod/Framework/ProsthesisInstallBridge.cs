@@ -41,7 +41,7 @@ internal static class ProsthesisInstallBridge
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[ProsthesisInstall] Apply failed: {ex.Message}");
+            Plugin.Log.LogWarning($"[ProsthesisInstall] Apply failed: {ex.Message}");
         }
     }
 
@@ -108,7 +108,7 @@ internal static class ProsthesisInstallBridge
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[ProsthesisInstall] local healer detection failed: {ex.Message}");
+            Plugin.Log.LogWarning($"[ProsthesisInstall] local healer detection failed: {ex.Message}");
         }
 
         // 主机在没有记录时按本地治疗者处理
@@ -155,7 +155,7 @@ internal static class ProsthesisInstallBridge
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[ProsthesisInstall] MP detection failed: {ex.Message}");
+            Plugin.Log.LogWarning($"[ProsthesisInstall] MP detection failed: {ex.Message}");
         }
         return false;
     }
@@ -178,7 +178,7 @@ internal static class ProsthesisInstallBridge
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[ProsthesisInstall] MP server detection failed: {ex.Message}");
+            Plugin.Log.LogWarning($"[ProsthesisInstall] MP server detection failed: {ex.Message}");
         }
         return false;
     }

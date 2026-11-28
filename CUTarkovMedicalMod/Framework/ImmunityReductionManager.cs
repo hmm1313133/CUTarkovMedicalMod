@@ -183,78 +183,12 @@ public static class ImmunityBonusManager
 }
 
 /// <summary>
-/// Transpiler：在 HandlePeriodicChecks 的 IL 中：
-/// 1) 在第一个 stfld immunity（基础计算后）前插入 ImmunityBonusManager.GetTopBonus
-/// 2) 在最后一个 stfld immunity（Clamp 后）前插入 ImmunityReductionManager.GetTotalReduction
-///
-/// 健壮性：不假设 stfld immunity 恰好出现 3 次，而是扫描所有出现位置，
-/// 在第一个前插入 bonus、最后一个前插入 reduction。找不到任何 stfld immunity 时
-/// 记录警告并返回原指令（不抛异常导致整个 patch 失败）。
+/// v0.5：免疫力加成/减幅不再用 Transpiler 注入 HandlePeriodicChecks 的 IL
+/// （v0.4.6 changelog 记录的未修根因：游戏 IL 变化即失效）。
+/// 加成改由 Core/MedicalFormula 通过 CCLBody.Immunity 写入
+/// CUCoreLib BodyFormulaData；减幅由 MedicalImmunityReductionPostfix（稳定 Postfix）应用。
+/// 本文件保留 4 个 BonusManager 的公开 API 供效果控制器读取。
 /// </summary>
-[HarmonyPatch(typeof(Body), "HandlePeriodicChecks")]
-public static class ImmunityReductionPatch
-{
-    [HarmonyTranspiler]
-    public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
-    {
-        var immunityField = AccessTools.Field(typeof(Body), nameof(Body.immunity));
-        var reductionMethod = AccessTools.Method(
-            typeof(ImmunityReductionManager),
-            nameof(ImmunityReductionManager.GetTotalReduction));
-        var bonusMethod = AccessTools.Method(
-            typeof(ImmunityBonusManager),
-            nameof(ImmunityBonusManager.GetTopBonus));
-        var maxMethod = AccessTools.Method(
-            typeof(Mathf), nameof(Mathf.Max),
-            new[] { typeof(float), typeof(float) });
-
-        var list = instructions.ToList();
-
-        // 扫描所有 stfld immunity 的位置
-        var stfldIndexes = new List<int>();
-        for (int i = 0; i < list.Count; i++)
-        {
-            if (list[i].opcode == OpCodes.Stfld &&
-                list[i].operand is FieldInfo fi &&
-                fi.Name == immunityField.Name &&
-                fi.DeclaringType == immunityField.DeclaringType)
-            {
-                stfldIndexes.Add(i);
-            }
-        }
-
-        // 找不到任何 stfld immunity：记录警告并返回原指令，避免整个 patch 崩溃
-        if (stfldIndexes.Count == 0)
-        {
-            Plugin.Log.LogWarning("[ImmunityReduction] Could not find any stfld immunity in Body.HandlePeriodicChecks. Patch skipped.");
-            return instructions;
-        }
-
-        // 在第一个 stfld immunity 前插入 bonus 加成（基础计算后立即生效）
-        var bonusInsert = new List<CodeInstruction>
-        {
-            new CodeInstruction(OpCodes.Ldarg_0),
-            new CodeInstruction(OpCodes.Call, bonusMethod),
-            new CodeInstruction(OpCodes.Add)
-        };
-
-        // 在最后一个 stfld immunity 前插入 reduction 减幅（Clamp 后生效）
-        var reductionInsert = new List<CodeInstruction>
-        {
-            new CodeInstruction(OpCodes.Ldarg_0),
-            new CodeInstruction(OpCodes.Call, reductionMethod),
-            new CodeInstruction(OpCodes.Sub),
-            new CodeInstruction(OpCodes.Ldc_R4, 0f),
-            new CodeInstruction(OpCodes.Call, maxMethod)
-        };
-
-        // 从后往前插入，避免索引变化
-        list.InsertRange(stfldIndexes[stfldIndexes.Count - 1], reductionInsert);
-        list.InsertRange(stfldIndexes[0], bonusInsert);
-
-        return list.AsEnumerable();
-    }
-}
 
 /// <summary>
 /// 管理多来源耐力恢复加成（如 SJ6 +120%、Obdolbos +80%、布洛芬 +20%）。

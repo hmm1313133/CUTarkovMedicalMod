@@ -1,11 +1,11 @@
 using System;
-using System.Collections;
 using System.IO;
 using System.Reflection;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
 using Random = UnityEngine.Random;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -30,8 +30,6 @@ public static class Xtg12ItemSystem
     public static void ConfigureSpawnedItem(Item item, MedicalGrantRequest request)
     {
         if (!IsXtg12Request(request)) return;
-
-        EnsureRegisteredInItemTable();
 
         item.id = ItemKey;
         item.SetCondition(1f);
@@ -60,63 +58,7 @@ public static class Xtg12ItemSystem
         }
     }
 
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            ItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "ModStim";
-            clone.weight = 0.1f;
-            clone.value = 18;
-            clone.usable = true;
-            clone.usableOnLimb = false;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = false;
-            clone.tags = MergeTags(clone.tags, "drug,medicine,medical,stim,combine,craft");
-            clone.SetTags();
-
-            var useMethod = typeof(Xtg12ItemSystem).GetMethod(
-                nameof(Xtg12UseAction),
-                BindingFlags.Static | BindingFlags.NonPublic);
-            if (useMethod != null)
-            {
-                clone.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                    typeof(ItemInfo.Use), useMethod);
-            }
-            clone.useLimbAction = null;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered xTG-12 ItemInfo with custom useAction delegate.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register xTG-12: {ex.Message}");
-            return false;
-        }
-    }
-
+    [MedicalUse("xtg12")]
     private static void Xtg12UseAction(Body body, Item item)
     {
         if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
@@ -126,100 +68,13 @@ public static class Xtg12ItemSystem
 
         Xtg12EffectController.Attach(body).Activate();
 
-        try { body.DropItem(item); } catch { }
+        try { body.DropItem(item); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
         UnityEngine.Object.Destroy(item.gameObject);
 
         Plugin.Log.LogInfo("xTG-12 injected — detox + resistance for 5min; vomit at 3min; tremor at 5min.");
     }
 
     #region Helper Methods
-
-    private static ItemInfo CreateFallbackItemInfo()
-    {
-        var info = new ItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "ModStim",
-            usable = true,
-            usableOnLimb = false,
-            usableWithLMB = false,
-            combineable = true,
-            destroyAtZeroCondition = true,
-            scaleWeightWithCondition = false,
-            weight = 0.1f,
-            value = 18,
-            tags = "drug,medicine,medical,stim,combine,craft",
-            rec = new Recognition(13)
-        };
-        info.SetTags();
-
-        var useMethod = typeof(Xtg12ItemSystem).GetMethod(
-            nameof(Xtg12UseAction), BindingFlags.Static | BindingFlags.NonPublic);
-        if (useMethod != null)
-        {
-            info.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                typeof(ItemInfo.Use), useMethod);
-        }
-
-        return info;
-    }
-
-    private static ItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-
-        var clone = new ItemInfo
-        {
-            fullName = source.fullName,
-            description = source.description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = source.usableOnLimb,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = source.useLimbAction,
-            destroyAtZeroCondition = source.destroyAtZeroCondition,
-            weight = source.weight,
-            scaleWeightWithCondition = source.scaleWeightWithCondition,
-            onlyHoldInHands = source.onlyHoldInHands,
-            autoAttack = source.autoAttack,
-            usableWithLMB = source.usableWithLMB,
-            wearable = source.wearable,
-            wearableCanBeHeld = source.wearableCanBeHeld,
-            desiredWearLimb = source.desiredWearLimb,
-            wearSlotId = source.wearSlotId,
-            wearableArmor = source.wearableArmor,
-            wearableIsolation = source.wearableIsolation,
-            wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-            jumpHeightMultChange = source.jumpHeightMultChange,
-            combineable = source.combineable,
-            ignoreDepression = source.ignoreDepression,
-            value = source.value,
-            wearableVisualOffset = source.wearableVisualOffset,
-            tags = source.tags,
-            decayInfo = source.decayInfo,
-            decayMinutes = source.decayMinutes,
-            rec = new Recognition(13),
-            qualities = source.qualities
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static string MergeTags(string existing, string additions)
-    {
-        if (string.IsNullOrWhiteSpace(existing)) return additions;
-        var merged = existing;
-        foreach (var tag in additions.Split(','))
-        {
-            var t = tag.Trim();
-            if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                merged += "," + t;
-        }
-        return merged;
-    }
 
     internal static Sprite? TryLoadIcon()
     {
@@ -296,8 +151,13 @@ public sealed class Xtg12ItemMarker : MonoBehaviour
 ///   t=180s:    20% 概率触发呕吐（一次性）
 ///   t=300~360s: 颤栗（miscShakeIntensity 维持高水平 60 秒）
 /// </summary>
-public sealed class Xtg12EffectController : MonoBehaviour
+[MedicalEffect("xtg12")]
+public sealed class Xtg12EffectController : MonoBehaviour, IMedicalEffectController
 {
+    public string EffectId => "xtg12";
+    public Newtonsoft.Json.Linq.JObject CaptureState() => CUTarkovMedicalMod.Core.MedicalStateSerializer.Capture(this);
+    public void RestoreState(Newtonsoft.Json.Linq.JObject state) => CUTarkovMedicalMod.Core.MedicalStateSerializer.Restore(this, state);
+    public void ActivateOrRefresh() => Activate();
     // 正面效果持续 5 分钟
     private const float DetoxDurationSeconds = 300f;
     // 3 分钟时触发呕吐判定

@@ -32,7 +32,9 @@ internal static class WoundDropFallbackPatch
                                    $"view={(WoundView.view != null && WoundView.view.gameObject.activeInHierarchy)}");
             }
 
-            var item = __instance?.dragItem;
+            // Unity 的 == 是重载运算符，不会让 C# 可空流分析收窄；用 is null 模式。
+            if (__instance is null || __instance == null) return true;
+            var item = __instance.dragItem;
             if (item == null || !IsOurItem(item)) return true;
 
             var view = WoundView.view;
@@ -116,9 +118,9 @@ internal static class WoundDropFallbackPatch
             // 否则拖影(dragImage)会残留、背包不刷新，导致后面几次拖动点不起来
             __instance.dragItem = null;
             if (__instance.dragImage != null) __instance.dragImage.enabled = false;
-            try { __instance.UpdateWearables(); } catch { }
-            try { __instance.RepopulateContainer(); } catch { }
-            try { PlayerCamera.PlayUISound("click"); } catch { }
+            try { __instance.UpdateWearables(); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
+            try { __instance.RepopulateContainer(); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
+            try { PlayerCamera.PlayUISound("click"); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
             return false;
         }
         catch (Exception ex)
@@ -196,6 +198,6 @@ internal static class DragStartDiagPatch
             string parent = it.transform.parent != null ? it.transform.parent.name : "-";
             Plugin.Log.LogInfo($"[DragStart] id={it.id} inst={it.GetInstanceID()} parent={parent} frame={Time.frameCount} mouse={Input.mousePosition}");
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 }

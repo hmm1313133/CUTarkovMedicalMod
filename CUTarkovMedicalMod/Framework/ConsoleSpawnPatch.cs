@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using HarmonyLib;
 using UnityEngine;
 
@@ -20,57 +21,13 @@ namespace CUTarkovMedicalMod.Framework;
 /// </summary>
 public static class ConsoleSpawnPatch
 {
-    /// <summary>自定义物品 ID -> 基础预制体名 的映射</summary>
-    internal static readonly Dictionary<string, string> CustomItemPrefabs = new(StringComparer.OrdinalIgnoreCase)
-    {
-        // 针剂类（syringe 预制体）
-        { EtgCItemSystem.EtgItemKey, "syringe" },
-        { ZagustinItemSystem.ItemKey, "syringe" },
-        { MorphineItemSystem.ItemKey, "syringe" },
-        { SJ12ItemSystem.ItemKey, "syringe" },
-        { MuleItemSystem.ItemKey, "syringe" },
-        { PropitalItemSystem.ItemKey, "syringe" },
-        { SJ6ItemSystem.ItemKey, "syringe" },
-        { PnbItemSystem.ItemKey, "syringe" },
-        { Sj1ItemSystem.ItemKey, "syringe" },
-        { ObdolbosItemSystem.ItemKey, "syringe" },
-        { Sj9ItemSystem.ItemKey, "syringe" },
-        { BluebloodItemSystem.ItemKey, "syringe" },
-        { Xtg12ItemSystem.ItemKey, "syringe" },
-        { MildronateItemSystem.ItemKey, "syringe" },
-        { TwoATwoBTGItemSystem.ItemKey, "syringe" },
-        { Obdolbos2ItemSystem.ItemKey, "syringe" },
-        { R1EItemSystem.ItemKey, "syringe" },
-        { TrimadolItemSystem.ItemKey, "syringe" },
-        { P22ItemSystem.ItemKey, "syringe" },
-        { ThreeBTGItemSystem.ItemKey, "syringe" },
-        { AdrenalineItemSystem.ItemKey, "syringe" },
-        // 药品类（bruisekit 预制体）
-        { AI2ItemSystem.ItemKey, "syringe" },
-        { GoldenStarItemSystem.ItemKey, "bruisekit" },
-        { VaselineItemSystem.ItemKey, "bruisekit" },
-        { LibatineItemSystem.ItemKey, "bruisekit" },
-        { IbuprofenItemSystem.ItemKey, "bruisekit" },
-        { GrizzlyKitItemSystem.ItemKey, "bruisekit" },
-        { AfakKitItemSystem.ItemKey, "bruisekit" },
-        { IfakKitItemSystem.ItemKey, "bruisekit" },
-        { SalewaKitItemSystem.ItemKey, "bruisekit" },
-        { MultiToolItemSystem.ItemKey, "bruisekit" },
-        { CmsKitItemSystem.ItemKey, "bruisekit" },
-        // 容器类（bruisekit 预制体）
-        { InjectorBoxItemSystem.ItemKey, "bruisekit" },
-        // 夹板类（splint 预制体）
-        { AluSplintItemSystem.ItemKey, "splint" },
-        { TigzresqItemSystem.ItemKey, "splint" },
-        // 液体/药品类（bruisekit/waterbottle 预制体）
-        { H2O2ItemSystem.ItemKey, "bruisekit" },
-        { MultivitaminItemSystem.ItemKey, "bruisekit" },
-        { AquapepsItemSystem.ItemKey, "bruisekit" },
-        { OrganSupportItems.LiverId, "bruisekit" },
-        { OrganSupportItems.KidneyId, "bruisekit" },
-        { OrganSupportItems.LiverSurgeryId, "bruisekit" },
-        { OrganSupportItems.KidneySurgeryId, "bruisekit" },
-    };
+    /// <summary>
+    /// 自定义物品 ID -> 基础预制体名。**由唯一物品表 MedicalItems 派生**，
+    /// 不再手写第二份 42 行清单。
+    /// </summary>
+    internal static readonly Dictionary<string, string> CustomItemPrefabs =
+        Core.MedicalItems.All.ToDictionary(s => s.Id, s => s.PrefabName,
+            StringComparer.OrdinalIgnoreCase);
 
     /// <summary>判断是否为自定义物品 ID</summary>
     public static bool IsCustomItemKey(string itemId)
@@ -144,19 +101,9 @@ public static class ConsoleSpawnPatch
     {
         if (item == null || string.IsNullOrEmpty(item.id)) return;
 
-        // 网络克隆的针剂 Stats 可能仍是原版 syringe 的 ItemInfo，
-        // 导致自定义 useLimbAction/usableOnLimb 没有生效。
-        if (Item.GlobalItems != null && Item.GlobalItems.TryGetValue(item.id, out var customInfo))
-        {
-            var statsField = typeof(Item).GetField("<Stats>k__BackingField",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-            if (statsField != null && !ReferenceEquals(item.Stats, customInfo))
-            {
-                statsField.SetValue(item, customInfo);
-                Plugin.Log.LogWarning($"[MedicalNetwork] Restored custom Stats for '{item.id}'.");
-            }
-        }
-
+        // v1.0.2 的 Item.Stats 是计算属性 => GetItem(id)，没有 <Stats>k__BackingField。
+        // 物品定义由 CUCoreLib ItemRegistry 注入 Item.GlobalItems，只要 id 正确即可，
+        // 不再反射私有编译器生成字段。
         if (!IsCustomMedicalItem(item.id)) return;
         float condition = item.condition;
         var liquid = item.GetComponent<WaterContainerItem>();

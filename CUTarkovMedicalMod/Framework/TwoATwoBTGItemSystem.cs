@@ -1,10 +1,10 @@
 using System;
-using System.Collections;
 using System.IO;
 using System.Reflection;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -29,8 +29,6 @@ public static class TwoATwoBTGItemSystem
     public static void ConfigureSpawnedItem(Item item, MedicalGrantRequest request)
     {
         if (!IsTwoATwoBTGRequest(request)) return;
-
-        EnsureRegisteredInItemTable();
 
         item.id = ItemKey;
         item.SetCondition(1f);
@@ -59,63 +57,7 @@ public static class TwoATwoBTGItemSystem
         }
     }
 
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            ItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "ModStim";
-            clone.weight = 0.1f;
-            clone.value = 15;
-            clone.usable = true;
-            clone.usableOnLimb = false;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = false;
-            clone.tags = MergeTags(clone.tags, "drug,medicine,medical,stim,combine,craft");
-            clone.SetTags();
-
-            var useMethod = typeof(TwoATwoBTGItemSystem).GetMethod(
-                nameof(TwoATwoBTGUseAction),
-                BindingFlags.Static | BindingFlags.NonPublic);
-            if (useMethod != null)
-            {
-                clone.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                    typeof(ItemInfo.Use), useMethod);
-            }
-            clone.useLimbAction = null;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered 2A2-(b-TG) ItemInfo with custom useAction delegate.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register 2A2-(b-TG): {ex.Message}");
-            return false;
-        }
-    }
-
+    [MedicalUse("2a2btg")]
     private static void TwoATwoBTGUseAction(Body body, Item item)
     {
         if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
@@ -125,99 +67,13 @@ public static class TwoATwoBTGItemSystem
 
         TwoATwoBTGEffectController.Attach(body).ActivateOrRefresh();
 
-        try { body.DropItem(item); } catch { }
+        try { body.DropItem(item); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
         UnityEngine.Object.Destroy(item.gameObject);
 
         Plugin.Log.LogInfo("Applied 2A2-(b-TG): carry weight +4, mood +5, water drain -0.1/s activated.");
     }
 
     #region Helper Methods
-
-    private static ItemInfo CreateFallbackItemInfo()
-    {
-        var info = new ItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "ModStim",
-            usable = true,
-            usableOnLimb = false,
-            usableWithLMB = false,
-            combineable = true,
-            destroyAtZeroCondition = true,
-            scaleWeightWithCondition = false,
-            weight = 0.1f,
-            value = 15,
-            tags = "drug,medicine,medical,stim,combine,craft"
-        };
-        info.SetTags();
-
-        var useMethod = typeof(TwoATwoBTGItemSystem).GetMethod(
-            nameof(TwoATwoBTGUseAction), BindingFlags.Static | BindingFlags.NonPublic);
-        if (useMethod != null)
-        {
-            info.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                typeof(ItemInfo.Use), useMethod);
-        }
-
-        return info;
-    }
-
-    private static ItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-
-        var clone = new ItemInfo
-        {
-            fullName = source.fullName,
-            description = source.description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = source.usableOnLimb,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = source.useLimbAction,
-            destroyAtZeroCondition = source.destroyAtZeroCondition,
-            weight = source.weight,
-            scaleWeightWithCondition = source.scaleWeightWithCondition,
-            onlyHoldInHands = source.onlyHoldInHands,
-            autoAttack = source.autoAttack,
-            usableWithLMB = source.usableWithLMB,
-            wearable = source.wearable,
-            wearableCanBeHeld = source.wearableCanBeHeld,
-            desiredWearLimb = source.desiredWearLimb,
-            wearSlotId = source.wearSlotId,
-            wearableArmor = source.wearableArmor,
-            wearableIsolation = source.wearableIsolation,
-            wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-            jumpHeightMultChange = source.jumpHeightMultChange,
-            combineable = source.combineable,
-            ignoreDepression = source.ignoreDepression,
-            value = source.value,
-            wearableVisualOffset = source.wearableVisualOffset,
-            tags = source.tags,
-            decayInfo = source.decayInfo,
-            decayMinutes = source.decayMinutes,
-            rec = new Recognition(13),
-            qualities = source.qualities
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static string MergeTags(string existing, string additions)
-    {
-        if (string.IsNullOrWhiteSpace(existing)) return additions;
-        var merged = existing;
-        foreach (var tag in additions.Split(','))
-        {
-            var t = tag.Trim();
-            if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                merged += "," + t;
-        }
-        return merged;
-    }
 
     internal static Sprite? TryLoadIcon()
     {
@@ -292,8 +148,12 @@ public sealed class TwoATwoBTGItemMarker : MonoBehaviour
 /// 副作用（900s / 15min）：每秒 -0.1 水分（前 15 分钟与增益并存）
 /// 立即：心情 +5
 /// </summary>
-public sealed class TwoATwoBTGEffectController : MonoBehaviour
+[MedicalEffect("2a2btg")]
+public sealed class TwoATwoBTGEffectController : MonoBehaviour, IMedicalEffectController
 {
+    public string EffectId => "2a2btg";
+    public Newtonsoft.Json.Linq.JObject CaptureState() => CUTarkovMedicalMod.Core.MedicalStateSerializer.Capture(this);
+    public void RestoreState(Newtonsoft.Json.Linq.JObject state) => CUTarkovMedicalMod.Core.MedicalStateSerializer.Restore(this, state);
     private enum Phase
     {
         Idle,

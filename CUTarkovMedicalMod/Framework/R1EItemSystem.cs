@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using BepInEx;
-using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework
 {
@@ -54,6 +54,7 @@ namespace CUTarkovMedicalMod.Framework
         //  使用效果
         // ────────────────────────────────────────────────────────────
 
+        [MedicalUse("r1e")]
         private static void R1EUseAction(Body body, Item item)
         {
             if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
@@ -66,7 +67,7 @@ namespace CUTarkovMedicalMod.Framework
                 ctrl = body.gameObject.AddComponent<R1EEffectController>();
             ctrl.Activate(body);
 
-            try { body.DropItem(item); } catch { }
+            try { body.DropItem(item); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
             UnityEngine.Object.Destroy(item.gameObject);
 
             Plugin.Log.LogInfo("Applied R1E: military stimulant activated.");
@@ -79,8 +80,6 @@ namespace CUTarkovMedicalMod.Framework
         public static void ConfigureSpawnedItem(Item item, MedicalGrantRequest request)
         {
             if (!IsR1ERequest(request)) return;
-
-            EnsureRegisteredInItemTable();
 
             item.id = ItemKey;
             item.SetCondition(1f);
@@ -113,147 +112,8 @@ namespace CUTarkovMedicalMod.Framework
             => request.ItemKey.Equals(ItemKey, StringComparison.OrdinalIgnoreCase);
 
         // ────────────────────────────────────────────────────────────
-        //  ItemInfo 注册
-        // ────────────────────────────────────────────────────────────
-
-        public static bool EnsureRegisteredInItemTable()
-        {
-            try
-            {
-                var globalItemsField = typeof(Item).GetField("GlobalItems",
-                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-                if (globalItemsField == null) return false;
-
-                var map = globalItemsField.GetValue(null) as System.Collections.IDictionary;
-                if (map == null) return false;
-
-                if (map.Contains(ItemKey)) return true;
-
-                ItemInfo? clone = null;
-                if (map.Contains(BaseGameItemId))
-                {
-                    var source = map[BaseGameItemId] as ItemInfo;
-                    clone = CloneItemInfo(source);
-                }
-                if (clone == null)
-                    clone = CreateFallbackItemInfo();
-
-                clone.fullName = DisplayName;
-                clone.description = Description;
-                clone.category = "ModStim";
-                clone.weight = 0.1f;
-                clone.value = ItemValue;
-                clone.usable = true;
-                clone.usableOnLimb = false;
-                clone.usableWithLMB = false;
-                clone.combineable = true;
-                clone.destroyAtZeroCondition = true;
-                clone.scaleWeightWithCondition = false;
-                clone.tags = MergeTags(clone.tags, "drug,medicine,medical,stim,combine,craft");
-                clone.SetTags();
-
-                var useMethod = typeof(R1EItemSystem).GetMethod(
-                    nameof(R1EUseAction),
-                    BindingFlags.Static | BindingFlags.NonPublic);
-                if (useMethod != null)
-                {
-                    clone.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                        typeof(ItemInfo.Use), useMethod);
-                }
-                clone.useLimbAction = null;
-
-                map[ItemKey] = clone;
-                Plugin.Log.LogInfo("Registered R1E ItemInfo with custom useAction delegate.");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log.LogWarning($"Failed to register R1E: {ex.Message}");
-                return false;
-            }
-        }
-
-        // ────────────────────────────────────────────────────────────
         //  辅助方法
         // ────────────────────────────────────────────────────────────
-
-        private static ItemInfo CreateFallbackItemInfo()
-        {
-            var info = new ItemInfo
-            {
-                fullName = DisplayName,
-                description = Description,
-                category = "ModStim",
-                usable = true,
-                usableOnLimb = false,
-                usableWithLMB = false,
-                combineable = true,
-                destroyAtZeroCondition = true,
-                scaleWeightWithCondition = false,
-                weight = 0.1f,
-                value = ItemValue,
-                tags = "drug,medicine,medical,stim,combine,craft",
-                rec = new Recognition(13)
-            };
-            info.SetTags();
-            return info;
-        }
-
-        private static ItemInfo CloneItemInfo(ItemInfo? source)
-        {
-            if (source == null) return CreateFallbackItemInfo();
-
-            var clone = new ItemInfo
-            {
-                fullName = source.fullName,
-                description = source.description,
-                category = source.category,
-                slotRotation = source.slotRotation,
-                usable = source.usable,
-                usableOnLimb = source.usableOnLimb,
-                rotSpeed = source.rotSpeed,
-                useAction = source.useAction,
-                useLimbAction = source.useLimbAction,
-                destroyAtZeroCondition = source.destroyAtZeroCondition,
-                weight = source.weight,
-                scaleWeightWithCondition = source.scaleWeightWithCondition,
-                onlyHoldInHands = source.onlyHoldInHands,
-                autoAttack = source.autoAttack,
-                usableWithLMB = source.usableWithLMB,
-                wearable = source.wearable,
-                wearableCanBeHeld = source.wearableCanBeHeld,
-                desiredWearLimb = source.desiredWearLimb,
-                wearSlotId = source.wearSlotId,
-                wearableArmor = source.wearableArmor,
-                wearableIsolation = source.wearableIsolation,
-                wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-                jumpHeightMultChange = source.jumpHeightMultChange,
-                combineable = source.combineable,
-                ignoreDepression = source.ignoreDepression,
-                value = source.value,
-                wearableVisualOffset = source.wearableVisualOffset,
-                tags = source.tags,
-                decayInfo = source.decayInfo,
-                decayMinutes = source.decayMinutes,
-                rec = new Recognition(13),
-                qualities = source.qualities
-            };
-            clone.SetTags();
-            return clone;
-        }
-
-        private static string MergeTags(string existing, string additions)
-        {
-            if (string.IsNullOrWhiteSpace(existing)) return additions;
-            var merged = existing;
-            foreach (var tag in additions.Split(','))
-            {
-                var t = tag.Trim();
-                if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                    merged += "," + t;
-            }
-            return merged;
-        }
 
         internal static Sprite? TryLoadIcon()
         {
@@ -334,8 +194,13 @@ namespace CUTarkovMedicalMod.Framework
     ///   _sideEffectActive(bool)->d.sa  纤颤正在生效
     ///   _buffRemaining(float)-> d.br  中风治疗剩余时间
     /// </summary>
-    internal sealed class R1EEffectController : MonoBehaviour
+    [MedicalEffect("r1e")]
+    public sealed class R1EEffectController : MonoBehaviour, IMedicalEffectController
     {
+        public string EffectId => "r1e";
+        public Newtonsoft.Json.Linq.JObject CaptureState() => CUTarkovMedicalMod.Core.MedicalStateSerializer.Capture(this);
+        public void RestoreState(Newtonsoft.Json.Linq.JObject state) => CUTarkovMedicalMod.Core.MedicalStateSerializer.Restore(this, state);
+        public void ActivateOrRefresh() => Activate(GetComponent<Body>());
         private enum Phase { Idle, Active }
 
         private Body? _body;
@@ -343,8 +208,7 @@ namespace CUTarkovMedicalMod.Framework
         private float _phaseTimer;
         private float _elapsed;
         private float _buffRemaining;       // 中风治疗剩余时间（Eff 序列化为 d.br）
-        private bool _buffStarted;         // 纤颤掷骰已完成（Eff 序列化为 d.bs）
-        private bool _sideEffectActive;    // 纤颤正在生效（Eff 序列化为 d.sa）
+        private bool _buffStarted;         // 纤颤掷骰已完成
 
         internal void Activate(Body body)
         {
@@ -354,7 +218,6 @@ namespace CUTarkovMedicalMod.Framework
             _buffRemaining = R1EItemSystem.StrokeHealDuration;
             _elapsed = 0f;
             _buffStarted = false;
-            _sideEffectActive = false;
 
             // 即时心情 +15
             body.happiness = Mathf.Clamp(body.happiness + R1EItemSystem.MoodBoost, -100f, 100f);
@@ -429,8 +292,6 @@ namespace CUTarkovMedicalMod.Framework
                     _buffStarted = true;
                     if (UnityEngine.Random.value < R1EItemSystem.FibrillationChance)
                     {
-                        _sideEffectActive = true;
-
                         // 设置 fibrillationForced = true，心脏纤颤 +10
                         _body.fibrillationForced = true;
                         _body.fibrillationProgress += R1EItemSystem.FibrillationAdd;

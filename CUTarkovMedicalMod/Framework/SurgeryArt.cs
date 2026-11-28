@@ -37,7 +37,7 @@ internal static class SurgeryArt
             var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             if (!tex.LoadImage(bytes))
             {
-                Plugin.Log?.LogWarning($"[SurgeryArt] 无法解码贴图：{fileName}（请使用 PNG）");
+                Plugin.Log.LogWarning($"[SurgeryArt] 无法解码贴图：{fileName}（请使用 PNG）");
                 return null;
             }
 
@@ -50,7 +50,7 @@ internal static class SurgeryArt
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[SurgeryArt] 加载贴图 '{fileName}' 失败：{ex.Message}");
+            Plugin.Log.LogWarning($"[SurgeryArt] 加载贴图 '{fileName}' 失败：{ex.Message}");
             return null;
         }
     }

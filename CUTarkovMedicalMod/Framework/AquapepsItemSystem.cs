@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Reflection;
-using BepInEx;
 using UnityEngine;
 
 namespace CUTarkovMedicalMod.Framework;
@@ -32,8 +31,6 @@ public static class AquapepsItemSystem
     {
         if (!IsAquapepsRequest(request)) return;
 
-        EnsureRegisteredInItemTable();
-
         item.id = ItemKey;
         item.SetCondition(1f);
 
@@ -57,107 +54,7 @@ public static class AquapepsItemSystem
         Plugin.Log.LogInfo($"[Aquapeps] Configured spawned item (condition={item.condition}).");
     }
 
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as System.Collections.IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            ItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "ModMedicine";
-            clone.weight = Weight;
-            clone.value = Value;
-            clone.usable = false;
-            clone.usableOnLimb = false;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = true;
-            clone.tags = MergeTags(clone.tags, "drug,medicine,medical,combine,craft");
-            clone.SetTags();
-
-            clone.useAction = null;
-            clone.useLimbAction = null;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered Aquapeps ItemInfo.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register Aquapeps: {ex.Message}");
-            return false;
-        }
-    }
-
     #region Helper Methods
-
-    private static ItemInfo CreateFallbackItemInfo()
-    {
-        var info = new ItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "ModMedicine",
-            usable = false,
-            usableOnLimb = false,
-            usableWithLMB = false,
-            combineable = true,
-            destroyAtZeroCondition = true,
-            scaleWeightWithCondition = true,
-            weight = Weight,
-            value = Value,
-            tags = "drug,medicine,medical,combine,craft",
-        };
-        info.SetTags();
-        return info;
-    }
-
-    private static ItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-
-        var clone = new ItemInfo
-        {
-            fullName = source.fullName,
-            description = source.description,
-            category = source.category,
-            weight = source.weight,
-            value = source.value,
-            usable = source.usable,
-            usableOnLimb = source.usableOnLimb,
-            usableWithLMB = source.usableWithLMB,
-            combineable = source.combineable,
-            destroyAtZeroCondition = source.destroyAtZeroCondition,
-        };
-        return clone;
-    }
-
-    public static string MergeTags(string? existingTags, string newTags)
-    {
-        var existing = existingTags?.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>();
-        var additional = newTags.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-        var set = new System.Collections.Generic.HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
-        foreach (var tag in additional) set.Add(tag.Trim());
-        return string.Join(",", set);
-    }
 
     /// <summary>
     /// 将 AA 包围盒收缩到贴图的实际非透明内容区域。

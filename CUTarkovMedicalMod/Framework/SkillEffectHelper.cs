@@ -298,7 +298,7 @@ public static class SkillEffectHelper
             if (body.miscShakeIntensity < targetIntensity)
                 body.miscShakeIntensity = targetIntensity;
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     // ===== 管视效应 (Tunnel Vision) =====

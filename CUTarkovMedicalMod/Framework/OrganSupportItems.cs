@@ -1,3 +1,5 @@
+using System;
+using CUCoreLib.Data;
 using CUCoreLib.Registries;
 using HarmonyLib;
 using UnityEngine;
@@ -10,37 +12,37 @@ internal static class OrganSupportItems
     internal const string LiverSurgeryId = "hepatic_surgery", KidneySurgeryId = "renal_surgery";
 
     internal static bool Matches(string id) =>
-        id == LiverId || id == KidneyId || id == LiverSurgeryId || id == KidneySurgeryId;
+        Core.MedicalItems.TryGet(id, out var spec) && spec.OrganItem;
 
+    /// <summary>由唯一物品表派生的 4 个器官支持/手术物品注册。</summary>
     internal static void Register()
     {
-        RegisterItem(LiverId, "hepatic_support.name", false);
-        RegisterItem(KidneyId, "renal_support.name", false);
-        RegisterItem(LiverSurgeryId, "hepatic_surgery.name", true);
-        RegisterItem(KidneySurgeryId, "renal_surgery.name", true);
+        foreach (var spec in Core.MedicalItems.All)
+            if (spec.OrganItem) RegisterItem(spec);
     }
 
-    private static void RegisterItem(string id, string nameKey, bool surgery)
+    private static void RegisterItem(Core.MedicalItemSpec spec)
     {
-        var info = new ItemInfo
+        var id = spec.Id;
+        var surgery = id.EndsWith("_surgery", StringComparison.Ordinal);
+        var info = new CustomItemInfo
         {
-            fullName = I18n.Tr(nameKey),
+            fullName = I18n.Tr(id + ".name"),
             description = I18n.Tr(surgery
                 ? (id == LiverSurgeryId ? "organ.surgery.desc.hepatic" : "organ.surgery.desc.kidney")
                 : (id == LiverId ? "organ.support.desc.hepatic" : "organ.support.desc.kidney")),
             category = "ModStim",
-            weight = surgery ? 0.35f : 0.1f,
-            value = surgery ? 120 : 18,
-            usable = !surgery,          // 手术包只能在手术小游戏里（注射阶段）消耗，不能直接点使用
-            usableOnLimb = false,
-            usableWithLMB = false,
+            weight = spec.Weight,
+            value = spec.Value,
             destroyAtZeroCondition = true,
-            tags = surgery ? "drug,medicine,medical,surgery" : "drug,medicine,medical",
-            rec = new Recognition(surgery ? 12 : 8)
+            tags = spec.TagString,
+            rec = new Recognition(spec.Recognition),
         };
         info.SetTags();
+        info.usable = !surgery;
+        info.usableOnLimb = false;
+        info.usableWithLMB = false;
         info.useAction = surgery ? null : Use;
-        Item.GlobalItems[id] = info;
 
         Sprite? icon = surgery ? (id == LiverSurgeryId ? OrganPanelIcons.Liver : OrganPanelIcons.Kidney) : null;
         if (icon == null)
@@ -48,15 +50,15 @@ internal static class OrganSupportItems
             var prefab = Resources.Load<GameObject>("bruisekit");
             icon = prefab != null ? prefab.GetComponent<SpriteRenderer>()?.sprite : null;
         }
+        info.Icon = icon;
         ItemRegistry.Register(id, info, icon);
-        ItemI18nRegistry.CaptureItemInfo(id, info);
+        Core.MedicalLocalization.Register(id, info);
     }
 
     internal static void Configure(Item item, string id)
     {
+        // v1.0.2 的 Item.Stats 是计算属性（GetItem(id)），只需设置 id。
         item.id = id;
-        if (Item.GlobalItems.TryGetValue(id, out var info))
-            AccessTools.Field(typeof(Item), "<Stats>k__BackingField")?.SetValue(item, info);
     }
 
     private static void Use(Body body, Item item)

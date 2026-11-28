@@ -1,10 +1,10 @@
 using System;
-using System.Collections;
 using System.IO;
 using System.Reflection;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -15,9 +15,8 @@ namespace CUTarkovMedicalMod.Framework;
 /// </summary>
 public static class MorphineItemSystem
 {
-    // 使用独立键 "cu_morphine" 避免与游戏原生 "morphine"（LiquidItemInfo 药瓶，usable=false）冲突。
-    // 原生 morphine 已存在于 GlobalItems，若键相同则 EnsureRegisteredInItemTable 会提前返回，
-    // 导致自定义 useAction（Painkillers 注射）永不注册、item.id 指向原生药瓶（左键不可用）。
+    // 使用独立键 "cu_morphine" 避免与游戏原生 "morphine"（LiquidItemInfo 药瓶，usable=false）冲突；
+    // 自定义 useAction 由 [MedicalUse] 注册器绑定。
     public const string ItemKey = "cu_morphine";
     public const string BaseGameItemId = "syringe";
 
@@ -35,8 +34,6 @@ public static class MorphineItemSystem
     public static void ConfigureSpawnedItem(Item item, MedicalGrantRequest request)
     {
         if (!IsMorphineRequest(request)) return;
-
-        EnsureRegisteredInItemTable();
 
         item.id = ItemKey;
         item.SetCondition(1f);
@@ -66,71 +63,12 @@ public static class MorphineItemSystem
     }
 
     /// <summary>
-    /// 在 Item.GlobalItems 注册 morphine 的 ItemInfo。
-    /// </summary>
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            ItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "ModStim";
-            clone.weight = 0.1f;
-            clone.value = 10;
-            clone.usable = true;
-            clone.usableOnLimb = false;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = false;
-            clone.tags = MergeTags(clone.tags, "drug,medicine,medical,painkiller,narcotic,stim,combine,craft");
-            clone.SetTags();
-
-            var useMethod = typeof(MorphineItemSystem).GetMethod(
-                nameof(MorphineUseAction),
-                BindingFlags.Static | BindingFlags.NonPublic);
-            if (useMethod != null)
-            {
-                clone.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                    typeof(ItemInfo.Use), useMethod);
-            }
-            clone.useLimbAction = null;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered Morphine ItemInfo with custom useAction delegate.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register Morphine: {ex.Message}");
-            return false;
-        }
-    }
-
-    /// <summary>
     /// 吗啡使用效果 — 由游戏原生 UseItem 系统通过 useAction 委托调用。
     /// 通过原生 Painkillers 组件实现止疼：设置 opiateAmount 后，原生系统每帧
     /// 降低 limb.pain（actualOpiateReception * 0.3 * deltaTime），从而消除
     /// pain1-4 moodle 和 _Pain 屏幕着色器效果。
     /// </summary>
+    [MedicalUse("cu_morphine")]
     private static void MorphineUseAction(Body body, Item item)
     {
         if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
@@ -146,99 +84,13 @@ public static class MorphineItemSystem
         body.Drink(-MorphineEffectController.ThirstCostInstant);
 
         // 消耗物品
-        try { body.DropItem(item); } catch { }
+        try { body.DropItem(item); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
         UnityEngine.Object.Destroy(item.gameObject);
 
         Plugin.Log.LogInfo("Applied Morphine: opiateAmount injected, native Painkillers system will handle pain suppression.");
     }
 
     #region Helper Methods
-
-    private static ItemInfo CreateFallbackItemInfo()
-    {
-        var info = new ItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "ModStim",
-            usable = true,
-            usableOnLimb = false,
-            usableWithLMB = false,
-            combineable = true,
-            destroyAtZeroCondition = true,
-            scaleWeightWithCondition = false,
-            weight = 0.1f,
-            value = 10,
-            tags = "drug,medicine,medical,painkiller,narcotic,stim,combine,craft"
-        };
-        info.SetTags();
-
-        var useMethod = typeof(MorphineItemSystem).GetMethod(
-            nameof(MorphineUseAction), BindingFlags.Static | BindingFlags.NonPublic);
-        if (useMethod != null)
-        {
-            info.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                typeof(ItemInfo.Use), useMethod);
-        }
-
-        return info;
-    }
-
-    private static ItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-
-        var clone = new ItemInfo
-        {
-            fullName = source.fullName,
-            description = source.description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = source.usableOnLimb,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = source.useLimbAction,
-            destroyAtZeroCondition = source.destroyAtZeroCondition,
-            weight = source.weight,
-            scaleWeightWithCondition = source.scaleWeightWithCondition,
-            onlyHoldInHands = source.onlyHoldInHands,
-            autoAttack = source.autoAttack,
-            usableWithLMB = source.usableWithLMB,
-            wearable = source.wearable,
-            wearableCanBeHeld = source.wearableCanBeHeld,
-            desiredWearLimb = source.desiredWearLimb,
-            wearSlotId = source.wearSlotId,
-            wearableArmor = source.wearableArmor,
-            wearableIsolation = source.wearableIsolation,
-            wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-            jumpHeightMultChange = source.jumpHeightMultChange,
-            combineable = source.combineable,
-            ignoreDepression = source.ignoreDepression,
-            value = source.value,
-            wearableVisualOffset = source.wearableVisualOffset,
-            tags = source.tags,
-            decayInfo = source.decayInfo,
-            decayMinutes = source.decayMinutes,
-            rec = new Recognition(9),
-            qualities = source.qualities
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static string MergeTags(string existing, string additions)
-    {
-        if (string.IsNullOrWhiteSpace(existing)) return additions;
-        var merged = existing;
-        foreach (var tag in additions.Split(','))
-        {
-            var t = tag.Trim();
-            if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                merged += "," + t;
-        }
-        return merged;
-    }
 
     internal static Sprite? TryLoadIcon()
     {
@@ -321,8 +173,12 @@ public sealed class MorphineItemMarker : MonoBehaviour
 /// 
 /// 饱食度/水分的一次性扣除在 MorphineUseAction 中完成。
 /// </summary>
-public sealed class MorphineEffectController : MonoBehaviour
+[MedicalEffect("cu_morphine")]
+public sealed class MorphineEffectController : MonoBehaviour, IMedicalEffectController
 {
+    public string EffectId => "cu_morphine";
+    public Newtonsoft.Json.Linq.JObject CaptureState() => CUTarkovMedicalMod.Core.MedicalStateSerializer.Capture(this);
+    public void RestoreState(Newtonsoft.Json.Linq.JObject state) => CUTarkovMedicalMod.Core.MedicalStateSerializer.Restore(this, state);
     internal const float DurationSeconds = 300f;
     internal const float HungerCostInstant = 10f;   // 一次性饱食度扣除
     internal const float ThirstCostInstant = 15f;   // 一次性水分扣除

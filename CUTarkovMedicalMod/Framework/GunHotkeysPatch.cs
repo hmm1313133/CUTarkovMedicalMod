@@ -47,7 +47,7 @@ internal static class GunHotkeysPatch
         }
         catch (System.Exception ex)
         {
-            Plugin.Log?.LogWarning($"[GunHotkeys] {ex.Message}");
+            Plugin.Log.LogWarning($"[GunHotkeys] {ex.Message}");
         }
     }
 

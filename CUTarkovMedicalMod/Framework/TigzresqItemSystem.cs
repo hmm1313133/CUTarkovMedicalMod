@@ -2,9 +2,8 @@ using System;
 using System.IO;
 using System.Reflection;
 using BepInEx;
-using CUCoreLib.Data;
-using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework
 {
@@ -38,8 +37,6 @@ namespace CUTarkovMedicalMod.Framework
         {
             if (item == null) return;
 
-            EnsureRegisteredInItemTable();
-
             item.id = ItemKey;
             item.SetCondition(1f);
 
@@ -63,76 +60,32 @@ namespace CUTarkovMedicalMod.Framework
         internal static bool IsTigzresqRequest(MedicalGrantRequest request) =>
             request != null && request.ItemKey.Equals(ItemKey, StringComparison.OrdinalIgnoreCase);
 
-        // ────────────────────────────────────────────────────────────
-        //  ItemInfo 注册
-        // ────────────────────────────────────────────────────────────
-
-        public static bool EnsureRegisteredInItemTable()
+        [MedicalUse("tigzresq", onLimb: true)]
+        private static void TigzresqLimbAction(Limb limb, Item item)
         {
-            // 强制重新注册：移除旧条目（可能是无 tags 的旧版），确保使用 CloneItemInfo
-            Item.GlobalItems.Remove(ItemKey);
-            try
+            if (limb.isHead || limb.isVital || limb.GetComponent<SplintLimb>() != null)
+                return;
+
+            Sound.Play("splint", limb.body.transform.position);
+
+            var splint = limb.gameObject.AddComponent<SplintLimb>();
+            splint.conditionLossMinute = SplintConditionLossMinute;
+            splint.condition = 1f;
+            splint.item = NoReturnMarker;
+
+            // 在肢体上创建夹板精灵（使用 Asplint.png，与 AluSplint 共用）
+            var splintSprite = AluSplintItemSystem.TryLoadLimbSpritePublic();
+            if (splintSprite != null)
             {
-                // 从原版 splint 克隆 ItemInfo，确保继承所有原生属性
-                ItemInfo? source = null;
-                if (Item.GlobalItems.TryGetValue(BaseGameItemId, out var src))
-                    source = src;
-
-                var info = source != null
-                    ? AluSplintItemSystem.CloneItemInfo(source)
-                    : new ItemInfo();
-
-                info.fullName = DisplayName;
-                info.description = Description;
-                info.category = "medical";
-                info.slotRotation = 90f;
-                info.usable = false;
-                info.usableOnLimb = true;
-                info.destroyAtZeroCondition = true;
-                info.weight = Weight;
-                info.value = ItemValue;
-                info.rec = new Recognition(RecognitionLevel);
-                info.tags = "medicine,medical,splint";
-                info.SetTags();
-
-                info.useLimbAction = (limb, item) =>
-                {
-                    if (limb.isHead || limb.isVital || limb.GetComponent<SplintLimb>() != null)
-                        return;
-
-                    Sound.Play("splint", limb.body.transform.position);
-
-                    var splint = limb.gameObject.AddComponent<SplintLimb>();
-                    splint.conditionLossMinute = SplintConditionLossMinute;
-                    splint.condition = 1f;
-                    splint.item = NoReturnMarker;
-
-                    // 在肢体上创建夹板精灵（使用 Asplint.png，与 AluSplint 共用）
-                    var splintSprite = AluSplintItemSystem.TryLoadLimbSpritePublic();
-                    if (splintSprite != null)
-                    {
-                        limb.CreateTemporarySprite(splintSprite, -90f, null, scaleLimb: false, 1000f,
-                            (Limb x) => !x.GetComponent<SplintLimb>());
-                    }
-
-                    // 消耗耐久（6 次使用）
-                    item.condition = Mathf.Max(0f, item.condition - DurabilityCostPerUse);
-                    if (item.condition <= 0f)
-                    {
-                        UnityEngine.Object.Destroy(item.gameObject);
-                    }
-                };
-
-                Item.GlobalItems[ItemKey] = info;
-                Plugin.Log.LogInfo(
-                    $"[Tigzresq] Registered '{ItemKey}': {SplintDurationMinutes}min duration, "
-                    + $"{DurabilityCostPerUse * 100:F1}% durability per use (6 uses), no return on TakeOff.");
-                return true;
+                limb.CreateTemporarySprite(splintSprite, -90f, null, scaleLimb: false, 1000f,
+                    (Limb x) => !x.GetComponent<SplintLimb>());
             }
-            catch (Exception ex)
+
+            // 消耗耐久（6 次使用）
+            item.condition = Mathf.Max(0f, item.condition - DurabilityCostPerUse);
+            if (item.condition <= 0f)
             {
-                Plugin.Log.LogError($"[Tigzresq] Failed: {ex}");
-                return false;
+                UnityEngine.Object.Destroy(item.gameObject);
             }
         }
 

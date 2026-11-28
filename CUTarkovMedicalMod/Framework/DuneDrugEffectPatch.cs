@@ -32,9 +32,9 @@ internal static class DuneDrugScaling
 
     internal static bool IsInjectable(Item item)
     {
-        string category = item != null && item.Stats != null ? item.Stats.category : null;
+        string? category = item != null && item.Stats != null ? item.Stats.category : null;
         if (string.IsNullOrEmpty(category)) return false;
-        return category.Equals("drug", StringComparison.OrdinalIgnoreCase)
+        return category!.Equals("drug", StringComparison.OrdinalIgnoreCase)
                || category.Equals("ModStim", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -145,7 +145,7 @@ internal static class DuneDrugUseInHandPatch
             if (DuneDrugScaling.IsInjectable(item))
                 __state = DuneDrugScaling.Capture(__instance);
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     private static void Postfix(Body __instance, DuneDrugScaling.Snapshot __state)

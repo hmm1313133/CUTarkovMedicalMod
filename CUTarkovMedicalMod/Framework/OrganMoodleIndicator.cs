@@ -41,7 +41,7 @@ internal static class OrganMoodleIndicator
         if (manager == null || IconsField == null) return;
 
         Body? body = null;
-        try { body = PlayerCamera.main != null ? PlayerCamera.main.body : null; } catch { }
+        try { body = PlayerCamera.main != null ? PlayerCamera.main.body : null; } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
         if (body == null || !body.alive) return;
 
         // 即使玩家从未打开健康面板，也保证状态组件存在，状态栏才能提示。

@@ -5,6 +5,7 @@ using BepInEx;
 using CUCoreLib.Data;
 using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework
 {
@@ -70,8 +71,6 @@ namespace CUTarkovMedicalMod.Framework
         {
             if (item == null) return;
 
-            EnsureRegisteredInItemTable();
-
             item.id = ItemKey;
             item.SetCondition(1f);
 
@@ -95,121 +94,33 @@ namespace CUTarkovMedicalMod.Framework
         internal static bool IsAluSplintRequest(MedicalGrantRequest request) =>
             request != null && request.ItemKey.Equals(ItemKey, StringComparison.OrdinalIgnoreCase);
 
-        // ────────────────────────────────────────────────────────────
-        //  ItemInfo 注册
-        // ────────────────────────────────────────────────────────────
-
-        public static bool EnsureRegisteredInItemTable()
+        [MedicalUse("alusplint", onLimb: true)]
+        private static void AluSplintLimbAction(Limb limb, Item item)
         {
-            // 强制重新注册：移除旧条目（可能是无 tags 的旧版），确保使用 CloneItemInfo
-            Item.GlobalItems.Remove(ItemKey);
-            try
+            if (limb.isHead || limb.isVital || limb.GetComponent<SplintLimb>() != null)
+                return;
+
+            Sound.Play("splint", limb.body.transform.position);
+
+            var splint = limb.gameObject.AddComponent<SplintLimb>();
+            splint.conditionLossMinute = SplintConditionLossMinute;
+            splint.condition = 1f;
+            splint.item = NoReturnMarker;
+
+            // 在肢体上创建夹板精灵（使用 Asplint.png）
+            var splintSprite = TryLoadLimbSprite();
+            if (splintSprite != null)
             {
-                // 从原版 splint 克隆 ItemInfo，确保继承所有原生属性
-                ItemInfo? source = null;
-                if (Item.GlobalItems.TryGetValue(BaseGameItemId, out var src))
-                    source = src;
-
-                var info = source != null
-                    ? CloneItemInfo(source)
-                    : new ItemInfo();
-
-                info.fullName = DisplayName;
-                info.description = Description;
-                info.category = "medical";
-                info.slotRotation = 90f;
-                info.usable = false;
-                info.usableOnLimb = true;
-                info.destroyAtZeroCondition = true;
-                info.weight = Weight;
-                info.value = ItemValue;
-                info.rec = new Recognition(RecognitionLevel);
-                info.tags = "medicine,medical,splint";
-                info.SetTags();
-
-                // 核心：对肢体使用时戴上夹板
-                info.useLimbAction = (limb, item) =>
-                {
-                    if (limb.isHead || limb.isVital || limb.GetComponent<SplintLimb>() != null)
-                        return;
-
-                    Sound.Play("splint", limb.body.transform.position);
-
-                    var splint = limb.gameObject.AddComponent<SplintLimb>();
-                    splint.conditionLossMinute = SplintConditionLossMinute;
-                    splint.condition = 1f;
-                    splint.item = NoReturnMarker;
-
-                    // 在肢体上创建夹板精灵（使用 Asplint.png）
-                    var splintSprite = TryLoadLimbSprite();
-                    if (splintSprite != null)
-                    {
-                        limb.CreateTemporarySprite(splintSprite, -90f, null, scaleLimb: false, 1000f,
-                            (Limb x) => !x.GetComponent<SplintLimb>());
-                    }
-
-                    // 消耗 25% 耐久
-                    item.condition = Mathf.Max(0f, item.condition - DurabilityCostPerUse);
-                    if (item.condition <= 0f)
-                    {
-                        UnityEngine.Object.Destroy(item.gameObject);
-                    }
-                };
-
-                Item.GlobalItems[ItemKey] = info;
-                Plugin.Log.LogInfo(
-                    $"[AluSplint] Registered '{ItemKey}': {SplintDurationMinutes}min duration, "
-                    + $"{DurabilityCostPerUse * 100}% durability per use, no return on TakeOff.");
-                return true;
+                limb.CreateTemporarySprite(splintSprite, -90f, null, scaleLimb: false, 1000f,
+                    (Limb x) => !x.GetComponent<SplintLimb>());
             }
-            catch (Exception ex)
-            {
-                Plugin.Log.LogError($"[AluSplint] Failed: {ex}");
-                return false;
-            }
-        }
 
-        /// <summary>
-        /// 从原版 splint 的 ItemInfo 克隆，确保继承原生属性（rotSpeed / qualities / combineable 等），
-        /// 避免因缺少属性导致原版 CanHoldItem 校验失败。
-        /// </summary>
-        public static ItemInfo CloneItemInfo(ItemInfo source)
-        {
-            return new ItemInfo
+            // 消耗 25% 耐久
+            item.condition = Mathf.Max(0f, item.condition - DurabilityCostPerUse);
+            if (item.condition <= 0f)
             {
-                fullName = source.fullName,
-                description = source.description,
-                category = source.category,
-                slotRotation = source.slotRotation,
-                usable = source.usable,
-                usableOnLimb = source.usableOnLimb,
-                rotSpeed = source.rotSpeed,
-                useAction = source.useAction,
-                useLimbAction = source.useLimbAction,
-                destroyAtZeroCondition = source.destroyAtZeroCondition,
-                weight = source.weight,
-                scaleWeightWithCondition = source.scaleWeightWithCondition,
-                onlyHoldInHands = source.onlyHoldInHands,
-                autoAttack = source.autoAttack,
-                usableWithLMB = source.usableWithLMB,
-                wearable = source.wearable,
-                wearableCanBeHeld = source.wearableCanBeHeld,
-                desiredWearLimb = source.desiredWearLimb,
-                wearSlotId = source.wearSlotId,
-                wearableArmor = source.wearableArmor,
-                wearableIsolation = source.wearableIsolation,
-                wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-                jumpHeightMultChange = source.jumpHeightMultChange,
-                combineable = source.combineable,
-                ignoreDepression = source.ignoreDepression,
-                value = source.value,
-                wearableVisualOffset = source.wearableVisualOffset,
-                tags = source.tags,
-                decayInfo = source.decayInfo,
-                decayMinutes = source.decayMinutes,
-                rec = source.rec,
-                qualities = source.qualities,
-            };
+                UnityEngine.Object.Destroy(item.gameObject);
+            }
         }
 
         // ────────────────────────────────────────────────────────────

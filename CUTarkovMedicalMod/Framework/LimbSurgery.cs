@@ -1,5 +1,5 @@
 using System;
-using CUCoreLib.Networking;
+using CUTarkovMedicalMod.Core;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
@@ -72,22 +72,11 @@ internal static class LimbSurgery
 /// <summary>多人：对他人肢体做止血/骨折处置时，转交主机执行。</summary>
 internal static class LimbProcedureSync
 {
-    private const string Channel = "cutarkov.limb.proc";
-    private static bool _installed;
+    private const string Kind = "limb.proc";
 
     internal static void Install()
     {
-        if (_installed) return;
-        try
-        {
-            MultiplayerApi.RegisterServerHandler(Channel, OnServerRequest);
-            _installed = true;
-            Plugin.Log?.LogInfo("[LimbProc] server handler registered.");
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log?.LogWarning($"[LimbProc] Install failed: {ex.Message}");
-        }
+        MedicalSync.RegisterKind(Kind, serverHandler: OnServerRequest);
     }
 
     internal static void Request(Limb limb, string op, bool isCms)
@@ -95,10 +84,10 @@ internal static class LimbProcedureSync
         try
         {
             if (limb == null || limb.body == null) return;
-            var pid = PidOf(limb.body);
+            var pid = PidOf(limb.body) ?? "";
             if (string.IsNullOrEmpty(pid))
             {
-                Plugin.Log?.LogWarning("[LimbProc] no pid for target body; applying locally instead.");
+                // 单机 / 无持久 id：直接本地执行，Submit 也会走服务端本地分支。
                 ApplyLocal(limb, op, isCms);
                 return;
             }
@@ -106,37 +95,39 @@ internal static class LimbProcedureSync
             int limbIndex = Array.IndexOf(limb.body.limbs, limb);
             if (limbIndex < 0) return;
 
-            MultiplayerApi.SendToServer(Channel, new JObject
+            MedicalSync.Submit(Kind, new JObject
             {
                 ["pid"] = pid,
                 ["limbIndex"] = limbIndex,
                 ["op"] = op,
-                ["cms"] = isCms
-            });
+                ["cms"] = isCms,
+            }, pid);
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[LimbProc] request failed: {ex.Message}");
+            Plugin.Log.LogWarning($"[LimbProc] request failed: {ex.Message}");
         }
     }
 
-    private static JToken? OnServerRequest(JToken payload)
+    private static JObject OnServerRequest(JObject payload)
     {
         try
         {
-            if (!MedicalAuthorityService.IsAuthority) return null;
+            if (!MedicalExecution.IsAuthority) return new JObject();
 
-            string pid = payload["pid"]?.Value<string>() ?? "";
-            int limbIndex = payload["limbIndex"]?.Value<int>() ?? -1;
-            string op = payload["op"]?.Value<string>() ?? "";
-            bool cms = payload["cms"]?.Value<bool>() ?? true;
-            if (string.IsNullOrEmpty(pid) || limbIndex < 0 || string.IsNullOrEmpty(op)) return null;
+            var pid = payload.Value<string>("pid") ?? "";
+            int limbIndex = payload.Value<int?>("limbIndex") ?? -1;
+            var op = payload.Value<string>("op") ?? "";
+            bool cms = payload.Value<bool?>("cms") ?? true;
+            if (limbIndex < 0 || string.IsNullOrEmpty(op)) return new JObject();
 
-            var body = EffectSyncNetwork.FindBodyByPid(pid);
-            if (body == null || body.limbs == null || limbIndex >= body.limbs.Length) return null;
+            var body = string.IsNullOrEmpty(pid)
+                ? null
+                : EffectSyncNetwork.FindBodyByPid(pid!);
+            if (body == null || body.limbs == null || limbIndex >= body.limbs.Length) return new JObject();
 
             var limb = body.limbs[limbIndex];
-            if (limb == null || limb.dismembered) return null;
+            if (limb == null || limb.dismembered) return new JObject();
 
             bool ok = op switch
             {
@@ -145,13 +136,13 @@ internal static class LimbProcedureSync
                 LimbSurgery.OpFixFracture => LimbSurgery.FixFracture(limb),
                 _ => false,
             };
-            Plugin.Log?.LogInfo($"[LimbProc] server op={op} ok={ok} on {pid} limb {limbIndex}.");
+            Plugin.Log?.LogInfo($"[LimbProc] server op={op} ok={ok} on '{pid}' limb {limbIndex}.");
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[LimbProc] server apply failed: {ex.Message}");
+            Plugin.Log.LogWarning($"[LimbProc] server apply failed: {ex.Message}");
         }
-        return null;
+        return new JObject();
     }
 
     private static string? PidOf(Body body)
@@ -159,10 +150,13 @@ internal static class LimbProcedureSync
         try
         {
             var dict = EffectBackup.GetBodyToPlayerDict();
-            if (dict != null && body != null && dict.TryGetValue(body, out var player) && player != null)
+            if (dict.TryGetValue(body, out var player) && player != null)
                 return EffectBackup.InvokeGetPersistentId(player);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning($"[LimbProc] pid lookup failed: {ex.Message}");
+        }
         return null;
     }
 

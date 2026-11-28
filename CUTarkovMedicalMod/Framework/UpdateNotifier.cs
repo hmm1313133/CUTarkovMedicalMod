@@ -62,8 +62,6 @@ public sealed class UpdateNotifier
     private volatile float _downloadProgress;     // 0..1，-1 表示未知大小
     private volatile string _downloadProgressText = "";
     private CancellationTokenSource? _cts;
-    private long _totalBytes = -1;
-    private long _downloadedBytes;
 
     // ── 版本检查计时 ────────────────────────────────────────
 

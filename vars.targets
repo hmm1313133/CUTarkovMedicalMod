@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
-    <!-- Set this to the game's main folder -->
-    <BaseGamePath>F:/SteamLibrary/steamapps/common/Casualties Unknown Demo</BaseGamePath>
+    <!-- Set this to the game's main folder (game v1.0.2 / Unity 2022.3.62f3 / BepInEx 5.4.23.5) -->
+    <BaseGamePath>E:/SteamLibrary/steamapps/common/Casualties Unknown</BaseGamePath>
     <BepInExDir>$(BaseGamePath)/BepInEx</BepInExDir>
     <GameAssembliesDir>$(BaseGamePath)/CasualtiesUnknown_Data/Managed</GameAssembliesDir>
     <PluginDirName>CUTarkovMedicalMod</PluginDirName>

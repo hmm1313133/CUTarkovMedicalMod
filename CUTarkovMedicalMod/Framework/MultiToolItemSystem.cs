@@ -4,6 +4,7 @@ using System.Reflection;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -36,7 +37,6 @@ public static class MultiToolItemSystem
     {
         if (!IsMultiToolRequest(request)) return;
 
-        EnsureRegisteredInItemTable();
         InjectMoodleIcon();
 
         item.id = ItemKey;
@@ -86,59 +86,10 @@ public static class MultiToolItemSystem
         Plugin.Log.LogInfo($"[MultiTool] Configured spawned item '{ItemKey}'.");
     }
 
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as System.Collections.IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            ItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "medical";
-            clone.weight = 1.5f;
-            clone.value = 20;
-            clone.usable = true;
-            clone.usableOnLimb = true;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = false;
-            clone.tags = MergeTags(clone.tags, "medicine,medical,surgery,combine,craft");
-            clone.SetTags();
-
-            clone.useAction = MultiToolUseAction;
-            clone.useLimbAction = MultiToolLimbAction;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered MultiTool ItemInfo with custom useLimbAction delegate.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register MultiTool: {ex.Message}");
-            return false;
-        }
-    }
-
     /// <summary>
     /// 肢体使用 — 自动检测肢体状态，触发对应的原版 minigame。
     /// </summary>
+    [MedicalUse("multitool", onLimb: true)]
     private static void MultiToolLimbAction(Limb limb, Item item)
     {
         try
@@ -161,6 +112,12 @@ public static class MultiToolItemSystem
                 return;
             }
 
+            if (MinigameBase.main == null)
+            {
+                Plugin.Log.LogWarning("[MultiTool] MinigameBase.main is null; cannot open surgery menu.");
+                return;
+            }
+
             MinigameBase.main.StartMinigame(new SurgeryMenuMinigame(limb, item, false), item);
             var now = MinigameBase.main.currentMinigame;
             Plugin.Log.LogInfo($"[MultiTool] StartMinigame -> currentMinigame={(now != null ? now.GetType().Name : "none")}");
@@ -171,8 +128,8 @@ public static class MultiToolItemSystem
         }
     }
 
-
     /// <summary>径向菜单"使用"：对当前选中的肢体（没有就腹部）开手术菜单。</summary>
+    [MedicalUse("multitool")]
     private static void MultiToolUseAction(Body body, Item item)
     {
         try
@@ -198,88 +155,6 @@ public static class MultiToolItemSystem
             Plugin.Log.LogWarning($"[MultiTool] useAction failed: {ex.Message}");
         }
     }
-
-    #region Helper Methods
-
-    private static ItemInfo CreateFallbackItemInfo()
-    {
-        var info = new ItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "medical",
-            usable = false,
-            usableOnLimb = true,
-            usableWithLMB = false,
-            combineable = true,
-            destroyAtZeroCondition = true,
-            scaleWeightWithCondition = false,
-            weight = 1.5f,
-            value = 20,
-            tags = "medicine,medical,surgery,combine,craft",
-            useLimbAction = MultiToolLimbAction
-        };
-        info.SetTags();
-        return info;
-    }
-
-    private static ItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-
-        var clone = new ItemInfo
-        {
-            fullName = source.fullName,
-            description = source.description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = source.usableOnLimb,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = source.useLimbAction,
-            destroyAtZeroCondition = source.destroyAtZeroCondition,
-            weight = source.weight,
-            scaleWeightWithCondition = source.scaleWeightWithCondition,
-            onlyHoldInHands = source.onlyHoldInHands,
-            autoAttack = source.autoAttack,
-            usableWithLMB = source.usableWithLMB,
-            wearable = source.wearable,
-            wearableCanBeHeld = source.wearableCanBeHeld,
-            desiredWearLimb = source.desiredWearLimb,
-            wearSlotId = source.wearSlotId,
-            wearableArmor = source.wearableArmor,
-            wearableIsolation = source.wearableIsolation,
-            wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-            jumpHeightMultChange = source.jumpHeightMultChange,
-            combineable = source.combineable,
-            ignoreDepression = source.ignoreDepression,
-            value = source.value,
-            wearableVisualOffset = source.wearableVisualOffset,
-            tags = source.tags,
-            decayInfo = source.decayInfo,
-            decayMinutes = source.decayMinutes,
-            rec = new Recognition(6),
-            qualities = source.qualities
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static string MergeTags(string existing, string additions)
-    {
-        if (string.IsNullOrWhiteSpace(existing)) return additions;
-        var merged = existing;
-        foreach (var tag in additions.Split(','))
-        {
-            var t = tag.Trim();
-            if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                merged += "," + t;
-        }
-        return merged;
-    }
-
-    #endregion
 
     #region Icon
 
@@ -407,7 +282,7 @@ public static class MultiToolItemSystem
             if (!icons.ContainsKey(ItemKey))
                 icons[ItemKey] = icon;
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     #endregion
@@ -442,6 +317,4 @@ public static class MultiToolHoverPatch
         HoverDescriptionHelper.StripEffectsWhenNotExpanded(ref __result);
     }
 }
-
-
 

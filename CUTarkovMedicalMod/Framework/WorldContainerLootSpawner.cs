@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using HarmonyLib;
 using UnityEngine;
 
@@ -33,54 +34,21 @@ public static class WorldContainerLootSpawner
 {
     private static readonly HashSet<int> _processed = new();
 
-    /// <summary>针剂权重表（仅医疗箱）</summary>
+    /// <summary>
+    /// 针剂/药品权重表——由唯一物品表 Core.MedicalItems 派生，
+    /// 不再在本文件手写第二、第三份 id 清单。
+    /// </summary>
     internal static readonly (string itemKey, int weight)[] WeightedStims =
-    {
-        (EtgCItemSystem.EtgItemKey, 3),
-        (BluebloodItemSystem.ItemKey, 5),
-        (MildronateItemSystem.ItemKey, 7),
-        (MorphineItemSystem.ItemKey, 9),
-        (MuleItemSystem.ItemKey, 5),
-        (ObdolbosItemSystem.ItemKey, 6),
-        (Obdolbos2ItemSystem.ItemKey, 7),
-        (R1EItemSystem.ItemKey, 5),
-        (TrimadolItemSystem.ItemKey, 5),
-        (PnbItemSystem.ItemKey, 9),
-        (PropitalItemSystem.ItemKey, 6),
-        (Sj1ItemSystem.ItemKey, 8),
-        (SJ6ItemSystem.ItemKey, 7),
-        (Sj9ItemSystem.ItemKey, 5),
-        (SJ12ItemSystem.ItemKey, 7),
-        (TwoATwoBTGItemSystem.ItemKey, 6),
-        (Xtg12ItemSystem.ItemKey, 6),
-        (ZagustinItemSystem.ItemKey, 3),
-        (AdrenalineItemSystem.ItemKey, 4),
-        (P22ItemSystem.ItemKey, 5),
-        (ThreeBTGItemSystem.ItemKey, 7),
-    };
+        Core.MedicalItems.All
+            .Where(s => s.LootGroup == "stim")
+            .Select(s => (s.Id, s.LootWeight))
+            .ToArray();
 
-    /// <summary>药品权重表（医疗箱、物资箱、尸体）</summary>
     private static readonly (string itemKey, int weight)[] WeightedMedicines =
-    {
-        (AI2ItemSystem.ItemKey, 8),
-        (GoldenStarItemSystem.ItemKey, 10),
-        (VaselineItemSystem.ItemKey, 14),
-        (LibatineItemSystem.ItemKey, 11),
-        (IbuprofenItemSystem.ItemKey, 10),
-        (GrizzlyKitItemSystem.ItemKey, 4),
-        (AfakKitItemSystem.ItemKey, 6),
-        (IfakKitItemSystem.ItemKey, 10),
-        (SalewaKitItemSystem.ItemKey, 8),
-        (MultiToolItemSystem.ItemKey, 2),
-        (CmsKitItemSystem.ItemKey, 4),
-        (AluSplintItemSystem.ItemKey, 6),
-        (TigzresqItemSystem.ItemKey, 4),
-        (H2O2ItemSystem.ItemKey, 8),
-        (MultivitaminItemSystem.ItemKey, 10),
-        (AquapepsItemSystem.ItemKey, 10),
-        (OrganSupportItems.LiverId, 7),
-        (OrganSupportItems.KidneyId, 7),
-    };
+        Core.MedicalItems.All
+            .Where(s => s.LootGroup == "medicine")
+            .Select(s => (s.Id, s.LootWeight))
+            .ToArray();
 
     internal static int TotalStimWeight { get; }
     private static readonly int TotalMedicineWeight;
@@ -113,6 +81,8 @@ public static class WorldContainerLootSpawner
 
         int instanceId = __instance.GetInstanceID();
         if (_processed.Contains(instanceId)) return;
+        // 上限保护：跨层/跨存档不让进程级 HashSet 无限增长。
+        if (_processed.Count > 2048) _processed.Clear();
         _processed.Add(instanceId);
 
         string goName = __instance.gameObject.name.ToLowerInvariant();

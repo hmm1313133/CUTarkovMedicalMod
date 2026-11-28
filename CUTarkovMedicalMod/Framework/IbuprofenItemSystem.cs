@@ -4,10 +4,9 @@ using System.IO;
 using System.Reflection;
 using BepInEx;
 using CUCoreLib.Data;
-using CUCoreLib.Registries;
 using HarmonyLib;
 using UnityEngine;
-using UnityEngine.Networking;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -80,8 +79,6 @@ public static class IbuprofenItemSystem
     {
         if (!IsIbuprofenRequest(request)) return;
 
-        EnsureRegisteredInItemTable();
-        EnsureLiquidRegistered();
         InjectMoodleIcon();
 
         item.id = ItemKey;
@@ -125,73 +122,13 @@ public static class IbuprofenItemSystem
         Plugin.Log.LogInfo($"[Ibuprofen] Configured spawned item '{ItemKey}' (condition={item.condition}).");
     }
 
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            EnsureLiquidRegistered();
-
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as System.Collections.IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            LiquidItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "ModStim";
-            clone.weight = 0.3f;
-            clone.value = 8;
-            clone.usable = true;
-            clone.usableOnLimb = false;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = false;
-            clone.tags = MergeTags(clone.tags, "drug,medicine,medical,stim,combine,craft");
-            clone.SetTags();
-
-            clone.capacity = TotalMl;
-            clone.autoFill = false;
-            clone.defaultContents = new List<LiquidStack>
-            {
-                new LiquidStack(LiquidId, TotalMl)
-            };
-
-            clone.useAction = IbuprofenUseAction;
-            clone.useLimbAction = null;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered Ibuprofen ItemInfo with custom useAction delegate.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register Ibuprofen: {ex.Message}");
-            return false;
-        }
-    }
-
+    [MedicalUse("ibuprofen")]
     private static void IbuprofenUseAction(Body body, Item item)
     {
         if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         try
         {
-            EnsureLiquidRegistered();
-
             var wat = item.GetComponent<WaterContainerItem>();
             if (wat == null)
             {
@@ -230,32 +167,25 @@ public static class IbuprofenItemSystem
             if (_cachedUseSound != null)
                 Sound.Play(_cachedUseSound, item.transform.position, true);
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     #region Liquid Registration
 
-    private static void EnsureLiquidRegistered()
+    [MedicalLiquid("ibuprofen_liquid")]
+    public static CUCoreLib.Data.CustomLiquidInfo BuildLiquidInfo()
     {
-        // 注册液体数据（通过 CUCoreLib 支持多人网络同步）
-        if (!Liquids.Registry.ContainsKey(LiquidId))
+        var info = new CustomLiquidInfo
         {
-            LiquidRegistry.Register(LiquidId, new CustomLiquidInfo
-            {
-                name = "Ibuprofen",
-                color = SilverColor,
-                valuePerLiter = 80f,
-                injectable = false,
-                injectionSickness = 0f,
-                healthUsable = false,
-            });
-            Plugin.Log.LogInfo($"[Ibuprofen] Registered custom liquid '{LiquidId}' in Liquids.Registry.");
-        }
+            name = "Ibuprofen",
+            color = SilverColor,
+            valuePerLiter = 80f,
+            injectable = false,
+            injectionSickness = 0f,
+            healthUsable = false,
+        };
 
-        // 每次都重设回调——CUCoreLib 的 ApplyNetworkSnapshot 会在网络同步时
-        // 用无回调的 LiquidType 覆盖 Liquids.Registry，导致 onDrink 变空。
-        var lt = Liquids.Registry[LiquidId];
-        lt.onDrink = delegate(float ml, Body body)
+        info.onDrink = delegate(float ml, Body body)
             {
                 if (body == null) return;
 
@@ -274,97 +204,8 @@ public static class IbuprofenItemSystem
 
                 Plugin.Log.LogInfo($"[Ibuprofen] Effects applied: immunity+100 for {ImmunityDuration}s, sepsis-20, happiness-{HappinessCost}.");
             };
-    }
 
-    #endregion
-
-    #region Helper Methods
-
-    private static LiquidItemInfo CreateFallbackItemInfo()
-    {
-        var info = new LiquidItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "ModStim",
-            usable = true,
-            usableOnLimb = false,
-            usableWithLMB = false,
-            combineable = true,
-            destroyAtZeroCondition = true,
-            scaleWeightWithCondition = false,
-            weight = 0.3f,
-            value = 8,
-            tags = "drug,medicine,medical,stim,combine,craft",
-            useAction = IbuprofenUseAction,
-            capacity = TotalMl,
-            autoFill = false,
-            defaultContents = new List<LiquidStack>
-            {
-                new LiquidStack(LiquidId, TotalMl)
-            }
-        };
-        info.SetTags();
         return info;
-    }
-
-    private static LiquidItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-
-        var clone = new LiquidItemInfo
-        {
-            fullName = source.fullName,
-            description = source.description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = source.usableOnLimb,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = source.useLimbAction,
-            destroyAtZeroCondition = source.destroyAtZeroCondition,
-            weight = source.weight,
-            scaleWeightWithCondition = source.scaleWeightWithCondition,
-            onlyHoldInHands = source.onlyHoldInHands,
-            autoAttack = source.autoAttack,
-            usableWithLMB = source.usableWithLMB,
-            wearable = source.wearable,
-            wearableCanBeHeld = source.wearableCanBeHeld,
-            desiredWearLimb = source.desiredWearLimb,
-            wearSlotId = source.wearSlotId,
-            wearableArmor = source.wearableArmor,
-            wearableIsolation = source.wearableIsolation,
-            wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-            jumpHeightMultChange = source.jumpHeightMultChange,
-            combineable = source.combineable,
-            ignoreDepression = source.ignoreDepression,
-            value = source.value,
-            wearableVisualOffset = source.wearableVisualOffset,
-            tags = source.tags,
-            decayInfo = source.decayInfo,
-            decayMinutes = source.decayMinutes,
-            rec = new Recognition(8),
-            qualities = source.qualities,
-            capacity = (source is LiquidItemInfo li) ? li.capacity : TotalMl,
-            autoFill = (source is LiquidItemInfo li2) ? li2.autoFill : false,
-            defaultContents = new List<LiquidStack>()
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static string MergeTags(string existing, string additions)
-    {
-        if (string.IsNullOrWhiteSpace(existing)) return additions;
-        var merged = existing;
-        foreach (var tag in additions.Split(','))
-        {
-            var t = tag.Trim();
-            if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                merged += "," + t;
-        }
-        return merged;
     }
 
     #endregion
@@ -448,7 +289,7 @@ public static class IbuprofenItemSystem
             if (!icons.ContainsKey(ItemKey))
                 icons[ItemKey] = icon;
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     #endregion
@@ -469,8 +310,13 @@ public sealed class IbuprofenItemMarker : MonoBehaviour
 /// 效果：1分钟内感染减少到10%（降低90%）；第7/10分钟各有10%概率呕吐；7分钟后清除免疫力。
 /// 过量副作用已移除：不再触发疼痛/肌肉/大脑完整度惩罚。
 /// </summary>
-public sealed class IbuprofenEffectController : MonoBehaviour
+[MedicalEffect("ibuprofen")]
+public sealed class IbuprofenEffectController : MonoBehaviour, IMedicalEffectController
 {
+    public string EffectId => "ibuprofen";
+    public Newtonsoft.Json.Linq.JObject CaptureState() => CUTarkovMedicalMod.Core.MedicalStateSerializer.Capture(this);
+    public void RestoreState(Newtonsoft.Json.Linq.JObject state) => CUTarkovMedicalMod.Core.MedicalStateSerializer.Restore(this, state);
+    public void ActivateOrRefresh() => Activate();
     private Body? _body;
     private float _timer;
 

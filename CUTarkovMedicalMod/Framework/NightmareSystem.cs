@@ -430,91 +430,20 @@ public static class NightmareSettings
 {
     public const string SettingName = "cutarkovmedical.nightmare";
 
-    private static bool _registered;
     private static bool _localeInjected;
 
     /// <summary>
-    /// Harmony Postfix on Settings.EnsureLoaded。
-    /// 如果 EnsureLoaded 在我们之后被调用（比如首次打开设置菜单），这里捕获并注册。
+    /// v0.5：设置项统一由 Core.MedicalConfig 通过 CUCoreLib ModOptionsRegistry 注册，
+    /// 官方负责菜单、本地化、存档与联机同步。这里不再 patch Settings.EnsureLoaded /
+    /// DefaultSettings，也不再每帧轮询 Tick 或手动 Add SettingBool。
     /// </summary>
-    [HarmonyPatch(typeof(Settings), nameof(Settings.EnsureLoaded))]
-    [HarmonyPostfix]
-    public static void EnsureLoaded_Postfix()
-    {
-        TryRegister();
-    }
-
-    /// <summary>
-    /// Plugin.Update 每帧调用，一旦注册成功则停止。
-    /// 确保在 Settings.settings 初始化后注册（走 MergeIntoLoadedSettings 直接 Add 路径）。
-    /// </summary>
+    /// <summary>注入选项翻译（只做一次；Locale 未就绪时由 Tick 重试）。</summary>
     public static void Tick()
     {
-        if (!_registered)
-            TryRegister();
-        else if (!_localeInjected)
-            InjectLocale(); // 注册成功后仍尝试注入翻译（语言加载后生效，注入成功后停止）
+        if (!_localeInjected) InjectLocale();
     }
 
-    /// <summary>
-    /// 首次尝试注册（Plugin.Awake 调用）。
-    /// </summary>
-    public static void RegisterSettings()
-    {
-        TryRegister();
-    }
-
-    private static void TryRegister()
-    {
-        if (_registered) return;
-
-        try
-        {
-            // 方式1：ModOptionsRegistry.Register（负责进 RegisteredOptions，用于存档/网络同步）。
-            // 注意：首次调用成功后 RegisteredOptions 已有该选项，后续重复调用会返回 false（duplicate），
-            // 但这不影响我们手动 Add 到 Settings.settings。
-            var option = CUCoreLib.Data.ModOptionDefinition.Bool(
-                SettingName,
-                I18n.Tr("nightmare.setting_name"),
-                I18n.Tr("nightmare.setting_desc"),
-                Setting.SettingCategory.Game,
-                true, // 默认开启
-                value => NightmareSystem.Enabled = value);
-            CUCoreLib.Registries.ModOptionsRegistry.Register(option);
-
-            // Settings 未就绪时等待（EnsureLoaded_Postfix / Tick 会在就绪后重试）
-            if (Settings.settings == null)
-            {
-                Plugin.Log.LogInfo("[Nightmare] Settings not loaded yet; will register on EnsureLoaded.");
-                return;
-            }
-
-            // 方式2：直接手动 Add SettingBool 到 Settings.settings（绕开 MergeIntoLoadedSettings 时机问题）。
-            // 无论 Register 是否 duplicate，只要 Settings.settings 就绪且不含该选项，就确保加入。
-            bool exists = Settings.settings.Any(s => s.name == SettingName);
-            if (!exists)
-            {
-                var setting = new SettingBool
-                {
-                    name = SettingName,
-                    value = true, // 默认开启
-                    category = Setting.SettingCategory.Game,
-                };
-                setting.apply = () => NightmareSystem.Enabled = setting.value;
-                Settings.settings.Add(setting);
-                setting.Apply();
-                Plugin.Log.LogInfo("[Nightmare] Manually added SettingBool to Settings.settings.");
-            }
-
-            _registered = true;
-            InjectLocale(); // 注入设置选项中英文翻译
-            Plugin.Log.LogInfo("[Nightmare] Registered 'cutarkovmedical.nightmare' toggle (Game tab).");
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogError($"[Nightmare] CUCoreLib settings registration failed: {ex.Message}");
-        }
-    }
+    public static void RegisterSettings() => Tick();
 
     /// <summary>
     /// 把噩梦开关的中英文翻译写入 Locale.currentLang.other，
@@ -526,8 +455,7 @@ public static class NightmareSettings
         {
             if (Locale.currentLang == null)
             {
-                Plugin.Log.LogInfo("[Nightmare] Locale not loaded yet; will inject on next Tick.");
-                return;
+                return; // Locale 未就绪，Tick 下一帧重试
             }
 
             bool isChinese = IsChineseLanguage(Locale.currentLangName);

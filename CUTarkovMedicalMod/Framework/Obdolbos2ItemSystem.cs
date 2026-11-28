@@ -1,11 +1,11 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -30,8 +30,6 @@ public static class Obdolbos2ItemSystem
     public static void ConfigureSpawnedItem(Item item, MedicalGrantRequest request)
     {
         if (!IsObdolbos2Request(request)) return;
-
-        EnsureRegisteredInItemTable();
 
         item.id = ItemKey;
         item.SetCondition(1f);
@@ -60,63 +58,7 @@ public static class Obdolbos2ItemSystem
         }
     }
 
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            ItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "ModStim";
-            clone.weight = 0.1f;
-            clone.value = 15;
-            clone.usable = true;
-            clone.usableOnLimb = false;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = false;
-            clone.tags = MergeTags(clone.tags, "drug,medicine,medical,stim,combine,craft");
-            clone.SetTags();
-
-            var useMethod = typeof(Obdolbos2ItemSystem).GetMethod(
-                nameof(Obdolbos2UseAction),
-                BindingFlags.Static | BindingFlags.NonPublic);
-            if (useMethod != null)
-            {
-                clone.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                    typeof(ItemInfo.Use), useMethod);
-            }
-            clone.useLimbAction = null;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered Obdolbos 2 ItemInfo with custom useAction delegate.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register Obdolbos 2: {ex.Message}");
-            return false;
-        }
-    }
-
+    [MedicalUse("obdolbos2")]
     private static void Obdolbos2UseAction(Body body, Item item)
     {
         if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
@@ -124,64 +66,12 @@ public static class Obdolbos2ItemSystem
         InjectorSound.Play();
         Plugin.Log.LogInfo("Obdolbos 2 useAction invoked by game native system.");
         Obdolbos2EffectController.Attach(body).ActivateOrRefresh();
-        try { body.DropItem(item); } catch { }
+        try { body.DropItem(item); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
         UnityEngine.Object.Destroy(item.gameObject);
         Plugin.Log.LogInfo("Applied Obdolbos 2: permanent stats + stamina debuff + delayed drain.");
     }
 
     #region Helper Methods
-
-    private static ItemInfo CreateFallbackItemInfo()
-    {
-        var info = new ItemInfo
-        {
-            fullName = DisplayName, description = Description,
-            category = "ModStim", usable = true, usableOnLimb = false,
-            usableWithLMB = false, combineable = true,
-            destroyAtZeroCondition = true, scaleWeightWithCondition = false,
-            weight = 0.1f, value = 15, tags = "drug,medicine,medical,stim,combine,craft"
-        };
-        info.SetTags();
-        var useMethod = typeof(Obdolbos2ItemSystem).GetMethod(nameof(Obdolbos2UseAction), BindingFlags.Static | BindingFlags.NonPublic);
-        if (useMethod != null) info.useAction = (ItemInfo.Use)Delegate.CreateDelegate(typeof(ItemInfo.Use), useMethod);
-        return info;
-    }
-
-    private static ItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-        var clone = new ItemInfo
-        {
-            fullName = source.fullName, description = source.description, category = source.category,
-            slotRotation = source.slotRotation, usable = source.usable, usableOnLimb = source.usableOnLimb,
-            rotSpeed = source.rotSpeed, useAction = source.useAction, useLimbAction = source.useLimbAction,
-            destroyAtZeroCondition = source.destroyAtZeroCondition, weight = source.weight,
-            scaleWeightWithCondition = source.scaleWeightWithCondition, onlyHoldInHands = source.onlyHoldInHands,
-            autoAttack = source.autoAttack, usableWithLMB = source.usableWithLMB, wearable = source.wearable,
-            wearableCanBeHeld = source.wearableCanBeHeld, desiredWearLimb = source.desiredWearLimb,
-            wearSlotId = source.wearSlotId, wearableArmor = source.wearableArmor, wearableIsolation = source.wearableIsolation,
-            wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-            jumpHeightMultChange = source.jumpHeightMultChange, combineable = source.combineable,
-            ignoreDepression = source.ignoreDepression, value = source.value,
-            wearableVisualOffset = source.wearableVisualOffset, tags = source.tags,
-            decayInfo = source.decayInfo, decayMinutes = source.decayMinutes, rec = new Recognition(13), qualities = source.qualities
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static string MergeTags(string existing, string additions)
-    {
-        if (string.IsNullOrWhiteSpace(existing)) return additions;
-        var merged = existing;
-        foreach (var tag in additions.Split(','))
-        {
-            var t = tag.Trim();
-            if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                merged += "," + t;
-        }
-        return merged;
-    }
 
     internal static Sprite? TryLoadIcon()
     {
@@ -236,8 +126,12 @@ public sealed class Obdolbos2ItemMarker : MonoBehaviour
 /// 持续（1800s / 30min）：耐力恢复 -20%，最大耐力 -20%。
 /// 副作用（延迟 300s，持续 300s / 5min）：每秒 -0.1 饱食/水分，头部/胸部 -0.5 肌肉/秒。
 /// </summary>
-public sealed class Obdolbos2EffectController : MonoBehaviour
+[MedicalEffect("obdolbos2")]
+public sealed class Obdolbos2EffectController : MonoBehaviour, IMedicalEffectController
 {
+    public string EffectId => "obdolbos2";
+    public Newtonsoft.Json.Linq.JObject CaptureState() => CUTarkovMedicalMod.Core.MedicalStateSerializer.Capture(this);
+    public void RestoreState(Newtonsoft.Json.Linq.JObject state) => CUTarkovMedicalMod.Core.MedicalStateSerializer.Restore(this, state);
     internal const float ActivationDelay = 1f;
     internal const float BuffDuration = 1800f;              // 30 分钟
     internal const float SideEffectDelay = 300f;            // 5 分钟延迟
@@ -349,7 +243,7 @@ public sealed class Obdolbos2EffectController : MonoBehaviour
                     _body.stamina -= naturalRecovery * StaminaRecoveryPenalty;
                 }
             }
-            catch { }
+            catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
 
             // ===== 最大耐力 -20% =====
             try
@@ -358,7 +252,7 @@ public sealed class Obdolbos2EffectController : MonoBehaviour
                 if (_body.stamina > cap)
                     _body.stamina = cap;
             }
-            catch { }
+            catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
         }
 
         // ===== 副作用阶段 =====
@@ -455,7 +349,7 @@ public sealed class Obdolbos2EffectController : MonoBehaviour
             _body.hunger = Mathf.Max(0f, _body.hunger - FoodWaterDrainPerSec);
             _body.thirst = Mathf.Max(0f, _body.thirst - FoodWaterDrainPerSec);
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     private void DrainMuscle()
@@ -474,7 +368,7 @@ public sealed class Obdolbos2EffectController : MonoBehaviour
                 }
             }
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     private void Cleanup()

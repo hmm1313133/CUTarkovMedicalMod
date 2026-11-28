@@ -1,142 +1,113 @@
 using System;
-using CUCoreLib.Networking;
+using CUTarkovMedicalMod.Core;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 namespace CUTarkovMedicalMod.Framework;
 
 /// <summary>
-/// 多人器官修复：治疗者完成注射/缝合后，由服务器执行器官修复与皮肤收尾。
-/// 服务器校验目标肢体后调用 OrganFunctionState.Repair，并同步失败惩罚。
+/// 多人器官修复：治疗者完成注射/缝合后，由服务器执行器官修复与失败惩罚。
+/// v0.5：统一走 <see cref="MedicalSync"/> 的单一 SyncEnvelope 通道；
+/// 主机侧本地执行由 Submit 自动完成；缺失的智力字段不再默认放行（防伪造）。
 /// </summary>
 internal static class OrganRepairSync
 {
-    private const string Channel = "cutarkov.organ.repair";
-    private static bool _installed;
+    private const string Kind = "organ.repair";
 
     internal static void Install()
     {
-        if (_installed) return;
-        try
-        {
-            MultiplayerApi.RegisterServerHandler(Channel, OnRepairRequest);
-            _installed = true;
-            Plugin.Log?.LogInfo("[OrganRepairSync] server handler registered.");
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log?.LogWarning($"[OrganRepairSync] Install failed: {ex.Message}");
-        }
+        MedicalSync.RegisterKind(Kind, serverHandler: OnRepairRequest);
     }
 
-    /// <summary>注射完成：服务器修复器官。</summary>
-    internal static void RequestRepair(Limb limb, bool liver)
-    {
+    internal static void RequestRepair(Limb limb, bool liver) =>
         Send(limb, new JObject
         {
             ["liver"] = liver,
             ["int"] = PlayerCamera.main != null && PlayerCamera.main.body?.skills != null
-                ? PlayerCamera.main.body.skills.INT : 0
+                ? PlayerCamera.main.body.skills.INT : 0,
         }, "repair");
-    }
 
-    /// <summary>缝合完成：服务器止住出血并把皮肤恢复到 85。</summary>
-    internal static void RequestFinalize(Limb limb, bool liver)
-    {
-        Send(limb, new JObject
-        {
-            ["liver"] = liver,
-            ["finalize"] = true
-        }, "finalize");
-    }
+    internal static void RequestFinalize(Limb limb, bool liver) =>
+        Send(limb, new JObject { ["liver"] = liver, ["finalize"] = true }, "finalize");
 
-    /// <summary>手术失败：服务器同步出血/疼痛/皮肤/破片惩罚。</summary>
-    internal static void RequestFailure(Limb limb, float bleed, float pain, float skin, bool shrapnel)
-    {
+    internal static void RequestFailure(Limb limb, float bleed, float pain, float skin, bool shrapnel) =>
         Send(limb, new JObject
         {
             ["failed"] = true,
             ["bleed"] = bleed,
             ["pain"] = pain,
             ["skin"] = skin,
-            ["shrapnel"] = shrapnel
+            ["shrapnel"] = shrapnel,
         }, "failure");
-    }
 
     private static void Send(Limb limb, JObject extra, string what)
     {
         try
         {
-            if (limb?.body == null) return;
-            var pid = GetPidForBody(limb.body);
-            if (string.IsNullOrEmpty(pid))
-            {
-                Plugin.Log?.LogWarning($"[OrganRepairSync] no persistent id for target body; cannot send {what}.");
-                return;
-            }
-
+            if (limb == null || limb.body == null) return;
+            var pid = GetPidForBody(limb.body) ?? "";
             int limbIndex = Array.IndexOf(limb.body.limbs, limb);
             if (limbIndex < 0) return;
 
             extra["pid"] = pid;
             extra["limbIndex"] = limbIndex;
-            MultiplayerApi.SendToServer(Channel, extra);
-            Plugin.Log?.LogInfo($"[OrganRepairSync] sent {what} at limb {limbIndex} for {pid}.");
+            MedicalSync.Submit(Kind, extra, pid);
+            Plugin.Log?.LogInfo($"[OrganRepairSync] submitted {what} at limb {limbIndex} for '{pid}'.");
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[OrganRepairSync] Send {what} failed: {ex.Message}");
+            Plugin.Log.LogWarning($"[OrganRepairSync] Send {what} failed: {ex.Message}");
         }
     }
 
-    private static JToken? OnRepairRequest(JToken payload)
+    private static JObject OnRepairRequest(JObject payload)
     {
         try
         {
-            string pid = payload["pid"]?.Value<string>() ?? "";
-            int limbIndex = payload["limbIndex"]?.Value<int>() ?? -1;
-            bool liver = payload["liver"]?.Value<bool>() ?? false;
-            bool finalize = payload["finalize"]?.Value<bool>() ?? false;
-            bool failed = payload["failed"]?.Value<bool>() ?? false;
-            if (string.IsNullOrEmpty(pid) || limbIndex < 0) return null;
+            if (!MedicalExecution.IsAuthority) return new JObject();
 
-            var body = FindBodyByPid(pid);
-            if (body == null || body.limbs == null || limbIndex >= body.limbs.Length) return null;
+            var pid = payload.Value<string>("pid") ?? "";
+            int limbIndex = payload.Value<int?>("limbIndex") ?? -1;
+            bool liver = payload.Value<bool?>("liver") ?? false;
+            bool finalize = payload.Value<bool?>("finalize") ?? false;
+            bool failed = payload.Value<bool?>("failed") ?? false;
+            if (limbIndex < 0) return new JObject();
+
+            var body = string.IsNullOrEmpty(pid)
+                ? null
+                : EffectSyncNetwork.FindBodyByPid(pid!);
+            if (body == null || body.limbs == null || limbIndex >= body.limbs.Length) return new JObject();
 
             var limb = body.limbs[limbIndex];
-            if (limb == null || !limb.isAbdomen) return null;
+            if (limb == null || !limb.isAbdomen) return new JObject();
 
             if (failed)
             {
-                float bleed = payload["bleed"]?.Value<float>() ?? 0f;
-                float pain = payload["pain"]?.Value<float>() ?? 0f;
-                float skin = payload["skin"]?.Value<float>() ?? 0f;
-                bool shrapnel = payload["shrapnel"]?.Value<bool>() ?? false;
-                limb.bleedAmount += bleed;
-                limb.pain += pain;
-                limb.skinHealth = Mathf.Max(0f, limb.skinHealth - skin);
-                if (shrapnel) limb.shrapnel = Mathf.Max(limb.shrapnel, 1);
-                Plugin.Log?.LogInfo($"[OrganRepairSync] server applied failure on {pid} limb {limbIndex}.");
-                return null;
+                limb.bleedAmount += payload.Value<float?>("bleed") ?? 0f;
+                limb.pain += payload.Value<float?>("pain") ?? 0f;
+                limb.skinHealth = Mathf.Max(0f, limb.skinHealth - (payload.Value<float?>("skin") ?? 0f));
+                if (payload.Value<bool?>("shrapnel") ?? false)
+                    limb.shrapnel = Mathf.Max(limb.shrapnel, 1);
+                return new JObject();
             }
 
-            // 主机侧校验：器官必须真的处于衰竭状态，且操刀者智力达标（防伪造请求）
+            // 主机侧校验：器官必须真的处于衰竭状态，且操刀者智力达标。
             var organState = OrganFunctionState.Get(body);
             float integrity = liver ? organState.LiverIntegrity : organState.KidneyIntegrity;
             float threshold = liver ? OrganFunctionState.LiverFailureThreshold
                                     : OrganFunctionState.KidneyFailureThreshold;
             if (integrity >= threshold)
             {
-                Plugin.Log?.LogWarning($"[OrganRepairSync] reject: {pid} organ not failing " +
-                                       $"(liver={liver}, integrity={integrity:0}).");
-                return null;
+                Plugin.Log.LogWarning($"[OrganRepairSync] reject: organ not failing (liver={liver}).");
+                return new JObject();
             }
 
-            int surgeonInt = payload["int"]?.Value<int>() ?? 99;   // 旧客户端没带就放行
+            // 缺 int 字段一律拒绝（旧实现 ?? 99 放行，属于可伪造漏洞）。
+            int surgeonInt = payload.Value<int?>("int") ?? 0;
             if (surgeonInt <= OrganSurgeryGate.MinIntellect)
             {
-                Plugin.Log?.LogWarning($"[OrganRepairSync] reject: surgeon INT={surgeonInt} too low.");
-                return null;
+                Plugin.Log.LogWarning($"[OrganRepairSync] reject: surgeon INT={surgeonInt} too low.");
+                return new JObject();
             }
 
             organState.Repair(liver);
@@ -145,25 +116,13 @@ internal static class OrganRepairSync
                 limb.skinHealth = Mathf.Max(limb.skinHealth, 85f);
                 limb.bleedAmount = 0f;
             }
-            Plugin.Log?.LogInfo($"[OrganRepairSync] server repaired liver={liver} finalize={finalize} on {pid} limb {limbIndex}.");
+            Plugin.Log?.LogInfo($"[OrganRepairSync] repaired liver={liver} finalize={finalize} on '{pid}'.");
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[OrganRepairSync] OnRepairRequest failed: {ex.Message}");
+            Plugin.Log.LogWarning($"[OrganRepairSync] server apply failed: {ex.Message}");
         }
-        return null;
-    }
-
-    private static Body? FindBodyByPid(string pid)
-    {
-        var dict = EffectBackup.GetBodyToPlayerDict();
-        if (dict == null) return null;
-        foreach (var entry in dict)
-        {
-            var p = EffectBackup.InvokeGetPersistentId(entry.Value);
-            if (p == pid) return entry.Key;
-        }
-        return null;
+        return new JObject();
     }
 
     private static string? GetPidForBody(Body body)
@@ -171,11 +130,13 @@ internal static class OrganRepairSync
         try
         {
             var dict = EffectBackup.GetBodyToPlayerDict();
-            if (dict == null) return null;
             if (dict.TryGetValue(body, out var plr))
                 return EffectBackup.InvokeGetPersistentId(plr);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning($"[OrganRepairSync] pid lookup failed: {ex.Message}");
+        }
         return null;
     }
 }

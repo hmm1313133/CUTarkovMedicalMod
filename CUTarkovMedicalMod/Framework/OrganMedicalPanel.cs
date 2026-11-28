@@ -201,7 +201,7 @@ internal static class OrganMedicalPanel
                 $"parent={RectInfo(view.sickText.transform.parent as RectTransform)} " +
                 $"fontSize={view.sickText.fontSize:0.#}");
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     private static string RectInfo(RectTransform? rect)

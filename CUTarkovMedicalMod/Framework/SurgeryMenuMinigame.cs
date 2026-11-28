@@ -97,9 +97,9 @@ internal sealed class SurgeryMenuMinigame : Minigame
         string partName = _limb != null ? _limb.fullName : "";
         SetGuideText(string.Format(I18n.Tr("surgery.menu.title"), partName));
 
-        bool abdomen = _limb.isAbdomen;
+        bool abdomen = _limb != null && _limb.isAbdomen;
         bool liverFail = false, kidneyFail = false;
-        if (abdomen && _limb.body != null)
+        if (abdomen && _limb != null && _limb.body != null)
         {
             var state = OrganFunctionState.Get(_limb.body);
             liverFail = state.LiverIntegrity < OrganFunctionState.LiverFailureThreshold;
@@ -195,7 +195,7 @@ internal sealed class SurgeryMenuMinigame : Minigame
     }
 
     /// <summary>关闭菜单，下一帧启动原版小游戏。</summary>
-    private void LaunchVanilla(System.Func<Limb, Minigame> factory, Item item = null)
+    private void LaunchVanilla(System.Func<Limb, Minigame> factory, Item? item = null)
     {
         var limb = _limb;
         var host = Minigame.game;
@@ -204,7 +204,7 @@ internal sealed class SurgeryMenuMinigame : Minigame
     }
 
     private static System.Collections.IEnumerator LaunchVanillaNextFrame(Limb limb,
-        System.Func<Limb, Minigame> factory, Item item)
+        System.Func<Limb, Minigame> factory, Item? item)
     {
         yield return null;
         yield return null;
@@ -376,7 +376,7 @@ internal sealed class SurgeryMenuMinigame : Minigame
 
         if (!string.IsNullOrEmpty(iconFile))
         {
-            var iconSprite = SurgeryArt.Get(iconFile);
+            var iconSprite = SurgeryArt.Get(iconFile!);
             if (iconSprite != null)
             {
                 var iconGo = new GameObject("icon", typeof(RectTransform), typeof(Image));
@@ -433,7 +433,7 @@ internal sealed class SurgeryMenuMinigame : Minigame
     private void ApplyGuide()
     {
         string text = !string.IsNullOrEmpty(_guideRaw) ? _guideRaw! : I18n.Tr(_guideKey);
-        try { Minigame.game.guideText.text = text; } catch { }
+        try { Minigame.game.guideText.text = text; } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     private void Alert(string key)

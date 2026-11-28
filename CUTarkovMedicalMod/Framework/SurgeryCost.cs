@@ -54,7 +54,7 @@ internal static class SurgeryCost
         }
         catch (System.Exception ex)
         {
-            Plugin.Log?.LogWarning($"[SurgeryCost] {stage} failed: {ex.Message}");
+            Plugin.Log.LogWarning($"[SurgeryCost] {stage} failed: {ex.Message}");
         }
     }
 }
