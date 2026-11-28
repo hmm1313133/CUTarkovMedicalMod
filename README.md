@@ -371,10 +371,18 @@ git checkout refactor/v0.5.0-cucorelib1.1
 > `vars.targets` 与 `.gitignore` 是工作区既有改动，一并纳入该分支；
 > 其中 `BaseGamePath` 为本机路径，请按上节说明自行调整。
 
-**后续修订**：该分支上另有一次「日志驱动热修复」提交，依据实机 `LogOutput.log` 修复了
-物品被放大 2.5~3.25 倍（`SpriteScale` 误用）、官方 DropPool 小数频率被取整为 0、
-`goldenstar` 效果自检误报三项，并记录了重复 CUCoreLib.dll / 多人存档跳过持久化等部署侧问题。
-详见 [CHANGELOG_v0.5.0.md](Release/CHANGELOG_v0.5.0.md) 的「修订记录」。
+**后续修订**：该分支上另有两次日志驱动修复提交：
+
+- **修订记录 A**（单机日志）：`SpriteScale` 误用导致物品放大、官方 DropPool
+  小数频率被取整为 0、`goldenstar` 效果自检误报。
+- **修订记录 B**（联机双端日志：客户端 1544 行 / 主机 4362 行）：
+  图标 PNG 尺寸不一致导致部分物品仍偏大、跨体治疗时健康面板/物品作用对象
+  错用本地 body、旧 `localHealer` 反射守卫让客户端打不开手术菜单、
+  `SurgeryMenuMinigame` 的 `KeyNotFound` 兜底与堆栈日志。
+  大日志采用「两个子代理并行定向 grep + 主代理关键行交叉验证」读取，不整份载入。
+
+完整证据与待实机复核项见 [CHANGELOG_v0.5.0.md](Release/CHANGELOG_v0.5.0.md)
+的「修订记录 A / B」。
 
 ## 配置项
 

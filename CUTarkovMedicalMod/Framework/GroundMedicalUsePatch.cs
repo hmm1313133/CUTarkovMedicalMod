@@ -40,8 +40,18 @@ internal static class GroundMedicalUsePatch
                 LayerMask.GetMask("Body", "Limb"));
             if (hit == null) return true;
 
+            // 命中的可能是队友的 Body/Limb。旧实现固定对 __instance.body（本地玩家）
+            // 调用 UseItem，跨体拖放时物品会被用在自己身上；这里改用命中对象所属 body。
+            var targetBody = hit.GetComponentInParent<Body>();
+            if (targetBody == null)
+            {
+                var targetLimb = hit.GetComponentInParent<Limb>();
+                if (targetLimb != null) targetBody = targetLimb.body;
+            }
+            targetBody ??= __instance.body;
+
             ConsoleSpawnPatch.ConfigureNetworkItem(item);
-            __instance.body?.UseItem(item);
+            targetBody?.UseItem(item);
             __instance.dragItem = null;
             if (__instance.dragImage != null) __instance.dragImage.enabled = false;
             return false;

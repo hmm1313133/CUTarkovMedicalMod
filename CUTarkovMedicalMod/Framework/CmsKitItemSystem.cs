@@ -101,26 +101,33 @@ public static class CmsKitItemSystem
             var cur = MinigameBase.main != null ? MinigameBase.main.currentMinigame : null;
             Plugin.Log.LogInfo($"[CMS] LimbAction abdomen={limb.isAbdomen} dismembered={limb.dismembered} mp={mp} localHealer={localHealer} currentMinigame={(cur != null ? cur.GetType().Name : "none")}");
 
-            // 多人：服务器端只执行转发后的 useLimbAction，不重复打开菜单
-            if (mp && !localHealer)
-            {
-                Plugin.Log.LogInfo("[CMS] skip surgery menu: not local healer.");
-                return;
-            }
-
+            // v0.5.x：移除旧的 "mp && !localHealer" 守卫。它依赖 Together 私有字段
+            // 反射（last_wounditem_user），在 5.5.5 下客户端恒为 False，客户端因此
+            // 完全打不开手术菜单。新架构是「主机唯一权威 + 客户端发意图」，菜单在
+            // 调用端打开，结算统一由 MedicalSync 交给主机，不再用该反射开关去重。
             if (MinigameBase.main == null)
             {
                 Plugin.Log.LogWarning("[CMS] MinigameBase.main is null; cannot open surgery menu.");
                 return;
             }
 
-            MinigameBase.main.StartMinigame(new SurgeryMenuMinigame(limb, item, true), item);
+            try
+            {
+                MinigameBase.main.StartMinigame(new SurgeryMenuMinigame(limb, item, true), item);
+            }
+            catch (System.Collections.Generic.KeyNotFoundException ex)
+            {
+                // 第三方补丁按自定义 Minigame 类型名查字典会抛 KeyNotFound。
+                // Start() 已执行且 currentMinigame 已设置，UI 实际已创建，不应视为失败。
+                Plugin.Log.LogWarning($"[CMS] StartMinigame KeyNotFound (menu already created): {ex}");
+                if (MinigameBase.main.currentMinigame == null) throw;
+            }
             var now = MinigameBase.main.currentMinigame;
             Plugin.Log.LogInfo($"[CMS] StartMinigame -> currentMinigame={(now != null ? now.GetType().Name : "none")}");
         }
         catch (Exception ex)
         {
-            Plugin.Log.LogWarning($"[CMS] Failed to open surgery menu: {ex.Message}");
+            Plugin.Log.LogWarning($"[CMS] Failed to open surgery menu: {ex}");
         }
     }
 

@@ -42,7 +42,11 @@ internal static class WoundDropFallbackPatch
 
             var mouse = (Vector2)Input.mousePosition;
 
-            var body = __instance.body ?? PlayerCamera.main?.body;
+            // 伤口视图显示的可能是**队友**的身体，而不是本地玩家。
+            // 旧实现固定用 PlayerCamera.main.body（本地），导致联机跨体治疗时
+            // 拿到的是自己的 limb，健康面板显示自己、手术包也用在自己身上。
+            // 优先取 view.body（视图实际展示的 body）。
+            var body = view.body ?? __instance.body ?? PlayerCamera.main?.body;
             if (body?.limbs == null || view.limbImages == null) return true;
 
             // 原版是否已经命中某个肢体图（用于日志对照）

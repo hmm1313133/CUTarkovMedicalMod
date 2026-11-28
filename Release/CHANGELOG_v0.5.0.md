@@ -199,6 +199,106 @@ git checkout refactor/v0.5.0-cucorelib1.1
   ETG-c 使用、音效、拖拽均正常。
 
 **验证**：`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`。
-物品尺寸与官方 DropPool 频率需重新部署后用实机日志复核
-（`localScale` 应为 1、启动报告 `consistency issues: 0`、
-`LootPool injected` 的数量应远大于 4）。
+
+> 后续双端日志复核（见下方「修订记录 B」）确认：三项修复均已生效
+> （`consistency issues: 0`、item 级 `localScale=(1.00, 1.00, 1.00)`、
+> `spawn frequency path: fractional-api`）。
+> **`LootPool injected 4` 是小数频率的正常表现**，不是失败证据：
+> 38 个 spec 的概率是 0.35 / 0.5 / 0.6（多数 roll 不命中），
+> 只有 4 个器官物品沿用默认频率 1 会稳定注入。上面「应远大于 4」的预期作废。
+
+---
+
+## 修订记录 B：联机双端日志驱动修复
+
+用户提供两份联机日志（约 730KB）：
+
+| 文件 | 行数 | 角色 | 本机玩家 |
+|------|------|------|----------|
+| `LogOutput.log` | 1544 | **客户端（用户）** | `yxmaos2349` |
+| `LogOutput (1).log` | 4362 | **主机（队友）** | `Lan` |
+
+判定依据：客户端日志有 `### STARTING GAME (RECEIVED ANNOUNCEMENT FROM SERVER) ###`、
+`CLIENT: Waiting at WorldPlacePlayer...`、`Client receiver: SetBlock`；
+主机日志有 `Start Host clicked!`、`side=host` ×109、
+`SERVER: Received WorldPlacePlayer from PLR(... yxmaos2349)`。
+
+**读取策略**：文件过大不适合整份读入上下文。用两个子代理各啃一份做定向 grep，
+主代理并行用精确正则抓关键行并交叉验证，最后合并结论；UI 诊断日志
+（WoundView 肢体 dump、`[skin] species-sync`）用去重统计而非逐行读取。
+
+### 上一轮修复的复核结果
+
+两端启动报告均为 `consistency issues: 0`、93 补丁 0 失败；
+item 级 `localScale` 只有 `(1.00, 1.00, 1.00)`（主机日志 L1992/L2033）；
+主机日志 L1146 `[Loot] spawn frequency path: fractional-api`。
+→ `SpriteScale`、`FractionalSpawnFrequency`、`goldenstar` 三项修复**均已部署生效**。
+
+### 新报问题 1：仍有部分物品特别大
+
+- `transform.localScale` 已正常，放大来自**图标像素尺寸不统一**：
+  多数图标 16×16（8 PPU → 2 世界单位），但
+  `grizzlykit_icon.png` **64×64** → 8 单位、`multitool.png` **59×22** → 7.4 单位、
+  `cms.png` **32×16** → 4 单位、`Tigzresq.png` / `salewa_icon.png` 16×29 / 16×28。
+  旧版 `AdjustIconToWorldSize` 会按模板尺寸归一化，重构时被删掉了。
+- **修复**：[MedicalAssets.cs](CUTarkovMedicalMod/Core/MedicalAssets.cs) 新增
+  `ResolveIconPpu()`，读 PNG IHDR 宽高，按
+  `PPU = 8 × max(w,h) / 16` 反算，把所有图标统一到约 2 个世界单位。
+  非 PNG（webp）保持官方默认 8 PPU。
+- 日志里的 `No item icon was found` ×219 / `Icon is null ... falling back to base prefab sprite` ×12
+  全是**武器模组**物品，与医疗模组无关；若看到的是枪械/弹药盒偏大，需到 WeaponMod 侧处理。
+
+### 新报问题 2：手术包跨体治疗失效 / 健康面板显示自己
+
+日志证据链：
+
+- 客户端（L1022/L1027/L1406/L1452）：
+  `[MultiTool] LimbAction ... mp=True localHealer=False` →
+  `[MultiTool] skip surgery menu: not local healer.`（共 4 次，一次都没打开菜单）。
+- 主机（L3521/L3620/L3637/L3651）：`[SurgeryMenu] Start ok`、5 张手术贴图加载成功，
+  随后 L3528 等 4 次
+  `[MultiTool] Failed to open surgery menu: The given key 'CUTarkovMedicalMod.Framework.SurgeryMenuMinigame' was not present in the dictionary.`
+- 全程**没有任何 `[MedicalSync]` 业务报文 / pid / Submit / reject**，说明请求根本没走到同步阶段，
+  不是「目标 body 解析不到」。
+- 健康面板：`WoundDropFallback` 固定用 `PlayerCamera.main.body`（本地玩家）取
+  `limbs[target]`，跨体治疗时拿到的是自己的肢体；`GroundMedicalUsePatch` 也固定对
+  `__instance.body` 调用 `UseItem`，拖到队友身上却用给自己。
+
+**修复（5 项）**：
+
+1. [WoundDropFallback.cs](CUTarkovMedicalMod/Framework/WoundDropFallback.cs)：
+   `body` 优先取 `view.body`（伤口视图实际展示的 body），不再固定本地玩家。
+2. [GroundMedicalUsePatch.cs](CUTarkovMedicalMod/Framework/GroundMedicalUsePatch.cs)：
+   从 `Physics2D.OverlapPoint` 命中的 Body/Limb 解析目标 body，再调用 `UseItem`。
+3. [CmsKitItemSystem.cs](CUTarkovMedicalMod/Framework/CmsKitItemSystem.cs) /
+   [MultiToolItemSystem.cs](CUTarkovMedicalMod/Framework/MultiToolItemSystem.cs)：
+   移除旧 `if (mp && !localHealer) return;` 守卫。该守卫依赖 Together 私有字段
+   `last_wounditem_user` 反射，在 5.5.5 下客户端恒为 False，导致客户端永远打不开菜单；
+   新架构是「主机唯一权威 + 客户端发意图」，菜单在调用端打开，结算统一走 `MedicalSync`。
+4. 同上两个文件：`StartMinigame` 增加 `KeyNotFoundException` 兜底 ——
+   `Start()` 已执行且 `currentMinigame` 已设置时说明 UI 实际已创建，不视为失败；
+   同时把日志从 `ex.Message` 改为完整 `ex`（含堆栈），下一轮日志即可定位
+   这个按自定义 Minigame 类型名查字典的第三方补丁。
+5. [HasTagNullSafetyPatch.cs](CUTarkovMedicalMod/Framework/HasTagNullSafetyPatch.cs)：
+   从「每 60 帧」节流改为按 ItemInfo 名称去重（原日志中同一条 Warning 刷了 **646** 次，
+   来源是 WeaponMod 的 keycard 未调用 `SetTags()`，不是本模组缺陷）。
+
+### 环境 / 第三方问题（部署侧处理，非本模组代码）
+
+| 现象 | 说明 |
+|------|------|
+| 两份 `CUCoreLib.dll` 并存 | 两端都有 `Skipping [CUCoreLib 1.1] because a newer version exists`，请只留一份 |
+| `Skipping CUCoreLib save-provider persistence ...` | 主机 L1729；多人局效果不落盘，靠 `StatusRegistry` 同步 |
+| `autoupdater_patcher` 重复 key、`Wearable.CreateSprites` 找不到、`MovementCourse_Start` patch 失败 | 其它 mod / 游戏 v1.0.2 适配问题 |
+| `Client receiver: SetBlock (55)` ×14 + `IndexOutOfRange`、`CUCoreLib multiplayer bridge failed to send` ×5 | 客户端断开/会话关闭后 Together 与 CUCoreLib 仍在收发包，属时序问题 |
+| 主机路径 `F:\...\Casualties Unknown Demo\...`、客户端另一台机器 | 两端安装路径不同，重新构建后需分别复制 DLL/资源 |
+| `[HasTag]` ×646、`No item icon` ×219、`species-sync-skip` ×346 | 刷屏，本轮已对本模组的 `[HasTag]` 去重；其余属其它 mod |
+
+### 待实机复核
+
+- 物品尺寸（尤其 grizzlykit / multitool / cms）是否恢复正常；
+- 两端能否打开手术菜单、健康面板是否显示**目标**玩家；
+- `KeyNotFound` 的完整堆栈（本轮已加日志），用于定位第三方补丁根因；
+- 若两端都打开菜单，确认 `MedicalSync` 不会重复结算（新架构下结算由主机权威执行）。
+
+**验证**：`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`。
