@@ -355,6 +355,20 @@ $env:DOTNET_ROOT = $d; $env:PATH = "$d;$env:PATH"
 `.devtools/api/`）+ 编译期检查 + 启动自检日志，不依赖实机联机验证。
 `docs/REFACTOR_PLAN.md` 记录了每一处需要实机确认的点。
 
+### 本地回归测试
+
+[tests/README.md](tests/README.md) 提供一套**离线可跑**的 net8.0 测试：零 NuGet 包、
+不引用 Unity / 游戏 / CUCoreLib 程序集，通过 `<Compile Link>` 直接编译主项目里的纯逻辑源码。
+
+```powershell
+dotnet run --project tests/CUTarkovMedicalMod.Tests/CUTarkovMedicalMod.Tests.csproj -c Release
+```
+
+当前 **31 条用例全绿**（9 条纯逻辑 + 22 条源码静态规则），退出码 0/1 可直接挂 CI。
+先以红灯记录待修项、修完转绿，每条规则对应一次真实故障。测试覆盖不了运行时与
+联机时序，边界说明见 tests/README.md；未修的架构级风险见
+[docs/AUDIT_2026-11-28.md](docs/AUDIT_2026-11-28.md)。
+
 ### 分支与提交
 
 v0.5.0 重构提交在分支 **`refactor/v0.5.0-cucorelib1.1`**（基于 `main`，已推送到 `origin`）：
@@ -371,7 +385,7 @@ git checkout refactor/v0.5.0-cucorelib1.1
 > `vars.targets` 与 `.gitignore` 是工作区既有改动，一并纳入该分支；
 > 其中 `BaseGamePath` 为本机路径，请按上节说明自行调整。
 
-**后续修订**：该分支上另有两次日志驱动修复提交：
+**后续修订**：该分支上另有三次修复提交：
 
 - **修订记录 A**（单机日志）：`SpriteScale` 误用导致物品放大、官方 DropPool
   小数频率被取整为 0、`goldenstar` 效果自检误报。
@@ -380,9 +394,13 @@ git checkout refactor/v0.5.0-cucorelib1.1
   错用本地 body、旧 `localHealer` 反射守卫让客户端打不开手术菜单、
   `SurgeryMenuMinigame` 的 `KeyNotFound` 兜底与堆栈日志。
   大日志采用「两个子代理并行定向 grep + 主代理关键行交叉验证」读取，不整份载入。
+- **修订记录 C**（全库盘查）：三个只读子代理分块审计 111~114 个 `.cs`，确认
+  「跨体 body 误用 / 旧联机权威判定」不是孤例，另修 8 项明确 bug；更正
+  `KeyNotFound` 根因为 Together 5.5.5 自身 `MinigameMPManager`；建立本地测试用例库。
+  完整报告见 [docs/AUDIT_2026-11-28.md](docs/AUDIT_2026-11-28.md)。
 
 完整证据与待实机复核项见 [CHANGELOG_v0.5.0.md](Release/CHANGELOG_v0.5.0.md)
-的「修订记录 A / B」。
+的「修订记录 A / B / C」。
 
 ## 配置项
 

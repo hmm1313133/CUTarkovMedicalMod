@@ -101,9 +101,8 @@ public static class MultiToolItemSystem
             }
 
             bool mp = ProsthesisInstallBridge.IsMultiplayerRunning();
-            bool localHealer = ProsthesisInstallBridge.IsLocalHealer();
             var cur = MinigameBase.main != null ? MinigameBase.main.currentMinigame : null;
-            Plugin.Log.LogInfo($"[MultiTool] LimbAction abdomen={limb.isAbdomen} dismembered={limb.dismembered} mp={mp} localHealer={localHealer} currentMinigame={(cur != null ? cur.GetType().Name : "none")}");
+            Plugin.Log.LogInfo($"[MultiTool] LimbAction abdomen={limb.isAbdomen} dismembered={limb.dismembered} mp={mp} authority={MedicalExecution.IsAuthority} currentMinigame={(cur != null ? cur.GetType().Name : "none")}");
 
             // v0.5.x：移除旧的 "mp && !localHealer" 守卫。它依赖 Together 私有字段
             // 反射（last_wounditem_user），在 5.5.5 下客户端恒为 False，客户端因此
@@ -121,7 +120,10 @@ public static class MultiToolItemSystem
             }
             catch (System.Collections.Generic.KeyNotFoundException ex)
             {
-                // 第三方补丁按自定义 Minigame 类型名查字典会抛 KeyNotFound。
+                // 根因：Together 5.5.5 的 MinigameMPManager.GetMinigameTypeId(Type)
+                // 用 TwoWayDictionary<Type,byte> 索引自定义 Minigame 类型（Awake 时
+                // 生成类型快照），未列入快照的类型会抛 KeyNotFound；此时 UI 其实
+                // 已由 Start() 创建，因此按「已创建」兜底而不是当作失败。
                 // Start() 已执行且 currentMinigame 已设置，UI 实际已创建，不应视为失败。
                 Plugin.Log.LogWarning($"[MultiTool] StartMinigame KeyNotFound (menu already created): {ex}");
                 if (MinigameBase.main.currentMinigame == null) throw;

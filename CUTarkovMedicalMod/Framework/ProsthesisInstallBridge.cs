@@ -1,5 +1,7 @@
 using System;
 using System.Reflection;
+using CUCoreLib.Networking;
+using CUTarkovMedicalMod.Core;
 using HarmonyLib;
 using UnityEngine;
 
@@ -49,33 +51,20 @@ internal static class ProsthesisInstallBridge
     {
         if (!TryFindTarget(limb, out var target)) return;
 
+        // v0.5.1：统一 host-authoritative。旧版用 IsLocalHealer() 反射 Together 私有
+        // 字段判断「谁在操刀」，Together 5.5.5 下客户端恒为 False，导致木质假肢
+        // 不发请求、钢/PEO 小游戏根本不启动。现在菜单在调用端打开，结算统一由
+        // MedicalSync 交给主机；非权威端绝不直接 AttachProsthetic。
+        bool clientSide = !MedicalExecution.IsAuthority;
+
         if (id == WoodId)
         {
-            if (IsMultiplayerRunning() && !IsMultiplayerServer())
-            {
-                if (IsLocalHealer())
-                {
-                    ProsthesisInstallSync.RequestInstall(limb, WoodId);
-                    UnityEngine.Object.Destroy(item.gameObject);
-                }
-                return;
-            }
-
-            target.AttachProsthetic(Item.PegLimbInfo());
+            if (clientSide)
+                ProsthesisInstallSync.RequestInstall(limb, WoodId);
+            else
+                target.AttachProsthetic(Item.PegLimbInfo());
             UnityEngine.Object.Destroy(item.gameObject);
             return;
-        }
-
-        // 多人：只有治疗者本地启动小游戏；服务器端收到 Together 的 ForceApply
-        // 时直接返回，等治疗者小游戏完成后通过 ProsthesisInstallSync 提交安装。
-        if (IsMultiplayerRunning())
-        {
-            if (!IsLocalHealer())
-            {
-                Plugin.Log?.LogInfo($"[ProsthesisInstall] MP server/proxy: wait for healer's minigame result ({id}).");
-                return;
-            }
-            Plugin.Log?.LogInfo($"[ProsthesisInstall] MP local healer: start minigame for {id}.");
         }
 
         if (MinigameBase.main == null) return;
@@ -90,29 +79,6 @@ internal static class ProsthesisInstallBridge
         {
             Plugin.Log?.LogError($"[ProsthesisInstall] StartMinigame failed: {ex}");
         }
-    }
-
-    internal static bool IsLocalHealer()
-    {
-        try
-        {
-            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                var patchType = asm.GetType("Together.PlayerCamera_ApplyWoundItem_MultiplayerPatch", false);
-                if (patchType == null) continue;
-                var field = patchType.GetField("last_wounditem_user",
-                    BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic);
-                if (field?.GetValue(null) is Body healer && healer != null)
-                    return healer == PlayerCamera.main?.body;
-            }
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[ProsthesisInstall] local healer detection failed: {ex.Message}");
-        }
-
-        // 主机在没有记录时按本地治疗者处理
-        return IsMultiplayerServer();
     }
 
     private static bool TryFindTarget(Limb limb, out Limb target)
@@ -137,51 +103,11 @@ internal static class ProsthesisInstallBridge
         return false;
     }
 
-    internal static bool IsMultiplayerRunning()
-    {
-        try
-        {
-            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                var netType = asm.GetType("Together.Net", false);
-                if (netType == null) continue;
-                var prop = netType.GetProperty("IsRunning",
-                    BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic);
-                if (prop != null && prop.GetValue(null) is bool running) return running;
-                var field = netType.GetField("IsRunning",
-                    BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic);
-                if (field != null && field.GetValue(null) is bool running2) return running2;
-            }
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[ProsthesisInstall] MP detection failed: {ex.Message}");
-        }
-        return false;
-    }
+    /// <summary>联机是否运行：改用 CUCoreLib 官方 MultiplayerApi，不再反射 Together.Net 私有状态。</summary>
+    internal static bool IsMultiplayerRunning() => MedicalExecution.IsRunning;
 
-    internal static bool IsMultiplayerServer()
-    {
-        try
-        {
-            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                var netType = asm.GetType("Together.Net", false);
-                if (netType == null) continue;
-                var prop = netType.GetProperty("IsServer",
-                    BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic);
-                if (prop != null && prop.GetValue(null) is bool server) return server;
-                var field = netType.GetField("IsServer",
-                    BindingFlags.Public | BindingFlags.Static | BindingFlags.NonPublic);
-                if (field != null && field.GetValue(null) is bool server2) return server2;
-            }
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[ProsthesisInstall] MP server detection failed: {ex.Message}");
-        }
-        return false;
-    }
+    /// <summary>是否服务器：与 MedicalExecution.IsAuthority 共用同一个权威源。</summary>
+    internal static bool IsMultiplayerServer() => MultiplayerApi.IsServer;
 
     internal static Limb.ProstheticInfo BuildInfo(string id)
     {

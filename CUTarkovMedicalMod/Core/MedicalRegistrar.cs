@@ -79,8 +79,8 @@ public static class MedicalRegistrar
                     // 用官方 float 重载写入 FractionalSpawnFrequency，保留 0.35/0.5/0.6
                     // 这类小数概率。旧写法 Math.Round 到 int 会全部变成 0，
                     // 导致官方 DropPool 只注入 4 个物品（日志 "LootPool injected 4 custom items"）。
-                    var frequency = Math.Max(0f,
-                        spec.SpawnFrequency * config.SpawnFrequencyMultiplier.Value);
+                    var frequency = MedicalLootMath.ResolveSpawnFrequency(
+                        spec.SpawnFrequency, config.SpawnFrequencyMultiplier.Value);
                     ItemRegistry.Register(spec.Id, info, icon, frequency);
                     MedicalLocalization.Register(spec.Id, info);
                     result.Items++;

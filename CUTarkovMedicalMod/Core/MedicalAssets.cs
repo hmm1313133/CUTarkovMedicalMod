@@ -43,9 +43,6 @@ public static class MedicalAssets
         }
     }
 
-    private const float WorldPpu = 8f;      // CUCoreLib AssetLoader.PPU_WORLD
-    private const float ReferencePixels = 16f;
-
     /// <summary>按 PNG 宽高反算 PPU，使不同像素尺寸的图标在世界里大小一致。</summary>
     private static float ResolveIconPpu(string fileName)
     {
@@ -53,26 +50,19 @@ public static class MedicalAssets
         {
             var dir = Path.GetDirectoryName(typeof(MedicalAssets).Assembly.Location) ?? "";
             var path = Path.Combine(dir, "Framework", "Assets", fileName);
-            if (!File.Exists(path)) return WorldPpu;
+            if (!File.Exists(path)) return MedicalIconSizing.WorldPpu;
 
             var header = new byte[24];
             using (var fs = File.OpenRead(path))
-                if (fs.Read(header, 0, header.Length) < header.Length) return WorldPpu;
+                if (fs.Read(header, 0, header.Length) < header.Length)
+                    return MedicalIconSizing.WorldPpu;
 
-            // PNG: 8B signature + 4B length + 4B "IHDR" + 4B width + 4B height
-            if (header[0] != 0x89 || header[1] != 0x50 || header[2] != 0x4E || header[3] != 0x47)
-                return WorldPpu;   // webp 等保持官方默认
-
-            int w = (header[16] << 24) | (header[17] << 16) | (header[18] << 8) | header[19];
-            int h = (header[20] << 24) | (header[21] << 16) | (header[22] << 8) | header[23];
-            int maxDim = Math.Max(w, h);
-            if (maxDim <= 0) return WorldPpu;
-            return WorldPpu * maxDim / ReferencePixels;
+            return MedicalIconSizing.ResolvePpu(header);
         }
         catch (System.Exception ex)
         {
             Plugin.Log.LogWarning($"[MedicalAssets] PPU probe for '{fileName}' failed: {ex.Message}");
-            return WorldPpu;
+            return MedicalIconSizing.WorldPpu;
         }
     }
 

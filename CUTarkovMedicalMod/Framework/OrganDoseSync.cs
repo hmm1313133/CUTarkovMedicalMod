@@ -26,18 +26,16 @@ internal static class OrganDoseSync
             if (body == null || string.IsNullOrEmpty(key)) return;
             if (!MedicalExecution.IsRunning) return;
 
-            // 只转发自己的身体：别人的身体由主机自己算。
-            var localBody = PlayerCamera.main != null ? PlayerCamera.main.body : null;
-            if (localBody != body) return;
-
-            var pid = EffectSyncNetwork.GetLocalPlayerPidPublic();
+            // v0.5.1：body 可能是队友。旧实现只放行本地身体并用本地玩家 pid，
+            // 会把跨体剂量静默丢弃、或错误地记到治疗者身上。
+            var pid = GetPidForBody(body) ?? "";
             MedicalSync.Submit(Kind, new JObject
             {
-                ["pid"] = pid ?? "",
+                ["pid"] = pid,
                 ["id"] = key,
                 ["route"] = (int)route,
                 ["ml"] = amountMl,
-            }, pid ?? "");
+            }, pid);
         }
         catch (Exception ex)
         {
@@ -54,13 +52,16 @@ internal static class OrganDoseSync
             var pid = payload.Value<string>("pid") ?? "";
             var key = payload.Value<string>("id") ?? "";
             if (string.IsNullOrEmpty(key)) return new JObject();
+            if (string.IsNullOrEmpty(pid))
+            {
+                Plugin.Log.LogWarning("[OrganDoseSync] drop dose: target pid unresolved.");
+                return new JObject();
+            }
 
             var route = (OrganRoute)Mathf.Clamp(payload.Value<int?>("route") ?? (int)OrganRoute.Oral, 0, 2);
             var amountMl = payload.Value<float?>("ml") ?? 0f;
 
-            var body = string.IsNullOrEmpty(pid)
-                ? null
-                : EffectSyncNetwork.FindBodyByPid(pid!);
+            var body = EffectSyncNetwork.FindBodyByPid(pid!);
             if (body == null) return new JObject();
 
             OrganBurdenRules.ApplyAuthoritative(body, key, route, amountMl);
@@ -70,5 +71,21 @@ internal static class OrganDoseSync
             Plugin.Log.LogWarning($"[OrganDoseSync] server apply failed: {ex.Message}");
         }
         return new JObject();
+    }
+
+    /// <summary>按真正被给药的 body 反查 pid，与 OrganRepairSync 同范式。</summary>
+    private static string? GetPidForBody(Body body)
+    {
+        try
+        {
+            var dict = EffectBackup.GetBodyToPlayerDict();
+            if (dict.TryGetValue(body, out var player) && player != null)
+                return EffectBackup.InvokeGetPersistentId(player);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning($"[OrganDoseSync] pid lookup failed: {ex.Message}");
+        }
+        return null;
     }
 }

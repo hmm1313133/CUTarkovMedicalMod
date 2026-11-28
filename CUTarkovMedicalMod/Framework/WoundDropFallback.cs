@@ -156,7 +156,8 @@ internal static class WoundViewLayoutDiagPatch
         _logged = __instance;
         try
         {
-            var body = PlayerCamera.main?.body;
+            // 诊断日志必须描述视图实际展示的身体（可能是队友），不要读本地玩家。
+            var body = __instance.body ?? PlayerCamera.main?.body;
             if (body?.limbs == null) return;
             Plugin.Log.LogInfo($"[WoundView] limbs={body.limbs.Length} images={( __instance.limbImages != null ? __instance.limbImages.Length : -1)}");
             for (int i = 0; i < body.limbs.Length; i++)

@@ -302,3 +302,75 @@ item 级 `localScale` 只有 `(1.00, 1.00, 1.00)`（主机日志 L1992/L2033）�
 - 若两端都打开菜单，确认 `MedicalSync` 不会重复结算（新架构下结算由主机权威执行）。
 
 **验证**：`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`。
+
+---
+
+## 修订记录 C：全库同类问题盘查 + 本地测试用例库
+
+**触发**：确认「手术包跨体治疗是程序写错了」之后，用户要求盘查全库是否还有同类问题，
+并写一个可推送的本地测试库。完整报告见 [docs/AUDIT_2026-11-28.md](docs/AUDIT_2026-11-28.md)。
+
+**方法**：3 个只读子代理分块审计（跨体 body / 旧版适配残留 / 同步与状态一致性），
+主代理交叉验证关键行，对照 `.devtools/api/*.api.txt` 与 5.5.5 / v1.0.2 反编译源码。
+共扫描 111~114 个 `.cs`。
+
+### 结论：不是孤例，同一根因还有 6 条链路
+
+1. **pid 与 limbs 索引必须来自同一个 body** —— 服务器 handler 用 `payload["pid"]`
+   反查 body 后取 `body.limbs[limbIndex]`，取错就「装到治疗者身上」或「静默丢弃」；
+2. **权威判定只能有一个源** —— `MedicalExecution.IsAuthority`（CUCoreLib `MultiplayerApi`）。
+   旧的 `IsLocalHealer()`（反射 Together `last_wounditem_user`）、
+   `IsMultiplayerRunning/Server()`（反射 `Together.Net`）、
+   `KrokMpHelper.IsMultiplayer && !MedicalAuthorityService.IsAuthority` 都是第二、第三套口径。
+
+### 已修复 8 项
+
+| # | 文件 | 修复 |
+|---|------|------|
+| 1 | `Framework/OrganDoseSync.cs` | 删除 `if (localBody != body) return;`（跨体给药被静默丢弃），pid 改 `GetPidForBody(body)`，未解析时告警 |
+| 2 | `Framework/ProsthesisInstallSync.cs` | `GetLocalPid()` → `GetPidForBody(parent.body)`，修复跨体装假肢装错人 |
+| 3 | `Framework/ProsthesisInstallBridge.cs` | 删除坏反射 `IsLocalHealer()` 与两处守卫，改 `!MedicalExecution.IsAuthority` 分流 |
+| 4 | 同上 | `IsMultiplayerRunning/Server` 改用官方 `MultiplayerApi`，消除双权威源；全库不再有 `asm.GetType("Together.` |
+| 5 | `Framework/LimbSurgery.cs` | `PerformOnTarget` 统一 host-authoritative；客户端 pid 未解析时禁止本地结算 |
+| 6 | `Framework/OrganRepairMinigame.cs` | `IsClientSide` / `ApplyProcedure` / 注射结算三处统一 `MedicalExecution.IsAuthority` |
+| 7 | `Framework/WoundDropFallback.cs` | 诊断 patch 改读 `__instance.body`，不再打印自己的 limbs |
+| 8 | `CmsKitItemSystem.cs` / `MultiToolItemSystem.cs` | 移除残留的 `IsLocalHealer()` 诊断调用，改记 `authority=` |
+
+**附带修正**：
+
+- **`KeyNotFoundException` 根因更正**：不是第三方补丁，是 **Together 5.5.5 自身**
+  `MinigameMPManager.GetMinigameTypeId(Type)` 用 `TwoWayDictionary<Type,byte>` 索引自定义
+  Minigame 类型（Awake 时生成快照），未列入快照即抛异常。两个文件的兜底注释已改正；
+  根治方向是改走 CUCoreLib `CUCoreMinigames.TryStartDefinition` 或注册自定义类型。
+- **Harmony 目标核对**：50+ 个补丁目标与签名**全部匹配 v1.0.2**；
+  `patch-targets-check.txt` 的 `canTakeNap missingMethod` 是把 `PROP` 当 `METHOD` 的过期误报。
+- `OrganBurdenRules` / `ProstheticGuard` 两处空 catch 补 `LogDebug`，全库不再有空 catch。
+- 抽出两个不依赖引擎的纯逻辑类供测试直接编译：
+  `Core/MedicalIconSizing.cs`（PNG IHDR → PPU，新增 IHDR 标记校验）与
+  `Core/MedicalLootMath.cs`（小数频率，新增 NaN/Infinity → 0 防护，避免被
+  `ValidateSpawnFrequency` 拒绝）。
+
+### 未修项（详见审计报告第三节）
+
+`SyncEnvelope.session/revision` 未消费（无网络幂等）、客户端恢复的控制器反过来改世界状态、
+`Submit` 失败回落本地 handler、主机读档后不重建控制器、存档 provider 未注册、
+一整套旧框架死代码（约 1500 行）、30+ ItemSystem 的图标/Moodle 双轨、
+`StimBuffIndicator.ContextBody` 恒 null、UI 层跨体显示等。
+这些涉及联机时序 / 双端触发 / 大段删除，静态无法验证，**需下一轮实机日志再动**，
+本轮只登记不猜改。
+
+### 本地测试用例库
+
+新增 [tests/README.md](tests/README.md) 与
+`tests/CUTarkovMedicalMod.Tests/`（net8.0 控制台 runner，零 NuGet 包）：
+
+- 9 条纯逻辑测试通过 csproj `<Compile Link>` **直接编译主项目源码**；
+- 22 条源码静态规则覆盖协议、图标、频率、跨体 body 与权威判定；
+- 先以 **10 FAIL 红灯**记录待修项，修完转 **31 PASS 全绿**，每条规则对应一次真实故障。
+
+```powershell
+dotnet run --project tests/CUTarkovMedicalMod.Tests/CUTarkovMedicalMod.Tests.csproj -c Release
+```
+
+**验证**：`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`；
+测试 `31 passed, 0 failed`。

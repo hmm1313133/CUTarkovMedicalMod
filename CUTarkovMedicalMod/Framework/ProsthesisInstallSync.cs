@@ -24,7 +24,10 @@ internal static class ProsthesisInstallSync
         try
         {
             if (parent == null || parent.body == null) return;
-            var pid = GetLocalPid() ?? "";
+            // v0.5.1：pid 必须取自被安装肢体的 body（目标可能是队友），
+            // 不能取本地玩家；服务端用 pid 反查 body 后再取 limbs[limbIndex]。
+            // 旧写法 GetLocalPid() + parent.body.limbs 会把假肢装到治疗者身上。
+            var pid = GetPidForBody(parent.body) ?? "";
             int limbIndex = Array.IndexOf(parent.body.limbs, parent);
             if (limbIndex < 0) return;
 
@@ -34,7 +37,7 @@ internal static class ProsthesisInstallSync
                 ["limbIndex"] = limbIndex,
                 ["itemId"] = itemId,
             }, pid);
-            Plugin.Log?.LogInfo($"[ProsthesisInstallSync] submitted install {itemId} at limb {limbIndex}.");
+            Plugin.Log?.LogInfo($"[ProsthesisInstallSync] submitted install {itemId} at limb {limbIndex} for '{pid}'.");
         }
         catch (Exception ex)
         {
@@ -81,15 +84,14 @@ internal static class ProsthesisInstallSync
         return new JObject();
     }
 
-    private static string? GetLocalPid()
+    /// <summary>按目标 body 反查玩家持久 id；与 OrganRepairSync / LimbProcedureSync 同范式。</summary>
+    private static string? GetPidForBody(Body body)
     {
         try
         {
-            var body = PlayerCamera.main?.body;
-            if (body == null) return null;
             var dict = EffectBackup.GetBodyToPlayerDict();
-            if (dict.TryGetValue(body, out var plr))
-                return EffectBackup.InvokeGetPersistentId(plr);
+            if (dict.TryGetValue(body, out var player) && player != null)
+                return EffectBackup.InvokeGetPersistentId(player);
         }
         catch (Exception ex)
         {

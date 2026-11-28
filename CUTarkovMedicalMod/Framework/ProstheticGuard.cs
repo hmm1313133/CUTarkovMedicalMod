@@ -42,9 +42,10 @@ public static class ProstheticGuardPatch
         {
             __instance.DoAlert(I18n.Tr("prosthetic.alert"), true);
         }
-        catch
+        catch (System.Exception ex)
         {
-            // 提示失败也要阻止治疗。
+            // 提示失败也要阻止治疗，但留一条 Debug 便于排查本地化缺失。
+            Plugin.Log.LogDebug($"[ProstheticGuard] alert failed: {ex.Message}");
         }
 
         return false;

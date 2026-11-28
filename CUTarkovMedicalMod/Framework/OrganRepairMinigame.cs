@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CUTarkovMedicalMod.Core;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -878,7 +879,7 @@ internal sealed class OrganRepairMinigame : Minigame
 
         if (injected >= 0.5f)
         {
-            if (ProsthesisInstallBridge.IsMultiplayerRunning() && !ProsthesisInstallBridge.IsMultiplayerServer())
+            if (!MedicalExecution.IsAuthority)
                 OrganRepairSync.RequestRepair(limb, liver);
             else if (limb.body != null)
                 OrganFunctionState.Get(limb.body).Repair(liver);
@@ -1380,11 +1381,13 @@ internal sealed class OrganRepairMinigame : Minigame
         Minigame.game.EndMinigame();
     }
 
-    /// <summary>对自己的身体直接结算；他人身体交给主机（多人）。</summary>
+    /// <summary>客户端只提交意图；主机/单机才直接结算肢体状态。</summary>
     private void ApplyProcedure(string op)
     {
-        var localBody = PlayerCamera.main != null ? PlayerCamera.main.body : null;
-        if (_limb.body != localBody && KrokMpHelper.IsMultiplayer && !MedicalAuthorityService.IsAuthority)
+        // v0.5.1：统一 host-authoritative。旧写法只把「他人身体」交给主机，
+        // 客户端给自己处置时直接写 bleedAmount / broken / boneHealTimer，
+        // 绕过了 MedicalSync，与主机裁决冲突。
+        if (!MedicalExecution.IsAuthority)
         {
             LimbProcedureSync.Request(_limb, op, _isCms);
             return;
@@ -1416,8 +1419,7 @@ internal sealed class OrganRepairMinigame : Minigame
     // ----------------------------------------------------------- 结算
 
     /// <summary>多人客机：器官/出血/皮肤由服务器裁决，本地仅在已完成的阶段做即时反馈。</summary>
-    private static bool IsClientSide =>
-        ProsthesisInstallBridge.IsMultiplayerRunning() && !ProsthesisInstallBridge.IsMultiplayerServer();
+    private static bool IsClientSide => !MedicalExecution.IsAuthority;
 
     private void ApplyRepair()
     {
