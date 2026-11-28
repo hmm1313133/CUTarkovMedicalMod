@@ -371,6 +371,11 @@ git checkout refactor/v0.5.0-cucorelib1.1
 > `vars.targets` 与 `.gitignore` 是工作区既有改动，一并纳入该分支；
 > 其中 `BaseGamePath` 为本机路径，请按上节说明自行调整。
 
+**后续修订**：该分支上另有一次「日志驱动热修复」提交，依据实机 `LogOutput.log` 修复了
+物品被放大 2.5~3.25 倍（`SpriteScale` 误用）、官方 DropPool 小数频率被取整为 0、
+`goldenstar` 效果自检误报三项，并记录了重复 CUCoreLib.dll / 多人存档跳过持久化等部署侧问题。
+详见 [CHANGELOG_v0.5.0.md](Release/CHANGELOG_v0.5.0.md) 的「修订记录」。
+
 ## 配置项
 
 v0.5.0 用 `Core/MedicalConfig.cs` 统一注册 5 个选项（BepInEx Config + CUCoreLib

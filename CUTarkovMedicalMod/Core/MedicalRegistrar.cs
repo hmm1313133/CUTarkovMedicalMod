@@ -67,10 +67,21 @@ public static class MedicalRegistrar
                     var icon = MedicalAssets.GetIcon(spec.IconFile);
                     info.Icon = icon;
                     info.DropPool = config.WorldLootEnabled.Value ? spec.Pools : DropPool.None;
-                    info.SpawnFrequency = Math.Max(0, (int)Math.Round(
-                        spec.SpawnFrequency * config.SpawnFrequencyMultiplier.Value));
-                    info.SpriteScale = spec.IconScale;
-                    ItemRegistry.Register(spec.Id, info, icon);
+
+                    // v0.5.1：spec.IconScale 是旧版 AdjustIconToWorldSize 的
+                    // worldSizeMultiplier（通过 PPU 除法放大图标），**不能**当成 CUCoreLib
+                    // 官方 SpriteScale 用。后者在 ItemRegistryPatches.ApplyCustomScale 里
+                    // 直接写成 item.transform.localScale = Vector3.one * SpriteScale，
+                    // 并同时放大背包图标 sizeDelta 与碰撞体。实测日志
+                    // localScale=(3.25, 3.25, 3.25) → 物品整体放大 2.5~3.25 倍。
+                    info.SpriteScale = 1f;
+
+                    // 用官方 float 重载写入 FractionalSpawnFrequency，保留 0.35/0.5/0.6
+                    // 这类小数概率。旧写法 Math.Round 到 int 会全部变成 0，
+                    // 导致官方 DropPool 只注入 4 个物品（日志 "LootPool injected 4 custom items"）。
+                    var frequency = Math.Max(0f,
+                        spec.SpawnFrequency * config.SpawnFrequencyMultiplier.Value);
+                    ItemRegistry.Register(spec.Id, info, icon, frequency);
                     MedicalLocalization.Register(spec.Id, info);
                     result.Items++;
                     result.Locales += 2;

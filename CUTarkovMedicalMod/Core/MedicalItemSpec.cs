@@ -49,6 +49,11 @@ public sealed class MedicalItemSpec
     public float Capacity { get; init; }
     public string? LiquidId { get; init; }
     public string IconFile { get; init; } = "";
+    /// <summary>
+    /// 旧版 CUCoreLibMode.AdjustIconToWorldSize 的 worldSizeMultiplier（通过 PPU 除法放大图标）。
+    /// v0.5.1 起**不再**写入 CustomItemInfo.SpriteScale：官方 SpriteScale 会直接设置
+    /// item.transform.localScale，语义完全不同。仅保留数据以免改动 42 条定义。
+    /// </summary>
     public float IconScale { get; init; } = 1f;
     public string[] Tags { get; init; } = Array.Empty<string>();
     public float Weight { get; init; } = 0.1f;
@@ -153,7 +158,7 @@ public static class MedicalItems
 
         // 多剂量注射器 / 液体药品：由 LiquidRegistry 官方回调表达。
         Liquid("ai2",         "ai2.png",           typeof(AI2ItemSystem),        AI2ItemSystem.LiquidId,        100f, 7);
-        Liquid("goldenstar",  "goldenstar.png",    typeof(GoldenStarItemSystem), GoldenStarItemSystem.LiquidId, 10f, 8);
+        Liquid("goldenstar",  "goldenstar.png",    typeof(GoldenStarItemSystem), GoldenStarItemSystem.LiquidId, 10f, 8, effect: "goldenstar");
         Liquid("vaseline",    "vaseline.png",      typeof(VaselineItemSystem),   VaselineItemSystem.LiquidId,   10f, 10);
         Liquid("ibuprofen",   "ibuprofen.png",     typeof(IbuprofenItemSystem),  IbuprofenItemSystem.LiquidId,  10f, 8, effect: "ibuprofen");
         Liquid("libatine",    "libatine.png",      typeof(LibatineItemSystem),   LibatineItemSystem.LiquidId,    2f, 7, effect: "libatine");

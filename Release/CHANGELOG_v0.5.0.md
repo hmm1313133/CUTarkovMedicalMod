@@ -133,3 +133,72 @@ git checkout refactor/v0.5.0-cucorelib1.1
 把 M.U.L.E. 表格里残留的「Transpiler」改为 `CCLBody` 官方贡献、
 修正医疗物品一览标题；本 CHANGELOG 修正 `Core/` 文件数为 17；
 `docs/REFACTOR_PLAN.md` 的实施状态补充分支名。
+
+---
+
+## 修订记录：日志驱动热修复（同一分支后续提交）
+
+用户提供 `LogOutput.log`（一次完整的单机→多人→返回主菜单运行）后，按实机日志复核并修复。
+模组本身**全程无 Exception / Error，93 个 Harmony 补丁 0 失败，启动自检只有 1 条告警**。
+
+### 已修复（3 项）
+
+1. **游戏内物品变得特别大**（用户报告）
+   - 证据：`[GrizzlyKit] Configured spawned item ... localScale=(3.25, 3.25, 3.25)`。
+   - 根因：`MedicalRegistrar` 把旧版 `MedicalItemDef.worldSizeMultiplier`
+     （2.5 / 3.25 / 1.04…，旧版通过 `AdjustIconToWorldSize` 的 **PPU 除法**放大图标）
+     直接写进 `CustomItemInfo.SpriteScale`。CUCoreLib 官方语义完全不同：
+     `ItemRegistryPatches.ApplyCustomScale` 会执行
+     `item.transform.localScale = Vector3.one * SpriteScale`，并按
+     `ResolveInventoryIconScale` 同倍放大背包图标 `sizeDelta` 与
+     `ApplySpriteCollision` 生成的碰撞体 → 物品、背包图标、碰撞体一起放大 2.5~3.25 倍。
+   - 修复：`info.SpriteScale = 1f`（保持官方默认）。`AssetLoader` 的 `8f` PPU
+     是 CUCoreLib 声明的 `PPU_WORLD`，本身正确，不改。
+   - `MedicalItemSpec.IconScale` 保留但补注释，明确禁止再写入官方 SpriteScale。
+
+2. **官方 DropPool 生成概率被清零**
+   - 证据：`LootPool injected 4 custom items`（42 个物品只进了 4 个官方池）。
+   - 根因：`Math.Max(0, (int)Math.Round(spec.SpawnFrequency * multiplier))` 把
+     0.35 / 0.5 / 0.6 / 0.4 全部取整成 **0**，且 `FractionalSpawnFrequency` 为 null；
+     `DropPoolRegistry.GetEntryCount` 因此返回 0。
+   - 修复：改用官方公开重载
+     `ItemRegistry.Register(id, info, icon, float frequency)`
+     （`ToCustomItemInfo` 对已是 `CustomItemInfo` 的对象原样返回，字段不丢），
+     由 `DropPoolRegistry.ValidateSpawnFrequency` 写入小数频率并按小数部分做概率 roll。
+
+3. **启动自检误报 `orphan [MedicalEffect] controller 'goldenstar' has no item`**
+   - 根因：`MedicalItemSpec` 里 `Liquid("goldenstar", ...)` 漏了 `effect:`，
+     但 `GoldenStarEffectController` 带 `[MedicalEffect("goldenstar")]`。
+   - 修复：补 `effect: "goldenstar"`，`consistency issues` 归零。
+
+### 降噪（非功能问题）
+
+- `LiquidContainerRestrictPatch` 拦截自定义药液灌入 minibarrel 是**预期设计**
+  （原版 `DistributeMiniBarrels` 会从 `Liquids.Registry` 随机选液体），
+  一次世界生成会打 20+ 条 Warning。改为 `LogDebug`，不再刷屏。
+
+### 日志中的环境/第三方问题（非本模组代码，需部署侧处理）
+
+| 现象 | 归属 / 处理 |
+|------|-------------|
+| `Skipping [CUCoreLib 1.1] because a newer version exists (CUCoreLib 1.1)` | 两份 `CUCoreLib.dll`（`BepInEx/plugins/` 与 `BepInEx/plugins/Together/`）重复加载，请只保留一份 |
+| `Skipping CUCoreLib save-provider persistence because KrokMP's active save directory could not be resolved safely` | CUCoreLib 在多人 run + QoL 环境下跳过 SaveProvider 落盘。`MedicalEffectStatus` 的存档依赖它，故**多人局效果不会写入本地存档**；单机 run 正常，多人下靠 `StatusRegistry` 网络同步（主机权威） |
+| `Loading [QoL Unknown 1.1.4]` | QoL 实际已安装（旧评估假设未安装）。已删除的 `QolMpSaveCompat` 只影响旧档效果恢复，按约定允许丢失；QoL 自身 `72/72 patchers` 正常 |
+| `Failed to patch: MovementCourse_Start_MultiplayerPatch` / `Wearable.CreateSprites` 找不到 / 退出时 `Steamworks is not initialized` | Together / HarmonyX / 其它 mod 与游戏 v1.0.2 的适配问题，与本模组无关 |
+| 图标从 `M:\SteamLibrary\...\BepInEx\plugins\CUTarkovMedicalMod\` 加载 | 实际运行目录在 **M: 盘**，而 `vars.targets` 指向 **E: 盘**。构建自动部署没有落到实际游戏目录，重新构建后需手动复制 DLL/资源到 M: 盘插件目录 |
+
+### 已核实为非问题
+
+- `Added 1 liquids`：出自 `LiquidRegistry.LogInitialInjectionSummary`，带
+  `LoggedInitialInjection` 只打一次，是**首次注入时的瞬时累计计数**；
+  5 个自定义液体最终都生效（日志中 5 种 `*_liquid` 均被 minibarrel 过滤器命中）。
+- `Bulk injected 42 items`：38 个 spec + 4 个器官物品全部注册成功。
+- `[WorldLoot] ... dropping 1 medicine(s)`：mod 自有的容器/尸体掉落逻辑一直在跑，
+  未受官方 DropPool 频率问题影响。
+- 全程无 `[Medical] ignored:` / `[MedicalRegistrar]` / `[MedicalSync]` 错误，
+  ETG-c 使用、音效、拖拽均正常。
+
+**验证**：`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`。
+物品尺寸与官方 DropPool 频率需重新部署后用实机日志复核
+（`localScale` 应为 1、启动报告 `consistency issues: 0`、
+`LootPool injected` 的数量应远大于 4）。

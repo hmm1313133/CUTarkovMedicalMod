@@ -35,8 +35,10 @@ public static class LiquidContainerRestrictPatch
 
         if (!string.Equals(containerItemId, expectedItemId, System.StringComparison.OrdinalIgnoreCase))
         {
-            // 液体装到了错误的容器 → 销毁液体（返回 0 = 不添加）
-            Plugin.Log.LogWarning($"[LiquidRestrict] Blocked '{liquidId}' in '{containerItemId}' (expected '{expectedItemId}'). Liquid destroyed.");
+            // 液体装到了错误的容器 → 销毁液体（返回 0 = 不添加）。
+            // 这是预期行为：原版 DistributeMiniBarrels 会从 Liquids.Registry 随机选液体灌桶，
+            // 自定义药液必须拦掉。一次世界生成可能触发几十次，降级为 Debug 避免 Warning 刷屏。
+            Plugin.Log.LogDebug($"[LiquidRestrict] Blocked '{liquidId}' in '{containerItemId}' (expected '{expectedItemId}'). Liquid destroyed.");
             __result = 0f;
             return false;
         }
