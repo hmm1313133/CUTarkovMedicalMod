@@ -113,6 +113,14 @@ public static class MedicalDiagnostics
         _log?.LogInfo($"[MedicalDiagnostics] Harmony patches: {applied.Count} installed, {failed.Count} failed.");
         if (failed.Count > 0)
             _log?.LogWarning($"[MedicalDiagnostics] failed patch classes: {string.Join(", ", failed)}");
+
+        // 便于从日志直接确认关键补丁类是否随 DLL 部署（例如 buff 上下文补丁）。
+        // 只打印汇总数字时无法区分「补丁没装」和「部署的是旧 DLL」。
+        var context = new System.Collections.Generic.List<string>();
+        foreach (var name in applied)
+            if (name.IndexOf("ContextPatch", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                context.Add(name);
+        _log?.LogInfo($"[MedicalDiagnostics] context patches: {context.Count} ({string.Join(", ", context)})");
     }
 
     /// <summary>启动汇总。所有静态可验证事实集中在这一条日志里。</summary>

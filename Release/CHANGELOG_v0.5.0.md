@@ -405,3 +405,42 @@ host-authoritative 下主机会为客机 body 运行效果控制器，`AddBuffs(
 
 **验证**：`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`；
 测试新增 3 条 buff 规则，共 `34 passed, 0 failed`。
+
+---
+
+## 修订记录 E：双端日志驱动的第二轮联机修复
+
+**日志**：`LogOutput.log` 5671 行 = **客机**（yxmaos2349），`LogOutput2.log` 8365 行 = **主机**（Lan）。
+两个只读子代理分块定向检索 + 主代理关键行交叉验证，并对照 Together 5.5.5 反编译源码。
+两端启动报告均为 `93 installed, 0 failed` / `42 specs, 38 registered` / `consistency issues: 0`。
+
+### 四个问题的定位
+
+| # | 现象 | 结论 |
+|---|------|------|
+| 1 | 肝/肾手术小游戏无法触发 | 客机 34 次打开的是 `SurgeryMenuMinigame`，**从未启动 `OrganRepairMinigame`**（0 条 `[SurgeryCost] inject`、0 条 Organ 模式序列）。两层原因：① 客机的 `OrganFunctionState` 是本地 MonoBehaviour，器官负担只在权威端结算，客户端恒 100/100 → `PickOrgan` 命中 `not_failing` 直接返回；② `LaunchNextFrame` 只等 1 帧、`currentMinigame != null` 就静默 `yield break`。另外 33 条拖放目标里 32 条 `abdomen=False`，器官按钮本就只对腹部开放 |
+| 2 | 客机无法对主机使用 AED 等 | AED **不是本 mod 物品**（全库 0 命中），主体在 Together `AEDMinigame_Update_MultiplayerPatch`；主机日志 0 条 AED 的 `serverdeny`，客机拖放时 `view=False`（伤口视图没打开）。本 mod 侧关联点是 radial NPE（L5107）与 11 个 `ConfigureSpawnedItem` 把 `Stats.usable=false` |
+| 3 | 物品捡起/丢出、主客机不同步 | `SERVER DENY: RequestUseItem ... res: renal_surgery` ×2（主机 L7340/L7345）。反编译 `Body_UseItem_MultiplayerPatch.cs:92` 校验 `(Stats.usable || Stats.wearable)`，手术药注册成 `usable=false` → 被服务器拒绝。另有 `[DragStart] parent=SyncInfo(item, ..., res: trashbag)` ×7、`[DragStart] none` ×35、`release null` ×40，属 Together 网络对象层 |
+| 4 | 对自己用器官衰竭治疗到注射环节直接退出 | 客机 `[OrganRepair]` 12 行**全部是 Bleed / Fracture 模式**（`handRect` 10 + `bone layout` 2），0 条 `[SurgeryCost] inject` / `SyringeMinigame` / `EndMinigame` → 这次日志**根本没有进入 Organ 模式的注射阶段**，与问题 1 同源：器官按钮没放行。源码仍有 6 个静默 `yield break`（槽位占用、缺药、未注射、未打满、无法回到缝合），一并加固 |
+
+### 已修复（6 项）
+
+1. `Framework/OrganSupportItems.cs`：手术药 `usable=true` + 空 `useAction`，消除 Together `RequestUseItem` 的 DENY。
+2. `Framework/SurgeryMenuMinigame.cs`：客户端（`!MedicalExecution.IsAuthority`）跳过不可信的本地器官衰竭判定，直接给肝/肾选择；衰竭与否由 `OrganRepairSync` 的服务器 handler 裁决。`LaunchNextFrame` 改为最多等 30 帧并给退出点加日志。
+3. `Framework/OrganRepairMinigame.cs`：`RunVanillaInjection` 同样加等待窗口，静默退出点全部补日志。
+4. `Framework/GroundMedicalUsePatch.cs`：radial 异常日志从 `ex.Message` 改为完整 `ex`（含堆栈），定位 L5107 的 NPE。
+5. `Core/MedicalDiagnostics.cs`：启动报告新增 `context patches: N (...)`，可直接判断某个补丁类是否随 DLL 部署。
+6. 测试库新增 5 条静态规则（共 39 条）。
+
+### 重要：部署版本存疑
+
+当前分支源码有 **95** 个 `[HarmonyPatch]` 类（修订记录 D 新增 2 个），而两端日志都是 **93 installed, 0 failed**，与 1bc88f8 之前的基线一致 → **本次日志对应的 DLL 很可能不是 1bc88f8**，D 的 buff 上下文修复尚未实机验证。新增的 `context patches:` 日志就是为了下一轮直接确认。
+
+### 未修 / 需实机确认
+
+- 11 个 `*ItemSystem.ConfigureSpawnedItem` 仍写 `Stats.usable = false`（AI-2/AFAK/CMS/Grizzly/金星/夹板/H2O2/IFAK/MultiTool/Tigzresq/凡士林）。这是「仅肢体可用」的刻意设计，走 Together `ApplyWoundItem` 路径（本次日志未见相应 DENY），但与 `RequestUseItem` 的 `Stats.usable` 校验口径不一致；是否统一放开需实机验证物品栏误用风险，本轮不动。
+- 客机对主机使用时 `view=False`（伤口视图没打开）属 Together UI 前提，需确认是否先打开了队友健康面板。
+- `SyncInfo(..., res: trashbag)` 资源标识错配、`[DragStart] none` / `release null`、AED 的 `serverdeny` 均在 Together 网络对象层，本 mod 无法直接修。
+- 器官状态的**根本解法**是把 `OrganFunctionState` 迁到 `BodyStatus`（CUCoreLib StatusRegistry 自动同步），本轮只做了客户端跳过校验的兜底。
+
+**验证**：`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`；测试 `39 passed, 0 failed`。

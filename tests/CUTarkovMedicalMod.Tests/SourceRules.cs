@@ -193,5 +193,36 @@ internal static class SourceRules
                     assigned = true;
             Check.True(assigned, "ContextBody must be set by the context patches");
         });
+
+        // ---------------------------------------------------------------- 器官手术 / 部署可观测性（修订记录 E）
+        runner.Add("organ: 手术药不再被注册成 usable=false（Together SERVER DENY）", () =>
+        {
+            var s = src.Read("Framework/OrganSupportItems.cs");
+            Check.Contains(s, "info.usable = true;");
+            Check.DoesNotContain(s, "info.usable = !surgery;", "old unusable surgery kits");
+        });
+
+        runner.Add("organ: 客户端跳过不可信的本地器官衰竭判定", () =>
+        {
+            var s = src.Read("Framework/SurgeryMenuMinigame.cs");
+            Check.Contains(s, "stateUnknown", "client must not trust local OrganFunctionState");
+            Check.Contains(s, "MedicalExecution.IsAuthority");
+        });
+
+        runner.Add("organ: minigame 切换有等待窗口与退出日志（防静默退出）", () =>
+        {
+            var menu = src.Read("Framework/SurgeryMenuMinigame.cs");
+            var repair = src.Read("Framework/OrganRepairMinigame.cs");
+            Check.Contains(menu, "minigame slot still occupied");
+            Check.Contains(repair, "inject aborted:");
+            Check.Contains(repair, "cannot resume suture:");
+        });
+
+        runner.Add("diagnostics: 启动日志能确认关键补丁类是否随 DLL 部署", () =>
+            Check.Contains(src.Read("Core/MedicalDiagnostics.cs"), "context patches:"));
+
+        runner.Add("radial: 拖放异常日志保留完整堆栈", () =>
+            Check.Contains(src.Read("Framework/GroundMedicalUsePatch.cs"),
+                "TryPerformRadialAction failed: {ex}"));
     }
 }

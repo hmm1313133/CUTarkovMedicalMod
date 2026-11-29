@@ -783,15 +783,30 @@ internal sealed class OrganRepairMinigame : Minigame
 
     private static System.Collections.IEnumerator RunVanillaInjection(Limb limb, Item item, bool isCms, bool liver)
     {
-        yield return null;   // 等自己的界面销毁
-        if (MinigameBase.main == null || MinigameBase.main.currentMinigame != null) yield break;
-        if (limb?.body == null) yield break;
+        // EndMinigame() 是同步清空 currentMinigame 的，但 Together 的
+        // MinigameBase_StartMinigame_MultiplayerPatch 可能在接下来几帧重新占用槽位。
+        // 给一个等待窗口并给每个退出点留日志，避免「到注射环节直接静默退出」无法定位。
+        for (int i = 0; i < 30 && MinigameBase.main != null && MinigameBase.main.currentMinigame != null; i++)
+            yield return null;
+        if (MinigameBase.main == null || MinigameBase.main.currentMinigame != null)
+        {
+            Plugin.Log.LogWarning("[OrganRepair] inject aborted: minigame slot still occupied.");
+            yield break;
+        }
+        if (limb?.body == null)
+        {
+            Plugin.Log.LogWarning("[OrganRepair] inject aborted: target limb/body lost.");
+            yield break;
+        }
 
         var healer = PlayerCamera.main?.body ?? limb.body;
         string id = liver ? OrganSupportItems.LiverSurgeryId : OrganSupportItems.KidneySurgeryId;
         Item? med = null;
         if (healer == null || !healer.FindByIdThorough(id, out med) || med == null || med.condition <= 0f)
-            yield break;   // 没药了，直接结束（前面菜单已经校验过，这里兜底）
+        {
+            Plugin.Log.LogWarning($"[OrganRepair] inject aborted: no usable '{id}' in healer inventory.");
+            yield break;
+        }
 
         float injected = 0f;
         bool done = false;
@@ -836,13 +851,14 @@ internal sealed class OrganRepairMinigame : Minigame
 
         if (injected <= 0.0001f)
         {
-            // 还没开始注射就退出：不消耗药品，手术不生效（静默结束）
+            Plugin.Log.LogInfo("[OrganRepair] injection exited before any dose; no medicine consumed.");
             yield break;
         }
 
         if (injected < 0.999f)
         {
             // 已经注射过（哪怕一点点）：药品全部作废，手术不生效
+            Plugin.Log.LogWarning($"[OrganRepair] injection incomplete ({injected:0.00}); surgery cancelled.");
             var body2 = PlayerCamera.main?.body ?? limb.body;
             if (body2 != null && body2.FindByIdThorough(id, out var med2) && med2 != null)
                 med2.SetCondition(0f);
@@ -853,9 +869,18 @@ internal sealed class OrganRepairMinigame : Minigame
 
         SettleInjection(limb, item, isCms, liver, injected);
 
-        yield return null;
-        if (MinigameBase.main == null || MinigameBase.main.currentMinigame != null) yield break;
-        if (item == null || limb?.body == null) yield break;
+        for (int i = 0; i < 30 && MinigameBase.main != null && MinigameBase.main.currentMinigame != null; i++)
+            yield return null;
+        if (MinigameBase.main == null || MinigameBase.main.currentMinigame != null)
+        {
+            Plugin.Log.LogWarning("[OrganRepair] cannot resume suture: minigame slot still occupied.");
+            yield break;
+        }
+        if (item == null || limb?.body == null)
+        {
+            Plugin.Log.LogWarning("[OrganRepair] cannot resume suture: item or limb lost.");
+            yield break;
+        }
         // 回到缝合阶段（进去后会先把夹子收回）
         MinigameBase.main.StartMinigame(new OrganRepairMinigame(limb, item, isCms, liver, true), item);
     }

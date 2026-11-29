@@ -51,7 +51,7 @@ tests/
     Shared/ (Link)                          主项目 Core/MedicalIconSizing.cs、MedicalLootMath.cs
 ```
 
-## 当前用例（34 条，全绿）
+## 当前用例（39 条，全绿）
 
 | 类别 | 条数 | 覆盖 |
 |------|------|------|
@@ -61,9 +61,10 @@ tests/
 | 物品放大 / 掉落 | 6 | PPU 归一化接在 `GetIcon`、共享纯函数、`SpriteScale=1f`、float 频率重载、小数定义仍在 |
 | 跨体 / 权威（修订记录 C） | 9 | `view.body`、命中目标 body、手术包无 `localHealer`、假肢无守卫、pid 与 limbIndex 同源、器官剂量不丢弃队友、手术/肢体处置统一 `IsAuthority` |
 | buff 显示归属（修订记录 D） | 3 | 右下角只渲染本地玩家、`ContextBody` 有赋值点、控制器与 useAction 都注入 body 上下文 |
+| 器官手术 / 部署（修订记录 E） | 5 | 手术药 `usable=true` 不再被 Together DENY、客户端跳过不可信器官状态、minigame 切换有等待窗口与退出日志、启动日志可确认补丁类部署、radial 异常保留堆栈 |
 
-修订记录 C 的用例先以**红灯**（10 FAIL）记录待修项，修完转绿；修订记录 D 的 3 条在
-修复落地后补齐。每条规则都对应一次真实故障或一次实机反馈。
+修订记录 C 的用例先以**红灯**（10 FAIL）记录待修项、修完转绿；D 与 E 的规则在对应修复
+落地后补齐。每条规则都对应一次真实故障或一次实机反馈。
 完整盘查结论见 [docs/AUDIT_2026-11-28.md](../docs/AUDIT_2026-11-28.md)。
 
 ## 如何新增用例
@@ -88,8 +89,10 @@ tests/
 - UI 展示（健康面板、状态栏、右下角 moodle）的实际观感。
 
 例如修订记录 D 的修复依赖 `MedicalEffectContextPatch` 的 `TargetMethods()` patch 在运行时
-真的生效，静态规则只能保证「代码里存在注入与过滤」，不能保证「补丁已安装」——
-需要看启动时的 `MedicalDiagnostics.ReportPatches` 报告与实机日志。
+真的生效；修订记录 E 的双端日志里 `Harmony patches: 93 installed` 与源码 95 个 patch 类
+不符，怀疑部署的是旧 DLL。为此 `MedicalDiagnostics.ReportPatches` 新增了
+`context patches: N (...)` 一行，下一轮日志可直接确认部署版本。
+静态规则只能保证「代码里存在注入与过滤」，不能保证「补丁已安装 / DLL 已更新」。
 
 测试库负责的是「**已修过的坑不要被改回去**」以及「**不依赖引擎的纯计算必须正确**」；
 架构级风险清单见审计报告第三节。

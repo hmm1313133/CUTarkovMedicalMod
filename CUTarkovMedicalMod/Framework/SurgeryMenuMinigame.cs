@@ -237,7 +237,11 @@ internal sealed class SurgeryMenuMinigame : Minigame
             return;
         }
 
-        if (!liverFail && !kidneyFail)
+        // 客户端的 OrganFunctionState 是本地组件，器官负担只在权威端结算，
+        // 客户端读到的会是默认值 100/100，跨体治疗时会误判成「没有衰竭」。
+        // 这里把两个器官都列为可选，最终由 OrganRepairSync 的服务器 handler 裁决。
+        bool stateUnknown = !CUTarkovMedicalMod.Core.MedicalExecution.IsAuthority;
+        if (!stateUnknown && !liverFail && !kidneyFail)
         {
             Alert("surgery.menu.not_failing");
             return;
@@ -250,7 +254,7 @@ internal sealed class SurgeryMenuMinigame : Minigame
             return;
         }
 
-        if (liverFail && kidneyFail)
+        if (stateUnknown || (liverFail && kidneyFail))
         {
             ShowOrganChoice();
             return;
@@ -280,16 +284,21 @@ internal sealed class SurgeryMenuMinigame : Minigame
             return;
         }
 
-        var state = OrganFunctionState.Get(_limb.body);
-        if (liver && state.LiverIntegrity >= OrganFunctionState.LiverFailureThreshold)
+        // 客户端读不到权威器官状态，这里只在权威端校验；客户端由
+        // OrganRepairSync 的服务器 handler 最终裁决 integrity >= threshold。
+        if (CUTarkovMedicalMod.Core.MedicalExecution.IsAuthority)
         {
-            Alert("surgery.menu.not_failing");
-            return;
-        }
-        if (!liver && state.KidneyIntegrity >= OrganFunctionState.KidneyFailureThreshold)
-        {
-            Alert("surgery.menu.not_failing");
-            return;
+            var state = OrganFunctionState.Get(_limb.body);
+            if (liver && state.LiverIntegrity >= OrganFunctionState.LiverFailureThreshold)
+            {
+                Alert("surgery.menu.not_failing");
+                return;
+            }
+            if (!liver && state.KidneyIntegrity >= OrganFunctionState.KidneyFailureThreshold)
+            {
+                Alert("surgery.menu.not_failing");
+                return;
+            }
         }
 
         // 先关闭菜单，下一帧启动手术小游戏，避免在 Update 中途销毁/重建屏幕。
@@ -303,9 +312,21 @@ internal sealed class SurgeryMenuMinigame : Minigame
 
     private static System.Collections.IEnumerator LaunchNextFrame(Limb limb, Item item, bool isCms, bool liver)
     {
-        yield return null;
-        if (MinigameBase.main == null || MinigameBase.main.currentMinigame != null) yield break;
-        if (item == null || limb?.body == null) yield break;
+        // EndMinigame() 是同步清空 currentMinigame 的，但 Together 的
+        // MinigameBase_StartMinigame_MultiplayerPatch 可能在接下来几帧重新占用槽位。
+        // 给一个等待窗口并留日志，避免「选完器官直接静默退出」无法定位。
+        for (int i = 0; i < 30 && MinigameBase.main != null && MinigameBase.main.currentMinigame != null; i++)
+            yield return null;
+        if (MinigameBase.main == null || MinigameBase.main.currentMinigame != null)
+        {
+            Plugin.Log.LogWarning("[SurgeryMenu] cannot launch organ repair: minigame slot still occupied.");
+            yield break;
+        }
+        if (item == null || limb?.body == null)
+        {
+            Plugin.Log.LogWarning("[SurgeryMenu] cannot launch organ repair: item or limb lost.");
+            yield break;
+        }
         MinigameBase.main.StartMinigame(new OrganRepairMinigame(limb, item, isCms, liver), item);
     }
 

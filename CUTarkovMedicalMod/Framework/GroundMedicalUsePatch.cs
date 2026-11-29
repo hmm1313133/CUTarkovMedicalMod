@@ -110,7 +110,9 @@ internal static class GroundMedicalRadialPatch
         }
         catch (Exception ex)
         {
-            Plugin.Log.LogWarning($"[GroundMedicalUse] TryPerformRadialAction failed: {ex.Message}");
+            // 实机日志 L5107 出现过 NullReferenceException，只打 Message 无法定位；
+            // 与 StartMinigame 的 KeyNotFound 兜底一致，改为完整异常（含堆栈）。
+            Plugin.Log.LogWarning($"[GroundMedicalUse] TryPerformRadialAction failed: {ex}");
             return true;
         }
     }
