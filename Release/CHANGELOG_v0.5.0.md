@@ -444,3 +444,39 @@ host-authoritative 下主机会为客机 body 运行效果控制器，`AddBuffs(
 - 器官状态的**根本解法**是把 `OrganFunctionState` 迁到 `BodyStatus`（CUCoreLib StatusRegistry 自动同步），本轮只做了客户端跳过校验的兜底。
 
 **验证**：`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`；测试 `39 passed, 0 failed`。
+
+---
+
+## 设计复盘（2026-11-29，非代码变更）
+
+用户指出前五轮都是「日志报一个、补一个」的 hotfix，要求先判断是代码 bug 还是设计问题，
+再制定系统性方案并评估同类问题。三个只读子代理分头评估（状态层 / 上下文交互层 / 官方机制对照），
+主代理做全库模式扫描与交叉验证。
+
+**结论**：绝大多数不是孤立代码 bug。v0.5 只把「物品注册」和「效果控制器状态」迁到了
+CUCoreLib 官方 API，**状态、显示、minigame、图标、存档、掉落六层仍在自建轨道上**，
+新旧两套并存，每次跨体 / 联机场景都在边界上出错。全库 113 个 `.cs`、
+96 个 `[HarmonyPatch]`；`MoodleRegistry.RegisterBody<` 与 `CUCoreMinigames` **均 0 命中**。
+
+四个根本缺口：
+
+1. per-body 状态只有 1 个 `BodyStatus`，其余 5 套自建容器既不同步也不存档，
+   `OrganFunctionState.Get()` 还会用 `AddComponent` 凭空造默认 100/100；
+2. 没有 `MedicalContext`，目标 Body 被约 70 处 / 30 文件独立解析，4 份 `GetPidForBody` 逐字重复；
+3. 显示不绑定 Body（静态 buff 字典 + `[ThreadStatic]` 补丁注入）、minigame 自建生命周期
+   （21 处 `EndMinigame` + 协程轮询）撞 Together 的静态类型快照；
+4. 物品定义「一源三轨」：11 处运行时改写 `Stats.usable`、43 文件自建图标。
+
+**方案**：四层收敛 —— L1 `MedicalBodyState : BodyStatus`、L2 `MedicalContext` +
+`Submit(ctx,data)`、L3 `MoodleRegistry.RegisterBody<T>` + `CUCoreMinigames.TryStartDefinition`、
+L4 单一 `MedicalItemSpec` → 官方 `ItemRegistry`。分期 P0 冻结清障 → P1 状态收敛 →
+P2 上下文统一 → P3 minigame/图标官方化 → P4 定义层统一，每期用**结构性断言**验收
+而不是再补一条 bug 断言。预计删除 3000+ 行、文件 113 → ~60、patch 96 → ~15。
+
+**关键前提**：CUCoreLib 的 `MultiplayerPlayerStatusSync` 只同步「每个客机自己的 Body」，
+跨体查看队友健康面板必须补一条只读 `state.query` 通道，否则 P1 之后问题 1 仍在。
+
+另有「代码 bug / 设计问题 / 第三方」三类清单与全库同类问题分布，
+详见 [docs/DESIGN_REVIEW_2026-11-29.md](docs/DESIGN_REVIEW_2026-11-29.md)。
+
+**本轮未修改任何生产代码**；构建 `0 Error / 0 Warning`、测试 `39 passed, 0 failed`。

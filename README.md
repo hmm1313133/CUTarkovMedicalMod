@@ -355,6 +355,11 @@ $env:DOTNET_ROOT = $d; $env:PATH = "$d;$env:PATH"
 `.devtools/api/`）+ 编译期检查 + 启动自检日志，不依赖实机联机验证。
 `docs/REFACTOR_PLAN.md` 记录了每一处需要实机确认的点。
 
+五轮日志驱动的 hotfix 之后另有一次**设计层面复盘**：
+[docs/DESIGN_REVIEW_2026-11-29.md](docs/DESIGN_REVIEW_2026-11-29.md) 判断了「代码 bug 还是设计缺口」，
+给出状态 / 上下文 / 显示 / 定义四层收敛方案与 P0–P4 分期，并列出全库同类问题清单。
+该轮**未修改生产代码**，仅确立方案。
+
 ### 本地回归测试
 
 [tests/README.md](tests/README.md) 提供一套**离线可跑**的 net8.0 测试：零 NuGet 包、
