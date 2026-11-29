@@ -164,5 +164,34 @@ internal static class SourceRules
             Check.DoesNotContain(s, "bool local = limb.body == localBody;", "old local/remote split");
             Check.Contains(s, "MedicalExecution.IsAuthority");
         });
+
+        // ---------------------------------------------------------------- buff 显示归属（联机实机回归）
+        runner.Add("buff: 右下角只渲染本地玩家的 buff（客机 buff 不串到主机）", () =>
+        {
+            var s = src.Read("Framework/StimBuffIndicator.cs");
+            Check.Contains(s, "foreach (var buff in EntriesFor(PlayerCamera.main?.body))");
+            Check.Contains(s, "BodyBuffs.TryGetValue(localBody, out var perBody)");
+            Check.DoesNotContain(s, "if (LocalBuffs.Count == 0) return;", "old global render path");
+        });
+
+        runner.Add("buff: 控制器与 useAction 都注入所属 Body 上下文", () =>
+        {
+            var s = src.Read("Framework/MedicalEffectContextPatch.cs");
+            Check.Contains(s, "internal static class MedicalEffectContextPatch");
+            Check.Contains(s, "internal static class MedicalUseContextPatch");
+            Check.Contains(s, "GetComponentInParent<Body>()");
+            Check.Contains(s, "BodyFromArgs(__args)");
+            Check.Contains(s, "MedicalAuthorityService.ContextBody =");
+        });
+
+        runner.Add("buff: ContextBody 不再恒 null（存在赋值点）", () =>
+        {
+            bool assigned = false;
+            foreach (var kv in src.All)
+                if (SourceIndex.CodeOnly(kv.Value).Contains(
+                        "MedicalAuthorityService.ContextBody =", StringComparison.Ordinal))
+                    assigned = true;
+            Check.True(assigned, "ContextBody must be set by the context patches");
+        });
     }
 }

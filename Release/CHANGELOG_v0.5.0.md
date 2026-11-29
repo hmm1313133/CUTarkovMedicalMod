@@ -374,3 +374,34 @@ dotnet run --project tests/CUTarkovMedicalMod.Tests/CUTarkovMedicalMod.Tests.csp
 
 **验证**：`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`；
 测试 `31 passed, 0 failed`。
+
+---
+
+## 修订记录 D：联机 buff 显示串端（实机反馈）
+
+**现象**：客机打针，主机右下角显示客机的 buff。
+
+**根因**：[docs/AUDIT_2026-11-28.md](docs/AUDIT_2026-11-28.md) 第三节 B 里
+`StimBuffIndicator` 依赖 `[ThreadStatic] MedicalAuthorityService.ContextBody` 按 body 分桶，
+但 v0.5 重构删掉了旧版注入上下文的 `TargetMethods()` patch、保留了变量 → **恒 null**
+→ 所有 body 的 `ShowBuff` / `ShowOneTimeEffect` / `HideBuff` 都写进同一个静态 `LocalBuffs`。
+host-authoritative 下主机会为客机 body 运行效果控制器，`AddBuffs()` 又无条件遍历
+`LocalBuffs` 交给 `MoodleRegistry.AddMoodle`（反编译确认 queued moodle 不按 body 过滤）
+→ 客机的 buff 出现在主机 UI。
+
+**修复**（集中在显示/上下文层，未改动 191 处 `ShowBuff` 等调用点）：
+
+- 新增 `Framework/MedicalEffectContextPatch.cs`：两个 `TargetMethods()` Harmony patch ——
+  控制器消息方法（`Awake/OnEnable/Update/LateUpdate/FixedUpdate/OnDisable/OnDestroy/
+  ActivateOrRefresh`）从 `GetComponentInParent<Body>()` 取 body；`[MedicalUse]` 静态入口
+  从 `Body`/`Limb` 参数取 body；Prefix 保存、Finalizer 恢复，支持嵌套调用。
+- `Framework/StimBuffIndicator.cs`：`AddBuffs()` 改用
+  `EntriesFor(PlayerCamera.main?.body)` —— 只合并 `LocalBuffs` 与 `BodyBuffs[localBody]`，
+  远程 body 的桶**永远不进 UI**；同名 key 去重，避免重复 `AddMoodle`。
+
+**待实机确认**：修复依赖 Harmony `TargetMethods()` patch 在运行时生效（看启动补丁报告）；
+若仍串，下一步改为完全状态驱动 —— 只从本地 Body 的
+`MedicalEffectStatus.Controllers`（CUCoreLib 已同步）生成 moodle，彻底丢弃静态字典。
+
+**验证**：`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`；
+测试新增 3 条 buff 规则，共 `34 passed, 0 failed`。

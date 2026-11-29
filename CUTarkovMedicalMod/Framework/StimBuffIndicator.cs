@@ -106,8 +106,9 @@ public static class StimBuffIndicator
     {
         try
         {
-            if (LocalBuffs.Count == 0) return;
-            foreach (var buff in LocalBuffs.Values)
+            // 只渲染本地玩家的 buff。远程 body 的桶永远不进 UI，
+            // 否则联机下主机会把客机的针剂 buff 显示在自己右下角。
+            foreach (var buff in EntriesFor(PlayerCamera.main?.body))
             {
                 if (!buff.IsActive || buff.Remaining <= 0f) continue;
                 buff.OneTimeEffects.RemoveAll(ot => Time.time >= ot.ExpireTime);
@@ -136,6 +137,20 @@ public static class StimBuffIndicator
         {
             Plugin.Log.LogWarning($"[StimBuff] AddBuffs failed: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 本地玩家可见的条目 = 无上下文写入的 LocalBuffs（单机 / 纯 UI 提示）
+    /// + 按 body 分桶里属于本地 Body 的那一份。同名 key 去重，避免重复 AddMoodle。
+    /// </summary>
+    private static IEnumerable<BuffEntry> EntriesFor(Body? localBody)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var buff in LocalBuffs.Values)
+            if (seen.Add(buff.Key)) yield return buff;
+        if (localBody != null && BodyBuffs.TryGetValue(localBody, out var perBody))
+            foreach (var buff in perBody.Values)
+                if (seen.Add(buff.Key)) yield return buff;
     }
 
     private static Sprite? ResolveIcon(string key)

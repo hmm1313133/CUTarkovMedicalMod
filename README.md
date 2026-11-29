@@ -364,7 +364,7 @@ $env:DOTNET_ROOT = $d; $env:PATH = "$d;$env:PATH"
 dotnet run --project tests/CUTarkovMedicalMod.Tests/CUTarkovMedicalMod.Tests.csproj -c Release
 ```
 
-当前 **31 条用例全绿**（9 条纯逻辑 + 22 条源码静态规则），退出码 0/1 可直接挂 CI。
+当前 **34 条用例全绿**（9 条纯逻辑 + 25 条源码静态规则），退出码 0/1 可直接挂 CI。
 先以红灯记录待修项、修完转绿，每条规则对应一次真实故障。测试覆盖不了运行时与
 联机时序，边界说明见 tests/README.md；未修的架构级风险见
 [docs/AUDIT_2026-11-28.md](docs/AUDIT_2026-11-28.md)。
@@ -385,7 +385,7 @@ git checkout refactor/v0.5.0-cucorelib1.1
 > `vars.targets` 与 `.gitignore` 是工作区既有改动，一并纳入该分支；
 > 其中 `BaseGamePath` 为本机路径，请按上节说明自行调整。
 
-**后续修订**：该分支上另有三次修复提交：
+**后续修订**：该分支上另有四次修复提交：
 
 - **修订记录 A**（单机日志）：`SpriteScale` 误用导致物品放大、官方 DropPool
   小数频率被取整为 0、`goldenstar` 效果自检误报。
@@ -398,9 +398,12 @@ git checkout refactor/v0.5.0-cucorelib1.1
   「跨体 body 误用 / 旧联机权威判定」不是孤例，另修 8 项明确 bug；更正
   `KeyNotFound` 根因为 Together 5.5.5 自身 `MinigameMPManager`；建立本地测试用例库。
   完整报告见 [docs/AUDIT_2026-11-28.md](docs/AUDIT_2026-11-28.md)。
+- **修订记录 D**（实机反馈）：客机打针时主机右下角显示客机的 buff。根因是
+  `ContextBody` 恒 null 导致所有 body 的 buff 混进同一个静态表；补回控制器 /
+  `useAction` 的 body 上下文注入，并让 `AddBuffs()` 只渲染本地玩家的桶。
 
 完整证据与待实机复核项见 [CHANGELOG_v0.5.0.md](Release/CHANGELOG_v0.5.0.md)
-的「修订记录 A / B / C」。
+的「修订记录 A / B / C / D」。
 
 ## 配置项
 

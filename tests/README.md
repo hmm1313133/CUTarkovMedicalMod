@@ -51,17 +51,19 @@ tests/
     Shared/ (Link)                          主项目 Core/MedicalIconSizing.cs、MedicalLootMath.cs
 ```
 
-## 当前用例（31 条，全绿）
+## 当前用例（34 条，全绿）
 
 | 类别 | 条数 | 覆盖 |
 |------|------|------|
 | PNG IHDR / PPU | 5 | 16×16→8 PPU、64×64→32、59×22→29.5、32×16→16；非 PNG / 短头 / 错误标记 / 零尺寸回退；所有尺寸归一到 2 世界单位 |
 | 掉落频率 | 4 | 0.35 / 0.5 / 0.6 小数保留（防 `Math.Round` 归零）、倍率、负值 clamp、NaN/Infinity 收敛为 0、任意输入有限非负 |
-| 架构不变量 | 6 | `ver=3` 通道、`ClientAuthoritative=false`、`PatchAllIsolated`、无已删除兼容类型、无空 catch、无 `asm.GetType("Together.` |
-| 物品放大 / 掉落 | 5 | PPU 归一化接在 `GetIcon`、共享纯函数、`SpriteScale=1f`、float 频率重载、小数定义仍在 |
-| 跨体 / 权威（本轮修复） | 9 | `view.body`、命中目标 body、手术包无 `localHealer`、假肢无守卫、pid 与 limbIndex 同源、器官剂量不丢弃队友、手术/肢体处置统一 `IsAuthority` |
+| 架构不变量 | 7 | `ver=3` 通道、`ClientAuthoritative=false`、`PatchAllIsolated`、无已删除兼容类型、无空 catch、无 `asm.GetType("Together.` |
+| 物品放大 / 掉落 | 6 | PPU 归一化接在 `GetIcon`、共享纯函数、`SpriteScale=1f`、float 频率重载、小数定义仍在 |
+| 跨体 / 权威（修订记录 C） | 9 | `view.body`、命中目标 body、手术包无 `localHealer`、假肢无守卫、pid 与 limbIndex 同源、器官剂量不丢弃队友、手术/肢体处置统一 `IsAuthority` |
+| buff 显示归属（修订记录 D） | 3 | 右下角只渲染本地玩家、`ContextBody` 有赋值点、控制器与 useAction 都注入 body 上下文 |
 
-每条规则都对应一次真实故障：先以**红灯**（10 FAIL）记录待修项，修完转**全绿**。
+修订记录 C 的用例先以**红灯**（10 FAIL）记录待修项，修完转绿；修订记录 D 的 3 条在
+修复落地后补齐。每条规则都对应一次真实故障或一次实机反馈。
 完整盘查结论见 [docs/AUDIT_2026-11-28.md](../docs/AUDIT_2026-11-28.md)。
 
 ## 如何新增用例
@@ -83,7 +85,11 @@ tests/
 
 - Unity 运行时行为、Harmony 补丁的实际安装与执行顺序；
 - 联机双端触发时序、phantom 重放、网络去重、StatusRegistry 快照一致性；
-- UI 展示（健康面板、状态栏）、物品实际尺寸观感。
+- UI 展示（健康面板、状态栏、右下角 moodle）的实际观感。
 
-这些仍需实机日志。测试库负责的是「**已修过的坑不要被改回去**」以及
-「**不依赖引擎的纯计算必须正确**」；架构级风险清单见审计报告第三节。
+例如修订记录 D 的修复依赖 `MedicalEffectContextPatch` 的 `TargetMethods()` patch 在运行时
+真的生效，静态规则只能保证「代码里存在注入与过滤」，不能保证「补丁已安装」——
+需要看启动时的 `MedicalDiagnostics.ReportPatches` 报告与实机日志。
+
+测试库负责的是「**已修过的坑不要被改回去**」以及「**不依赖引擎的纯计算必须正确**」；
+架构级风险清单见审计报告第三节。
