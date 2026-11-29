@@ -5,6 +5,7 @@ using System.Reflection;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -40,7 +41,6 @@ public static class IfakKitItemSystem
     {
         if (!IsIfakKitRequest(request)) return;
 
-        EnsureRegisteredInItemTable();
         InjectMoodleIcon();
 
         item.id = ItemKey;
@@ -88,78 +88,7 @@ public static class IfakKitItemSystem
         Plugin.Log.LogInfo($"[IFAK] Configured spawned item '{ItemKey}' (id={item.id}, condition={item.condition}).");
     }
 
-    public static bool EnsureRegisteredInItemTable()
-    {
-        if (Item.GlobalItems.ContainsKey(ItemKey))
-            return false;
-
-        try
-        {
-            if (Item.GlobalItems.TryGetValue(BaseGameItemId, out var source))
-            {
-                Item.GlobalItems[ItemKey] = CloneItemInfo(source);
-                Plugin.Log.LogInfo($"[IFAK] Registered '{ItemKey}' (cloned from '{BaseGameItemId}').");
-                return true;
-            }
-
-            Item.GlobalItems[ItemKey] = CreateFallbackItemInfo();
-            Plugin.Log.LogInfo($"[IFAK] Registered '{ItemKey}' (fallback).");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogError($"[IFAK] Failed to register '{ItemKey}': {ex}");
-            return false;
-        }
-    }
-
-    private static ItemInfo CloneItemInfo(ItemInfo source)
-    {
-        var clone = new ItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = true,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = IfakLimbAction,
-            destroyAtZeroCondition = true,
-            weight = 1.2f,
-            scaleWeightWithCondition = true,
-            combineable = true,
-            value = 14,
-            tags = "medicine,medical,combine,craft",
-            rec = new Recognition(8),
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static ItemInfo CreateFallbackItemInfo()
-    {
-        var info = new ItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "medical",
-            slotRotation = 0f,
-            usableOnLimb = true,
-            destroyAtZeroCondition = true,
-            combineable = true,
-            weight = 1.2f,
-            scaleWeightWithCondition = true,
-            useLimbAction = IfakLimbAction,
-            value = 14,
-            tags = "medicine,medical,combine,craft",
-            rec = new Recognition(8),
-        };
-        info.SetTags();
-        return info;
-    }
-
+    [MedicalUse("ifak", onLimb: true)]
     private static void IfakLimbAction(Limb limb, Item item)
     {
         try
@@ -328,6 +257,6 @@ public static class IfakKitItemSystem
             if (!icons.ContainsKey(ItemKey))
                 icons[ItemKey] = icon;
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 }

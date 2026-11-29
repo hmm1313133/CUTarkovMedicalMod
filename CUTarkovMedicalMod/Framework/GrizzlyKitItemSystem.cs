@@ -5,6 +5,7 @@ using System.Reflection;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -42,7 +43,6 @@ public static class GrizzlyKitItemSystem
     {
         if (!IsGrizzlyKitRequest(request)) return;
 
-        EnsureRegisteredInItemTable();
         InjectMoodleIcon();
 
         item.id = ItemKey;
@@ -93,78 +93,7 @@ public static class GrizzlyKitItemSystem
         Plugin.Log.LogInfo($"[GrizzlyKit] Configured spawned item '{ItemKey}' (id={item.id}, condition={item.condition}, localScale={item.transform.localScale}).");
     }
 
-    public static bool EnsureRegisteredInItemTable()
-    {
-        if (Item.GlobalItems.ContainsKey(ItemKey))
-            return false;
-
-        try
-        {
-            if (Item.GlobalItems.TryGetValue(BaseGameItemId, out var source))
-            {
-                Item.GlobalItems[ItemKey] = CloneItemInfo(source);
-                Plugin.Log.LogInfo($"[GrizzlyKit] Registered '{ItemKey}' (cloned from '{BaseGameItemId}').");
-                return true;
-            }
-
-            Item.GlobalItems[ItemKey] = CreateFallbackItemInfo();
-            Plugin.Log.LogInfo($"[GrizzlyKit] Registered '{ItemKey}' (fallback).");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogError($"[GrizzlyKit] Failed to register '{ItemKey}': {ex}");
-            return false;
-        }
-    }
-
-    private static ItemInfo CloneItemInfo(ItemInfo source)
-    {
-        var clone = new ItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = true,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = GrizzlyLimbAction,
-            destroyAtZeroCondition = true,
-            weight = 3f,
-            scaleWeightWithCondition = true,
-            combineable = true,
-            value = 35,
-            tags = "medicine,medical,combine,craft",
-            rec = new Recognition(8),
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static ItemInfo CreateFallbackItemInfo()
-    {
-        var info = new ItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "medical",
-            slotRotation = 0f,
-            usableOnLimb = true,
-            destroyAtZeroCondition = true,
-            combineable = true,
-            weight = 3f,
-            scaleWeightWithCondition = true,
-            useLimbAction = GrizzlyLimbAction,
-            value = 35,
-            tags = "medicine,medical,combine,craft",
-            rec = new Recognition(8),
-        };
-        info.SetTags();
-        return info;
-    }
-
+    [MedicalUse("grizzlykit", onLimb: true)]
     private static void GrizzlyLimbAction(Limb limb, Item item)
     {
         try
@@ -328,6 +257,6 @@ public static class GrizzlyKitItemSystem
             if (!icons.ContainsKey(ItemKey))
                 icons[ItemKey] = icon;
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 }

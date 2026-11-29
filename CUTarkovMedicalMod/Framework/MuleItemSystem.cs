@@ -1,13 +1,10 @@
 using System;
-using System.Collections;
-using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Reflection;
-using System.Reflection.Emit;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -18,7 +15,7 @@ namespace CUTarkovMedicalMod.Framework;
 /// 负重系统（反编译确认）：
 /// - Body.maxEncumberance（float, public）— 负重上限，初始值 11
 ///   HandlePeriodicChecks 每 0.5 秒重算：基础11 ± 饥饿/渴惩罚 + 技能加成 × encumbrancecap
-///   ⚠ 直接设置会被重算覆盖 → 通过 Harmony Transpiler 在重算时追加 +15
+///   ⚠ 直接设置会被重算覆盖 → 新架构由 Core/MedicalFormula 通过 CCLBody.MaxEncumberance 表达加成
 /// - Body.totalEncumberance — 当前总负重（所有物品 totalWeight 之和）
 /// - Body.overEncumberance — 超重比例 = totalEncumberance / maxEncumberance - 1，Clamp01
 /// - encumbered moodle（读 overEncumberance）：>0.85→4, >0.55→3, >0.3→2, >0→1
@@ -45,8 +42,6 @@ public static class MuleItemSystem
     public static void ConfigureSpawnedItem(Item item, MedicalGrantRequest request)
     {
         if (!IsMuleRequest(request)) return;
-
-        EnsureRegisteredInItemTable();
 
         item.id = ItemKey;
         item.SetCondition(1f);
@@ -76,69 +71,10 @@ public static class MuleItemSystem
     }
 
     /// <summary>
-    /// 在 Item.GlobalItems 注册 M.U.L.E. 的 ItemInfo。
-    /// </summary>
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            ItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "ModStim";
-            clone.weight = 0.1f;
-            clone.value = 20;
-            clone.usable = true;
-            clone.usableOnLimb = false;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = false;
-            clone.tags = MergeTags(clone.tags, "drug,medicine,medical,stim,combine,craft");
-            clone.SetTags();
-
-            var useMethod = typeof(MuleItemSystem).GetMethod(
-                nameof(MuleUseAction),
-                BindingFlags.Static | BindingFlags.NonPublic);
-            if (useMethod != null)
-            {
-                clone.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                    typeof(ItemInfo.Use), useMethod);
-            }
-            clone.useLimbAction = null;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered M.U.L.E. ItemInfo with custom useAction delegate.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register M.U.L.E.: {ex.Message}");
-            return false;
-        }
-    }
-
-    /// <summary>
     /// M.U.L.E. 使用效果 — 由游戏原生 UseItem 系统通过 useAction 委托调用。
     /// 激活效果控制器，负重上限 +10 持续 40 分钟，肌肉损伤 + 患病持续 25 分钟。
     /// </summary>
+    [MedicalUse("mule")]
     private static void MuleUseAction(Body body, Item item)
     {
         if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
@@ -149,100 +85,13 @@ public static class MuleItemSystem
         MuleEffectController.Attach(body).ActivateOrRefresh();
 
         // 消耗物品
-        try { body.DropItem(item); } catch { }
+        try { body.DropItem(item); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
         UnityEngine.Object.Destroy(item.gameObject);
 
         Plugin.Log.LogInfo($"Applied M.U.L.E.: encumberance boost +{MuleEffectController.CarryWeightBonus} for {MuleEffectController.BuffDuration}s.");
     }
 
     #region Helper Methods
-
-    private static ItemInfo CreateFallbackItemInfo()
-    {
-        var info = new ItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "ModStim",
-            usable = true,
-            usableOnLimb = false,
-            usableWithLMB = false,
-            combineable = true,
-            destroyAtZeroCondition = true,
-            scaleWeightWithCondition = false,
-            weight = 0.1f,
-            value = 20,
-            tags = "drug,medicine,medical,stim,combine,craft",
-            rec = new Recognition(13)
-        };
-        info.SetTags();
-
-        var useMethod = typeof(MuleItemSystem).GetMethod(
-            nameof(MuleUseAction), BindingFlags.Static | BindingFlags.NonPublic);
-        if (useMethod != null)
-        {
-            info.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                typeof(ItemInfo.Use), useMethod);
-        }
-
-        return info;
-    }
-
-    private static ItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-
-        var clone = new ItemInfo
-        {
-            fullName = source.fullName,
-            description = source.description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = source.usableOnLimb,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = source.useLimbAction,
-            destroyAtZeroCondition = source.destroyAtZeroCondition,
-            weight = source.weight,
-            scaleWeightWithCondition = source.scaleWeightWithCondition,
-            onlyHoldInHands = source.onlyHoldInHands,
-            autoAttack = source.autoAttack,
-            usableWithLMB = source.usableWithLMB,
-            wearable = source.wearable,
-            wearableCanBeHeld = source.wearableCanBeHeld,
-            desiredWearLimb = source.desiredWearLimb,
-            wearSlotId = source.wearSlotId,
-            wearableArmor = source.wearableArmor,
-            wearableIsolation = source.wearableIsolation,
-            wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-            jumpHeightMultChange = source.jumpHeightMultChange,
-            combineable = source.combineable,
-            ignoreDepression = source.ignoreDepression,
-            value = source.value,
-            wearableVisualOffset = source.wearableVisualOffset,
-            tags = source.tags,
-            decayInfo = source.decayInfo,
-            decayMinutes = source.decayMinutes,
-            rec = new Recognition(13),
-            qualities = source.qualities
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static string MergeTags(string existing, string additions)
-    {
-        if (string.IsNullOrWhiteSpace(existing)) return additions;
-        var merged = existing;
-        foreach (var tag in additions.Split(','))
-        {
-            var t = tag.Trim();
-            if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                merged += "," + t;
-        }
-        return merged;
-    }
 
     internal static Sprite? TryLoadIcon()
     {
@@ -317,8 +166,7 @@ public sealed class MuleItemMarker : MonoBehaviour
 ///
 /// 增益（负重上限 +10）：
 /// Body.maxEncumberance 在 HandlePeriodicChecks 中每 0.5 秒被重算覆盖。
-/// 通过 Harmony Transpiler 直接修改该赋值指令，在写入前加上 15，
-/// 确保加成只在重算时应用一次，且 overEncumberance 基于加成后的上限计算，
+/// 新架构不再做 IL 注入，改由 Core/MedicalFormula 通过 CCLBody.MaxEncumberance 汇总加成，
 /// 从而正确减轻 encumbered moodle 和移动惩罚。
 ///
 /// 减益（立即 +10 患病，每秒 -0.1 肌肉健康/肢体，意识清醒度 < 90）：
@@ -326,8 +174,12 @@ public sealed class MuleItemMarker : MonoBehaviour
 /// 效果期间意识清醒度（conscious）被限制在 90 以下。
 /// 25 分钟后减益结束，仅剩负重加成持续到 40 分钟。同时意识上限恢复。
 /// </summary>
-public sealed class MuleEffectController : MonoBehaviour
+[MedicalEffect("mule")]
+public sealed class MuleEffectController : MonoBehaviour, IMedicalEffectController
 {
+    public string EffectId => "mule";
+    public Newtonsoft.Json.Linq.JObject CaptureState() => CUTarkovMedicalMod.Core.MedicalStateSerializer.Capture(this);
+    public void RestoreState(Newtonsoft.Json.Linq.JObject state) => CUTarkovMedicalMod.Core.MedicalStateSerializer.Restore(this, state);
     internal const float ActivationDelay = 1f;            // 生效延迟
     internal const float BuffDuration = 2400f;            // 增益持续 40 分钟
     internal const float DebuffDuration = 1500f;           // 减益持续 25 分钟
@@ -485,7 +337,7 @@ public sealed class MuleEffectController : MonoBehaviour
     /// 限制意识清醒度（Body.consciousness，0~100）在 90 以下，模拟药物对神经系统的抑制。
     ///
     /// 注意：Body.conscious 是只读属性（consciousness > 30f），不是可写字段；
-    /// 旧实现按 "conscious" 反射永远取不到，导致该效果完全失效且被 catch{} 吞掉。
+    /// 旧实现按 "conscious" 反射永远取不到，导致该效果完全失效且被空 catch 吞掉。
     /// </summary>
     private void ClampConscious()
     {
@@ -540,23 +392,9 @@ public sealed class MuleEffectController : MonoBehaviour
 }
 
 /// <summary>
-/// 用 Harmony Transpiler 直接修改 Body.HandlePeriodicChecks 中 maxEncumberance 的赋值。
-///
-/// 原 Postfix 的问题：
-/// - HandlePeriodicChecks 每帧在 Body.Update 中被调用；
-/// - 但 maxEncumberance 只在 halfSecondCheckTime &gt; 0.5f 的分支里每 0.5 秒重算一次；
-/// - Postfix 每帧都追加加成，导致非重算帧在已加成值上再次累加，
-///   maxEncumberance 在 0.5 秒周期内膨胀，表现为负重上限"乱跳"。
-/// - 同时 overEncumberance 在方法内部、Postfix 之前已计算，基于未加成上限，
-///   所以移动惩罚等并未真正降低。
-///
-/// Transpiler 修复：在 stfld Body.maxEncumberance 之前插入 call 到 GetEncumberanceBonus()
-/// 并 add，使写入的值 = 原计算值 + 加成。这样：
-/// - 加成只在 0.5 秒重算时应用一次；
-/// - overEncumberance 随后基于加成后的上限计算，移动惩罚正确降低；
-/// - 效果结束后下一周期自动恢复原始上限。
+/// 汇总指定 Body 的负重加成值，供 Core/MedicalFormula 通过 CCLBody.MaxEncumberance 表达。
+/// 不再是 Harmony 补丁类（不再做 IL 注入）。
 /// </summary>
-[HarmonyPatch(typeof(Body), "HandlePeriodicChecks")]
 public static class MuleEncumberancePatch
 {
     /// <summary>
@@ -576,39 +414,6 @@ public static class MuleEncumberancePatch
         if (obd2 != null && obd2.IsCarryWeightActive)
             bonus += Obdolbos2EffectController.CarryWeightBonus;
         return bonus;
-    }
-
-    [HarmonyTranspiler]
-    public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
-    {
-        var bonusMethod = AccessTools.Method(typeof(MuleEncumberancePatch), nameof(GetEncumberanceBonus));
-        var list = instructions.ToList();
-
-        // 匹配改用"字段名"判断，而不是 AccessTools.Field 得到的 FieldInfo 引用比较：
-        // 游戏版本不同时字段的声明类型/引用可能不一致，引用比较会失配（锚点找不到）。
-        var matcher = new CodeMatcher(list).MatchForward(false,
-            new CodeMatch(ci => ci.opcode == OpCodes.Stfld
-                                && ci.operand is FieldInfo fi
-                                && fi.Name == nameof(Body.maxEncumberance)));
-
-        // 关键：找不到锚点时必须"安静跳过"，绝不能抛异常。
-        // ThrowIfInvalid 抛出的 InvalidOperationException 会中断 Harmony 的 PatchAll() 遍历，
-        // 使排在本类之后的所有补丁类（含 StimBuffPatch_UpdateMoodles / StimStatusPatch
-        // 这些状态栏 buff 图标补丁）都不被安装，玩家表现为状态栏完全不显示针剂 buff。
-        if (matcher.IsInvalid)
-        {
-            Plugin.Log.LogWarning(
-                "[Mule] 未在 Body.HandlePeriodicChecks 中找到 maxEncumberance 赋值，负重加成 Transpiler 已跳过" +
-                "（通常说明游戏版本与模组编译时不一致）。");
-            return list;
-        }
-
-        return matcher
-            .InsertAndAdvance(
-                new CodeInstruction(OpCodes.Ldarg_0),
-                new CodeInstruction(OpCodes.Call, bonusMethod),
-                new CodeInstruction(OpCodes.Add))
-            .InstructionEnumeration();
     }
 }
 

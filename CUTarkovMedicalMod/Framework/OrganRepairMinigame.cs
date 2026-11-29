@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CUTarkovMedicalMod.Core;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -445,7 +446,7 @@ internal sealed class OrganRepairMinigame : Minigame
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[OrganRepair] 音效初始化失败: {ex.Message}");
+            Plugin.Log.LogWarning($"[OrganRepair] 音效初始化失败: {ex.Message}");
         }
     }
 
@@ -826,7 +827,7 @@ internal sealed class OrganRepairMinigame : Minigame
             if (MinigameBase.main.guideText != null)
                 MinigameBase.main.guideText.text = I18n.Tr("organRepair.guide.injectVanilla");
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
 
         yield return null;
 
@@ -878,7 +879,7 @@ internal sealed class OrganRepairMinigame : Minigame
 
         if (injected >= 0.5f)
         {
-            if (ProsthesisInstallBridge.IsMultiplayerRunning() && !ProsthesisInstallBridge.IsMultiplayerServer())
+            if (!MedicalExecution.IsAuthority)
                 OrganRepairSync.RequestRepair(limb, liver);
             else if (limb.body != null)
                 OrganFunctionState.Get(limb.body).Repair(liver);
@@ -1273,7 +1274,7 @@ internal sealed class OrganRepairMinigame : Minigame
             }
         }
         _stapleCooldown = 0.35f;
-        _limb.pain += 2f;
+        if (_limb != null) _limb.pain += 2f;
         Sound.Play("prosthesisclick", Vector2.zero, true, false, null, 1f, 1f, true);
 
         if (_stapledCount >= _gapXs.Length)
@@ -1380,11 +1381,13 @@ internal sealed class OrganRepairMinigame : Minigame
         Minigame.game.EndMinigame();
     }
 
-    /// <summary>对自己的身体直接结算；他人身体交给主机（多人）。</summary>
+    /// <summary>客户端只提交意图；主机/单机才直接结算肢体状态。</summary>
     private void ApplyProcedure(string op)
     {
-        var localBody = PlayerCamera.main != null ? PlayerCamera.main.body : null;
-        if (_limb.body != localBody && KrokMpHelper.IsMultiplayer && !MedicalAuthorityService.IsAuthority)
+        // v0.5.1：统一 host-authoritative。旧写法只把「他人身体」交给主机，
+        // 客户端给自己处置时直接写 bleedAmount / broken / boneHealTimer，
+        // 绕过了 MedicalSync，与主机裁决冲突。
+        if (!MedicalExecution.IsAuthority)
         {
             LimbProcedureSync.Request(_limb, op, _isCms);
             return;
@@ -1416,8 +1419,7 @@ internal sealed class OrganRepairMinigame : Minigame
     // ----------------------------------------------------------- 结算
 
     /// <summary>多人客机：器官/出血/皮肤由服务器裁决，本地仅在已完成的阶段做即时反馈。</summary>
-    private static bool IsClientSide =>
-        ProsthesisInstallBridge.IsMultiplayerRunning() && !ProsthesisInstallBridge.IsMultiplayerServer();
+    private static bool IsClientSide => !MedicalExecution.IsAuthority;
 
     private void ApplyRepair()
     {
@@ -1561,7 +1563,7 @@ internal sealed class OrganRepairMinigame : Minigame
 
     private void ApplyGuide()
     {
-        try { Minigame.game.guideText.text = I18n.Tr(_guideKey); } catch { }
+        try { Minigame.game.guideText.text = I18n.Tr(_guideKey); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     private void Alert(string key)
@@ -1579,8 +1581,14 @@ internal sealed class OrganRepairMinigame : Minigame
         return _white = Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f), 100f);
     }
 
+    // 程序化 Sprite 工厂缓存：旧实现每次调用都 new Texture2D + Sprite.Create 且不释放，
+    // 一次手术可能生成上百个贴图。这里按参数缓存，进程内最多保留有限个。
+    private static readonly Dictionary<string, Sprite> _spriteCache = new();
+
     private static Sprite Ellipse(Color color)
     {
+        var key = "ellipse:" + ColorUtility.ToHtmlStringRGBA(color);
+        if (_spriteCache.TryGetValue(key, out var cached)) return cached;
         const int n = 64;
         var tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
         for (int y = 0; y < n; y++)
@@ -1591,13 +1599,16 @@ internal sealed class OrganRepairMinigame : Minigame
             tex.SetPixel(x, y, dx * dx + dy * dy <= 1f ? color : Color.clear);
         }
         tex.Apply();
-        return Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
+        var sprite = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f);
+        _spriteCache[key] = sprite;
+        return sprite;
     }
 
     private static Sprite CircleSprite(Color color) => Ellipse(color);
 
     private static Sprite ClampSprite()
     {
+        if (_spriteCache.TryGetValue("clamp", out var cached)) return cached;
         const int w = 32, h = 48;
         var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
         for (int y = 0; y < h; y++)
@@ -1609,11 +1620,14 @@ internal sealed class OrganRepairMinigame : Minigame
             tex.SetPixel(x, y, line ? new Color(0.85f, 0.85f, 0.88f) : Color.clear);
         }
         tex.Apply();
-        return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+        var clamp = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+        _spriteCache["clamp"] = clamp;
+        return clamp;
     }
 
     private static Sprite SyringeBodySprite()
     {
+        if (_spriteCache.TryGetValue("syringeBody", out var cached)) return cached;
         const int w = 32, h = 128;
         var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
         for (int y = 0; y < h; y++)
@@ -1625,11 +1639,14 @@ internal sealed class OrganRepairMinigame : Minigame
             tex.SetPixel(x, y, barrel ? new Color(0.85f, 0.9f, 0.95f) : needle ? new Color(0.9f, 0.9f, 0.95f) : Color.clear);
         }
         tex.Apply();
-        return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+        var body = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+        _spriteCache["syringeBody"] = body;
+        return body;
     }
 
     private static Sprite NeedleSprite()
     {
+        if (_spriteCache.TryGetValue("needle", out var cached)) return cached;
         const int w = 16, h = 64;
         var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
         for (int y = 0; y < h; y++)
@@ -1640,6 +1657,8 @@ internal sealed class OrganRepairMinigame : Minigame
             tex.SetPixel(x, y, line ? new Color(0.9f, 0.9f, 0.95f) : Color.clear);
         }
         tex.Apply();
-        return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+        var needle = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+        _spriteCache["needle"] = needle;
+        return needle;
     }
 }

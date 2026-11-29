@@ -4,9 +4,9 @@ using System.IO;
 using System.Reflection;
 using BepInEx;
 using CUCoreLib.Data;
-using CUCoreLib.Registries;
 using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -53,8 +53,6 @@ public static class AI2ItemSystem
     {
         if (!IsAi2Request(request)) return;
 
-        EnsureRegisteredInItemTable();
-        EnsureLiquidRegistered();
         InjectMoodleIcon();
 
         item.id = ItemKey;
@@ -112,77 +110,15 @@ public static class AI2ItemSystem
         Plugin.Log.LogInfo($"[AI-2] Configured spawned item '{ItemKey}' (condition={item.condition}).");
     }
 
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            EnsureLiquidRegistered();
-
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as System.Collections.IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            LiquidItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "ModStim";
-            clone.weight = 0.2f;
-            clone.value = 14;
-            clone.usable = false;
-            clone.usableOnLimb = true;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = false;
-            clone.tags = MergeTags(clone.tags, "drug,medicine,medical,stim,combine,craft");
-            clone.SetTags();
-
-            // LiquidItemInfo 字段
-            clone.capacity = TotalMl; // 100ml
-            clone.autoFill = false;
-            clone.defaultContents = new List<LiquidStack>
-            {
-                new LiquidStack(LiquidId, TotalMl)
-            };
-
-            // 使用 useLimbAction 启动 SyringeMinigame，像原生注射器一样在医疗界面按需注射
-            clone.useAction = null;
-            clone.useLimbAction = Ai2UseLimbAction;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered AI-2 ItemInfo with custom useAction delegate.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register AI-2: {ex.Message}");
-            return false;
-        }
-    }
-
     /// <summary>
     /// AI-2 肢体使用 — 启动 SyringeMinigame，像原生注射器一样在医疗界面按需注射。
     /// 通过 WaterContainerItem.Inject 消耗液体并触发 onHealthUse 回调。
     /// </summary>
+    [MedicalUse("ai2", onLimb: true)]
     private static void Ai2UseLimbAction(Limb limb, Item item)
     {
         try
         {
-            EnsureLiquidRegistered();
-
             var wat = item.GetComponent<WaterContainerItem>();
             if (wat == null)
             {
@@ -210,29 +146,21 @@ public static class AI2ItemSystem
     #region Helper Methods
 
     /// <summary>
-    /// 注册自定义液体 "ai2_liquid" 到 Liquids.Registry。
-    /// onHealthUse 回调按 ml 量应用 AI-2 的效果和副作用。
+    /// 构建 AI-2 自定义液体信息（由 [MedicalLiquid] 注册器一次性注册）。
     /// </summary>
-    private static void EnsureLiquidRegistered()
+    [MedicalLiquid("ai2_liquid")]
+    public static CUCoreLib.Data.CustomLiquidInfo BuildLiquidInfo()
     {
-        // 注册液体数据（通过 CUCoreLib 支持多人网络同步）
-        if (!Liquids.Registry.ContainsKey(LiquidId))
+        var info = new CustomLiquidInfo
         {
-            LiquidRegistry.Register(LiquidId, new CustomLiquidInfo
-            {
-                name = "AI-2",
-                color = MilkyWhite,
-                valuePerLiter = 70f,
-                injectable = true,
-                injectionSickness = 0f,
-            });
-            Plugin.Log.LogInfo($"[AI-2] Registered custom liquid '{LiquidId}' in Liquids.Registry.");
-        }
+            name = "AI-2",
+            color = MilkyWhite,
+            valuePerLiter = 70f,
+            injectable = true,
+            injectionSickness = 0f,
+        };
 
-        // 每次都重设回调——CUCoreLib 的 ApplyNetworkSnapshot 会在网络同步时
-        // 用无回调的 LiquidType 覆盖 Liquids.Registry，导致 onHealthUse 变空。
-        var lt = Liquids.Registry[LiquidId];
-        lt.onHealthUse = delegate(float ml, Limb limb)
+        info.onHealthUse = delegate(float ml, Limb limb)
             {
                 var body = limb.body;
                 if (body == null) return;
@@ -270,96 +198,8 @@ public static class AI2ItemSystem
                 body.Eat(-FoodWaterCost * per10ml, 0f);
                 body.Drink(-FoodWaterCost * per10ml);
             };
-    }
-
-
-    private static LiquidItemInfo CreateFallbackItemInfo()
-    {
-        var info = new LiquidItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "ModStim",
-            usable = false,
-            usableOnLimb = true,
-            usableWithLMB = false,
-            combineable = true,
-            destroyAtZeroCondition = true,
-            scaleWeightWithCondition = false,
-            weight = 0.2f,
-            value = 14,
-            tags = "drug,medicine,medical,stim,combine,craft",
-            useLimbAction = Ai2UseLimbAction,
-            capacity = TotalMl,
-            autoFill = false,
-            defaultContents = new List<LiquidStack>
-            {
-                new LiquidStack(LiquidId, TotalMl)
-            }
-        };
-        info.SetTags();
 
         return info;
-    }
-
-    private static LiquidItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-
-        var clone = new LiquidItemInfo
-        {
-            fullName = source.fullName,
-            description = source.description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = source.usableOnLimb,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = source.useLimbAction,
-            destroyAtZeroCondition = source.destroyAtZeroCondition,
-            weight = source.weight,
-            scaleWeightWithCondition = source.scaleWeightWithCondition,
-            onlyHoldInHands = source.onlyHoldInHands,
-            autoAttack = source.autoAttack,
-            usableWithLMB = source.usableWithLMB,
-            wearable = source.wearable,
-            wearableCanBeHeld = source.wearableCanBeHeld,
-            desiredWearLimb = source.desiredWearLimb,
-            wearSlotId = source.wearSlotId,
-            wearableArmor = source.wearableArmor,
-            wearableIsolation = source.wearableIsolation,
-            wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-            jumpHeightMultChange = source.jumpHeightMultChange,
-            combineable = source.combineable,
-            ignoreDepression = source.ignoreDepression,
-            value = source.value,
-            wearableVisualOffset = source.wearableVisualOffset,
-            tags = source.tags,
-            decayInfo = source.decayInfo,
-            decayMinutes = source.decayMinutes,
-            rec = new Recognition(13),
-            qualities = source.qualities,
-            // LiquidItemInfo 字段（后续在 EnsureRegisteredInItemTable 中覆盖）
-            capacity = (source is LiquidItemInfo li) ? li.capacity : TotalMl,
-            autoFill = (source is LiquidItemInfo li2) ? li2.autoFill : false,
-            defaultContents = new List<LiquidStack>()
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static string MergeTags(string existing, string additions)
-    {
-        if (string.IsNullOrWhiteSpace(existing)) return additions;
-        var merged = existing;
-        foreach (var tag in additions.Split(','))
-        {
-            var t = tag.Trim();
-            if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                merged += "," + t;
-        }
-        return merged;
     }
 
     #endregion
@@ -369,7 +209,6 @@ public static class AI2ItemSystem
     internal static Sprite? TryLoadIcon()
     {
         if (_cachedIcon != null) return _cachedIcon;
-
 
         try
         {
@@ -457,7 +296,7 @@ public static class AI2ItemSystem
             if (!icons.ContainsKey(ItemKey))
                 icons[ItemKey] = icon;
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     #endregion

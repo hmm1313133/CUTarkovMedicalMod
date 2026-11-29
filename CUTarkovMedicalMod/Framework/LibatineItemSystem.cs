@@ -4,10 +4,9 @@ using System.IO;
 using System.Reflection;
 using BepInEx;
 using CUCoreLib.Data;
-using CUCoreLib.Registries;
 using HarmonyLib;
 using UnityEngine;
-using UnityEngine.Networking;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -52,8 +51,6 @@ public static class LibatineItemSystem
     {
         if (!IsLibatineRequest(request)) return;
 
-        EnsureRegisteredInItemTable();
-        EnsureLiquidRegistered();
         InjectMoodleIcon();
 
         item.id = ItemKey;
@@ -98,78 +95,16 @@ public static class LibatineItemSystem
         Plugin.Log.LogInfo($"[Libatine] Configured spawned item '{ItemKey}' (condition={item.condition}).");
     }
 
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            EnsureLiquidRegistered();
-
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as System.Collections.IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            LiquidItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "ModStim";
-            clone.weight = 0.2f;
-            clone.value = 7;
-            clone.usable = true;
-            clone.usableOnLimb = false;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = false;
-            clone.tags = MergeTags(clone.tags, "drug,medicine,medical,stim,combine,craft");
-            clone.SetTags();
-
-            // LiquidItemInfo 字段
-            clone.capacity = TotalMl;
-            clone.autoFill = false;
-            clone.defaultContents = new List<LiquidStack>
-            {
-                new LiquidStack(LiquidId, TotalMl)
-            };
-
-            // useAction：饮用模式（物品栏直接使用）
-            clone.useAction = LibatineUseAction;
-            clone.useLimbAction = null;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered Libatine ItemInfo with custom useAction delegate.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register Libatine: {ex.Message}");
-            return false;
-        }
-    }
-
     /// <summary>
     /// 物品栏使用 — 饮用液体，消耗 2ml 并触发 onDrink 回调。
     /// </summary>
+    [MedicalUse("libatine")]
     private static void LibatineUseAction(Body body, Item item)
     {
         if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         try
         {
-            EnsureLiquidRegistered();
-
             var wat = item.GetComponent<WaterContainerItem>();
             if (wat == null)
             {
@@ -209,36 +144,28 @@ public static class LibatineItemSystem
             if (_cachedUseSound != null)
                 Sound.Play(_cachedUseSound, item.transform.position, true);
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     #region Liquid Registration
 
     /// <summary>
-    /// 注册自定义液体 "libatine_liquid" 到 Liquids.Registry。
-    /// onDrink 回调应用抵抗力提升、感染减少和延迟呕吐副作用。
+    /// 构建 Libatine 自定义液体信息（由 [MedicalLiquid] 注册器一次性注册）。
     /// </summary>
-    private static void EnsureLiquidRegistered()
+    [MedicalLiquid("libatine_liquid")]
+    public static CUCoreLib.Data.CustomLiquidInfo BuildLiquidInfo()
     {
-        // 注册液体数据（通过 CUCoreLib 支持多人网络同步）
-        if (!Liquids.Registry.ContainsKey(LiquidId))
+        var info = new CustomLiquidInfo
         {
-            LiquidRegistry.Register(LiquidId, new CustomLiquidInfo
-            {
-                name = "Libatine",
-                color = SilverColor,
-                valuePerLiter = 70f,
-                injectable = false,
-                injectionSickness = 0f,
-                healthUsable = false,
-            });
-            Plugin.Log.LogInfo($"[Libatine] Registered custom liquid '{LiquidId}' in Liquids.Registry.");
-        }
+            name = "Libatine",
+            color = SilverColor,
+            valuePerLiter = 70f,
+            injectable = false,
+            injectionSickness = 0f,
+            healthUsable = false,
+        };
 
-        // 每次都重设回调——CUCoreLib 的 ApplyNetworkSnapshot 会在网络同步时
-        // 用无回调的 LiquidType 覆盖 Liquids.Registry，导致 onDrink 变空。
-        var lt = Liquids.Registry[LiquidId];
-        lt.onDrink = delegate(float ml, Body body)
+        info.onDrink = delegate(float ml, Body body)
             {
                 if (body == null) return;
 
@@ -256,97 +183,8 @@ public static class LibatineItemSystem
 
                 Plugin.Log.LogInfo($"[Libatine] Effects applied: immunity+80 for {ImmunityDuration}s, infection reduce {InfectionTargetRatio:P0} over {InfectionReduceDuration}s, happiness-{HappinessCost}.");
             };
-    }
 
-    #endregion
-
-    #region Helper Methods
-
-    private static LiquidItemInfo CreateFallbackItemInfo()
-    {
-        var info = new LiquidItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "ModStim",
-            usable = true,
-            usableOnLimb = false,
-            usableWithLMB = false,
-            combineable = true,
-            destroyAtZeroCondition = true,
-            scaleWeightWithCondition = false,
-            weight = 0.2f,
-            value = 7,
-            tags = "drug,medicine,medical,stim,combine,craft",
-            useAction = LibatineUseAction,
-            capacity = TotalMl,
-            autoFill = false,
-            defaultContents = new List<LiquidStack>
-            {
-                new LiquidStack(LiquidId, TotalMl)
-            }
-        };
-        info.SetTags();
         return info;
-    }
-
-    private static LiquidItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-
-        var clone = new LiquidItemInfo
-        {
-            fullName = source.fullName,
-            description = source.description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = source.usableOnLimb,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = source.useLimbAction,
-            destroyAtZeroCondition = source.destroyAtZeroCondition,
-            weight = source.weight,
-            scaleWeightWithCondition = source.scaleWeightWithCondition,
-            onlyHoldInHands = source.onlyHoldInHands,
-            autoAttack = source.autoAttack,
-            usableWithLMB = source.usableWithLMB,
-            wearable = source.wearable,
-            wearableCanBeHeld = source.wearableCanBeHeld,
-            desiredWearLimb = source.desiredWearLimb,
-            wearSlotId = source.wearSlotId,
-            wearableArmor = source.wearableArmor,
-            wearableIsolation = source.wearableIsolation,
-            wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-            jumpHeightMultChange = source.jumpHeightMultChange,
-            combineable = source.combineable,
-            ignoreDepression = source.ignoreDepression,
-            value = source.value,
-            wearableVisualOffset = source.wearableVisualOffset,
-            tags = source.tags,
-            decayInfo = source.decayInfo,
-            decayMinutes = source.decayMinutes,
-            rec = new Recognition(8),
-            qualities = source.qualities,
-            capacity = (source is LiquidItemInfo li) ? li.capacity : TotalMl,
-            autoFill = (source is LiquidItemInfo li2) ? li2.autoFill : false,
-            defaultContents = new List<LiquidStack>()
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static string MergeTags(string existing, string additions)
-    {
-        if (string.IsNullOrWhiteSpace(existing)) return additions;
-        var merged = existing;
-        foreach (var tag in additions.Split(','))
-        {
-            var t = tag.Trim();
-            if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                merged += "," + t;
-        }
-        return merged;
     }
 
     #endregion
@@ -430,7 +268,7 @@ public static class LibatineItemSystem
             if (!icons.ContainsKey(ItemKey))
                 icons[ItemKey] = icon;
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     #endregion
@@ -452,8 +290,13 @@ public sealed class LibatineItemMarker : MonoBehaviour
 /// 2) 第5/7/10分钟各有5%概率呕吐。
 /// 3) 效果结束时清除抵抗力加成。
 /// </summary>
-public sealed class LibatineEffectController : MonoBehaviour
+[MedicalEffect("libatine")]
+public sealed class LibatineEffectController : MonoBehaviour, IMedicalEffectController
 {
+    public string EffectId => "libatine";
+    public Newtonsoft.Json.Linq.JObject CaptureState() => CUTarkovMedicalMod.Core.MedicalStateSerializer.Capture(this);
+    public void RestoreState(Newtonsoft.Json.Linq.JObject state) => CUTarkovMedicalMod.Core.MedicalStateSerializer.Restore(this, state);
+    public void ActivateOrRefresh() => Activate();
     private Body? _body;
     private float _timer;
 

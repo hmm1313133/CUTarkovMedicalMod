@@ -503,7 +503,7 @@ public sealed class DefaultMedicalItemGrantSink : IMedicalItemGrantSink
                 UnityEngine.Object.Destroy(go);
             }
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
 
         return null;
     }
@@ -577,7 +577,7 @@ public sealed class DefaultMedicalItemGrantSink : IMedicalItemGrantSink
                 method.Invoke(body, args);
                 return true;
             }
-            catch { }
+            catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
         }
         return false;
     }

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 
@@ -21,7 +22,9 @@ public static class HasTagNullSafetyPatch
     private static readonly FieldInfo? ActualTagsField =
         AccessTools.Field(typeof(ItemInfo), "actualTags");
 
-    private static int _logCount = 0; // 限制日志频率
+    // 同一个 ItemInfo 只告警一次：外部模组（如 WeaponMod 的 keycard）注册时
+    // 未调用 SetTags()，HasTag 每帧被调用多次，按帧节流仍会刷屏。
+    private static readonly HashSet<string> Warned = new HashSet<string>();
 
     [HarmonyPrefix]
     public static bool Prefix(ItemInfo __instance, ref bool __result, string tag)
@@ -29,11 +32,11 @@ public static class HasTagNullSafetyPatch
         var actualTags = ActualTagsField?.GetValue(__instance) as string[];
         if (actualTags == null)
         {
-            // 限制日志频率（每 60 帧记录一次，避免日志爆炸）
-            if (_logCount++ % 60 == 0)
+            var key = string.IsNullOrEmpty(__instance.fullName) ? "(unnamed)" : __instance.fullName;
+            if (Warned.Add(key))
             {
                 Plugin.Log.LogWarning(
-                    $"[HasTag] actualTags is null for ItemInfo '{__instance.fullName}' " +
+                    $"[HasTag] actualTags is null for ItemInfo '{key}' " +
                     $"(tags='{__instance.tags}', category='{__instance.category}'). Returning false. " +
                     $"This indicates SetTags() was not called on this ItemInfo.");
             }

@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    本地回归测试库：刻意做成 net8.0 控制台程序 + 自实现的极简断言框架，
+    不引用 xunit/NUnit（无需 NuGet 还原）、不引用 Unity / 游戏 / CUCoreLib 程序集，
+    所以在任何装了 dotnet 8 的机器上都能离线运行：
+
+        dotnet run (project: tests/CUTarkovMedicalMod.Tests/CUTarkovMedicalMod.Tests.csproj)
+
+    生产源码里"不依赖引擎"的纯逻辑通过 <Compile Link> 直接编译进来，
+    保证测的是真实实现而不是副本；其余用例是源码静态规则断言，用于防止
+    v0.5 重构修过的坑（图标 PPU、SpriteScale、小数频率、跨体 body）再次回归。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>CUTarkovMedicalMod.Tests</AssemblyName>
+    <RootNamespace>CUTarkovMedicalMod.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../CUTarkovMedicalMod/Core/MedicalIconSizing.cs" Link="Shared/MedicalIconSizing.cs" />
+    <Compile Include="../../CUTarkovMedicalMod/Core/MedicalLootMath.cs" Link="Shared/MedicalLootMath.cs" />
+  </ItemGroup>
+
+</Project>

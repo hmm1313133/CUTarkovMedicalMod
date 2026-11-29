@@ -1,88 +1,90 @@
 using System;
-using CUCoreLib.Networking;
+using CUTarkovMedicalMod.Core;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
 namespace CUTarkovMedicalMod.Framework;
 
 /// <summary>
-/// 多人下的剂量转发：器官负担只在主机（authority）结算，
-/// 但吃喝/用药是客户端本地执行的（Together 的设计是"客户端本地执行医疗效果"），
-/// 主机根本收不到客户端的进食/注射事件 —— 不转发的话客户端的器官负担永远是 0。
-/// 客户端把自己那一份 Dose 请求发给主机，主机按 pid 找到身体后照常结算。
+/// 多人下的剂量转发：器官负担只在主机结算，客户端把一次 Dose 请求交给主机。
+/// v0.5：统一走 <see cref="MedicalSync"/> 的单一 SyncEnvelope 通道，
+/// 不再各自维护 named channel；单机/主机由 MedicalSync.Submit 本地执行。
 /// </summary>
 internal static class OrganDoseSync
 {
-    private const string Channel = "cutarkov.organ.dose";
-    private static bool _installed;
+    private const string Kind = "organ.dose";
 
     internal static void Install()
     {
-        if (_installed) return;
-        try
-        {
-            MultiplayerApi.RegisterServerHandler(Channel, OnServerRequest);
-            _installed = true;
-            Plugin.Log?.LogInfo("[OrganDoseSync] server handler registered.");
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log?.LogWarning($"[OrganDoseSync] Install failed: {ex.Message}");
-        }
+        MedicalSync.RegisterKind(Kind, serverHandler: OnServerRequest);
     }
 
-    /// <summary>客户端调用：把一次剂量结算请求发给主机。</summary>
     internal static void RequestClientDose(Body body, string key, OrganRoute route, float amountMl)
     {
         try
         {
-            if (!KrokMpHelper.IsMultiplayer) return;
-            if (MedicalAuthorityService.IsAuthority) return;
             if (body == null || string.IsNullOrEmpty(key)) return;
+            if (!MedicalExecution.IsRunning) return;
 
-            // 只转发自己的身体：别人的身体由主机自己算（主机端是 authority，会直接结算）
-            var localBody = PlayerCamera.main != null ? PlayerCamera.main.body : null;
-            if (localBody != body) return;
-
-            var pid = EffectSyncNetwork.GetLocalPlayerPidPublic();
-            if (string.IsNullOrEmpty(pid)) return;
-
-            MultiplayerApi.SendToServer(Channel, new JObject
+            // v0.5.1：body 可能是队友。旧实现只放行本地身体并用本地玩家 pid，
+            // 会把跨体剂量静默丢弃、或错误地记到治疗者身上。
+            var pid = GetPidForBody(body) ?? "";
+            MedicalSync.Submit(Kind, new JObject
             {
                 ["pid"] = pid,
                 ["id"] = key,
                 ["route"] = (int)route,
-                ["ml"] = amountMl
-            });
+                ["ml"] = amountMl,
+            }, pid);
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[OrganDoseSync] request failed: {ex.Message}");
+            Plugin.Log.LogWarning($"[OrganDoseSync] request failed: {ex.Message}");
         }
     }
 
-    private static JToken? OnServerRequest(JToken payload)
+    private static JObject OnServerRequest(JObject payload)
     {
         try
         {
-            if (!MedicalAuthorityService.IsAuthority) return null;
+            if (!MedicalExecution.IsAuthority) return new JObject();
 
-            string pid = payload["pid"]?.Value<string>() ?? "";
-            string key = payload["id"]?.Value<string>() ?? "";
-            if (string.IsNullOrEmpty(pid) || string.IsNullOrEmpty(key)) return null;
+            var pid = payload.Value<string>("pid") ?? "";
+            var key = payload.Value<string>("id") ?? "";
+            if (string.IsNullOrEmpty(key)) return new JObject();
+            if (string.IsNullOrEmpty(pid))
+            {
+                Plugin.Log.LogWarning("[OrganDoseSync] drop dose: target pid unresolved.");
+                return new JObject();
+            }
 
-            int routeValue = payload["route"]?.Value<int>() ?? (int)OrganRoute.Oral;
-            var route = (OrganRoute)Mathf.Clamp(routeValue, 0, 2);
-            float amountMl = payload["ml"]?.Value<float>() ?? 0f;
+            var route = (OrganRoute)Mathf.Clamp(payload.Value<int?>("route") ?? (int)OrganRoute.Oral, 0, 2);
+            var amountMl = payload.Value<float?>("ml") ?? 0f;
 
-            var body = EffectSyncNetwork.FindBodyByPid(pid);
-            if (body == null) return null;
+            var body = EffectSyncNetwork.FindBodyByPid(pid!);
+            if (body == null) return new JObject();
 
             OrganBurdenRules.ApplyAuthoritative(body, key, route, amountMl);
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[OrganDoseSync] server apply failed: {ex.Message}");
+            Plugin.Log.LogWarning($"[OrganDoseSync] server apply failed: {ex.Message}");
+        }
+        return new JObject();
+    }
+
+    /// <summary>按真正被给药的 body 反查 pid，与 OrganRepairSync 同范式。</summary>
+    private static string? GetPidForBody(Body body)
+    {
+        try
+        {
+            var dict = EffectBackup.GetBodyToPlayerDict();
+            if (dict.TryGetValue(body, out var player) && player != null)
+                return EffectBackup.InvokeGetPersistentId(player);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning($"[OrganDoseSync] pid lookup failed: {ex.Message}");
         }
         return null;
     }

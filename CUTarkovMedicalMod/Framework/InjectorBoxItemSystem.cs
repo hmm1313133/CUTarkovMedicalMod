@@ -3,9 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using BepInEx;
-using BepInEx.Logging;
 using CUCoreLib.Registries;
-using CUCoreLib.Saving;
 using HarmonyLib;
 using UnityEngine;
 
@@ -49,8 +47,6 @@ namespace CUTarkovMedicalMod.Framework
         {
             if (!IsInjectorBoxRequest(request)) return;
 
-            EnsureRegisteredInItemTable();
-
             item.id = ItemKey;
             item.SetCondition(1f);
 
@@ -80,137 +76,6 @@ namespace CUTarkovMedicalMod.Framework
 
         internal static bool IsInjectorBoxRequest(MedicalGrantRequest request)
             => request.ItemKey.Equals(ItemKey, StringComparison.OrdinalIgnoreCase);
-
-        // ────────────────────────────────────────────────────────────
-        //  ItemInfo 注册
-        // ────────────────────────────────────────────────────────────
-
-        public static bool EnsureRegisteredInItemTable()
-        {
-            try
-            {
-                var globalItemsField = typeof(Item).GetField("GlobalItems",
-                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-                if (globalItemsField == null) return false;
-
-                var map = globalItemsField.GetValue(null) as System.Collections.IDictionary;
-                if (map == null) return false;
-
-                if (map.Contains(ItemKey)) return true;
-
-                ItemInfo? clone = null;
-                if (map.Contains(BaseGameItemId))
-                {
-                    var source = map[BaseGameItemId] as ItemInfo;
-                    clone = CloneItemInfo(source);
-                }
-                if (clone == null)
-                    clone = CreateFallbackItemInfo();
-
-                clone.fullName = DisplayName;
-                clone.description = Description;
-                clone.category = "ModWearable";
-                clone.weight = ItemWeight;
-                clone.value = 16;
-                clone.usable = false;
-                clone.usableOnLimb = false;
-                clone.usableWithLMB = false;
-                clone.combineable = false;
-                clone.destroyAtZeroCondition = false;
-                clone.scaleWeightWithCondition = false;
-                clone.wearable = true;
-                clone.wearableCanBeHeld = false;
-                clone.desiredWearLimb = "DownArmF";
-                clone.wearSlotId = "arms";
-                clone.slotRotation = 90f;  // 穿戴时旋转 90 度
-                clone.wearableArmor = 0f;
-                clone.wearableIsolation = 0f;
-                clone.decayInfo = 0;  // 不腐坏
-                clone.decayMinutes = 0f;
-                clone.tags = "container,medicine,medical,wearable";
-                clone.SetTags();
-                clone.useAction = null;
-                clone.useLimbAction = null;
-
-                map[ItemKey] = clone;
-                Plugin.Log.LogInfo("Registered InjectorBox ItemInfo (wearable container).");
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Plugin.Log.LogWarning($"Failed to register InjectorBox: {ex.Message}");
-                return false;
-            }
-        }
-
-        private static ItemInfo CreateFallbackItemInfo()
-        {
-            var info = new ItemInfo
-            {
-                fullName = DisplayName,
-                description = Description,
-                category = "ModWearable",
-                usable = false,
-                wearable = true,
-                wearableCanBeHeld = false,
-                desiredWearLimb = "UpArmF",
-                wearSlotId = "arms",
-                slotRotation = 90f,  // 穿戴时旋转 90 度
-                destroyAtZeroCondition = false,
-                scaleWeightWithCondition = false,
-                weight = ItemWeight,
-                value = 16,
-                decayInfo = 0,
-                decayMinutes = 0f,
-                tags = "container,medicine,medical,wearable",
-                rec = new Recognition(RecognitionLevel),
-            };
-            info.SetTags();
-            return info;
-        }
-
-        private static ItemInfo CloneItemInfo(ItemInfo? source)
-        {
-            if (source == null) return CreateFallbackItemInfo();
-
-            var clone = new ItemInfo
-            {
-                fullName = source.fullName,
-                description = source.description,
-                category = source.category,
-                slotRotation = source.slotRotation,
-                usable = source.usable,
-                usableOnLimb = source.usableOnLimb,
-                rotSpeed = source.rotSpeed,
-                useAction = source.useAction,
-                useLimbAction = source.useLimbAction,
-                destroyAtZeroCondition = source.destroyAtZeroCondition,
-                weight = source.weight,
-                scaleWeightWithCondition = source.scaleWeightWithCondition,
-                onlyHoldInHands = source.onlyHoldInHands,
-                autoAttack = source.autoAttack,
-                usableWithLMB = source.usableWithLMB,
-                wearable = source.wearable,
-                wearableCanBeHeld = source.wearableCanBeHeld,
-                desiredWearLimb = source.desiredWearLimb,
-                wearSlotId = source.wearSlotId,
-                wearableArmor = source.wearableArmor,
-                wearableIsolation = source.wearableIsolation,
-                wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-                jumpHeightMultChange = source.jumpHeightMultChange,
-                combineable = source.combineable,
-                ignoreDepression = source.ignoreDepression,
-                value = source.value,
-                wearableVisualOffset = source.wearableVisualOffset,
-                tags = source.tags,
-                decayInfo = source.decayInfo,
-                decayMinutes = source.decayMinutes,
-                rec = new Recognition(RecognitionLevel),
-                qualities = source.qualities,
-            };
-            clone.SetTags();
-            return clone;
-        }
 
         // ────────────────────────────────────────────────────────────
         //  图标加载
@@ -250,34 +115,12 @@ namespace CUTarkovMedicalMod.Framework
         /// <summary>CUCoreLib 调用的公开图标加载入口</summary>
         public static Sprite? TryLoadIconPublic() => TryLoadIcon();
 
-        private static Sprite? CreateSpriteMatchingBaseSize(Texture2D texture, Sprite? baseSprite, float scaleMultiplier = 1f)
-        {
-            if (texture == null) return null;
-            if (baseSprite == null)
-            {
-                return Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
-                    new Vector2(0.5f, 0.5f), 32f * scaleMultiplier);
-            }
-
-            var baseRect = baseSprite.rect;
-            var basePpu = baseSprite.pixelsPerUnit > 0f ? baseSprite.pixelsPerUnit : 32f;
-            var widthScale = baseRect.width > 0f ? texture.width / baseRect.width : 1f;
-            var heightScale = baseRect.height > 0f ? texture.height / baseRect.height : 1f;
-            var dominantScale = Mathf.Max(1f, Mathf.Max(widthScale, heightScale));
-            return Sprite.Create(texture,
-                new Rect(0, 0, texture.width, texture.height),
-                new Vector2(0.5f, 0.5f), basePpu * dominantScale * scaleMultiplier);
-        }
-
         // ────────────────────────────────────────────────────────────
         //  配方注册
         // ────────────────────────────────────────────────────────────
 
         public static void RegisterRecipe()
         {
-            // 确保物品已在 GlobalItems 注册（配方 UI 需要查询名称/描述/图标）
-            EnsureRegisteredInItemTable();
-
             try
             {
                 var recipe = new Recipe

@@ -447,7 +447,7 @@ public sealed class ProsthesisInstallMinigame : Minigame
 
     private void SetGuide(string key)
     {
-        try { Minigame.game.guideText.text = I18n.Tr(key); } catch { }
+        try { Minigame.game.guideText.text = I18n.Tr(key); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     private Image? AddImage(Sprite? sprite, Vector2 pos, Vector2 size, Color? tint)
@@ -478,7 +478,7 @@ public sealed class ProsthesisInstallMinigame : Minigame
             yield return req.SendWebRequest();
             if (req.result != UnityWebRequest.Result.Success)
             {
-                Plugin.Log?.LogWarning($"[ProsthesisInstall] drill audio load failed: {req.error}");
+                Plugin.Log.LogWarning($"[ProsthesisInstall] drill audio load failed: {req.error}");
                 yield break;
             }
             _drillClip = DownloadHandlerAudioClip.GetContent(req);
@@ -558,7 +558,7 @@ public sealed class ProsthesisInstallMinigame : Minigame
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[ProsthesisInstall] LoadPng({fileName}) failed: {ex.Message}");
+            Plugin.Log.LogWarning($"[ProsthesisInstall] LoadPng({fileName}) failed: {ex.Message}");
             return null;
         }
     }

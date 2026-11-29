@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
 
@@ -14,31 +14,9 @@ namespace CUTarkovMedicalMod.Framework;
 /// </summary>
 public static class MedcrateStimSpawner
 {
-    /// <summary>权重配置：总权重 100</summary>
+    /// <summary>权重表复用唯一物品表派生结果，不再手写第三份 id 清单。</summary>
     private static readonly (string itemKey, int weight)[] WeightedStims =
-    {
-        (MorphineItemSystem.ItemKey, 12),
-        (Sj1ItemSystem.ItemKey, 6),
-        (PropitalItemSystem.ItemKey, 7),
-        (SJ6ItemSystem.ItemKey, 6),
-        (Sj9ItemSystem.ItemKey, 5),
-        (EtgCItemSystem.EtgItemKey, 3),
-        (MildronateItemSystem.ItemKey, 6),
-        (PnbItemSystem.ItemKey, 7),
-        (ObdolbosItemSystem.ItemKey, 5),
-        (Obdolbos2ItemSystem.ItemKey, 4),
-        (R1EItemSystem.ItemKey, 3),
-        (SJ12ItemSystem.ItemKey, 8),
-        (BluebloodItemSystem.ItemKey, 5),
-        (MuleItemSystem.ItemKey, 5),
-        (ZagustinItemSystem.ItemKey, 5),
-        (Xtg12ItemSystem.ItemKey, 5),
-        (TwoATwoBTGItemSystem.ItemKey, 5),
-        (AdrenalineItemSystem.ItemKey, 4),
-        (P22ItemSystem.ItemKey, 5),
-        (ThreeBTGItemSystem.ItemKey, 7),
-        (TrimadolItemSystem.ItemKey, 5),
-    };
+        WorldContainerLootSpawner.WeightedStims;
 
     private static readonly int TotalWeight;
     private static Dictionary<string, System.Action<Item>>? _configurators;
@@ -61,6 +39,7 @@ public static class MedcrateStimSpawner
 
         int instanceId = __instance.GetInstanceID();
         if (_processed.Contains(instanceId)) return;
+        if (_processed.Count > 2048) _processed.Clear();
         _processed.Add(instanceId);
 
         string goName = __instance.gameObject.name.ToLowerInvariant();

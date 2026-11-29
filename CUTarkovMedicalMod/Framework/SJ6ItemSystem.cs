@@ -1,10 +1,10 @@
 using System;
-using System.Collections;
 using System.IO;
 using System.Reflection;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -32,8 +32,6 @@ public static class SJ6ItemSystem
     public static void ConfigureSpawnedItem(Item item, MedicalGrantRequest request)
     {
         if (!IsSJ6Request(request)) return;
-
-        EnsureRegisteredInItemTable();
 
         item.id = ItemKey;
         item.SetCondition(1f);
@@ -63,69 +61,10 @@ public static class SJ6ItemSystem
     }
 
     /// <summary>
-    /// 在 Item.GlobalItems 注册 SJ6 的 ItemInfo。
-    /// </summary>
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            ItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "ModStim";
-            clone.weight = 0.1f;
-            clone.value = 20;
-            clone.usable = true;
-            clone.usableOnLimb = false;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = false;
-            clone.tags = MergeTags(clone.tags, "drug,medicine,medical,stim,combine,craft");
-            clone.SetTags();
-
-            var useMethod = typeof(SJ6ItemSystem).GetMethod(
-                nameof(SJ6UseAction),
-                BindingFlags.Static | BindingFlags.NonPublic);
-            if (useMethod != null)
-            {
-                clone.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                    typeof(ItemInfo.Use), useMethod);
-            }
-            clone.useLimbAction = null;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered SJ6 ItemInfo with custom useAction delegate.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register SJ6: {ex.Message}");
-            return false;
-        }
-    }
-
-    /// <summary>
     /// SJ6 使用效果 — 由游戏原生 UseItem 系统通过 useAction 委托调用。
     /// 激活效果控制器，管理属性增益→延迟副作用的完整生命周期。
     /// </summary>
+    [MedicalUse("sj6")]
     private static void SJ6UseAction(Body body, Item item)
     {
         if (!KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
@@ -135,99 +74,13 @@ public static class SJ6ItemSystem
 
         SJ6EffectController.Attach(body).ActivateOrRefresh();
 
-        try { body.DropItem(item); } catch { }
+        try { body.DropItem(item); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
         UnityEngine.Object.Destroy(item.gameObject);
 
         Plugin.Log.LogInfo("Applied SJ6: combat stimulant effect activated.");
     }
 
     #region Helper Methods
-
-    private static ItemInfo CreateFallbackItemInfo()
-    {
-        var info = new ItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "ModStim",
-            usable = true,
-            usableOnLimb = false,
-            usableWithLMB = false,
-            combineable = true,
-            destroyAtZeroCondition = true,
-            scaleWeightWithCondition = false,
-            weight = 0.1f,
-            value = 20,
-            tags = "drug,medicine,medical,stim,combine,craft"
-        };
-        info.SetTags();
-
-        var useMethod = typeof(SJ6ItemSystem).GetMethod(
-            nameof(SJ6UseAction), BindingFlags.Static | BindingFlags.NonPublic);
-        if (useMethod != null)
-        {
-            info.useAction = (ItemInfo.Use)Delegate.CreateDelegate(
-                typeof(ItemInfo.Use), useMethod);
-        }
-
-        return info;
-    }
-
-    private static ItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-
-        var clone = new ItemInfo
-        {
-            fullName = source.fullName,
-            description = source.description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = source.usableOnLimb,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = source.useLimbAction,
-            destroyAtZeroCondition = source.destroyAtZeroCondition,
-            weight = source.weight,
-            scaleWeightWithCondition = source.scaleWeightWithCondition,
-            onlyHoldInHands = source.onlyHoldInHands,
-            autoAttack = source.autoAttack,
-            usableWithLMB = source.usableWithLMB,
-            wearable = source.wearable,
-            wearableCanBeHeld = source.wearableCanBeHeld,
-            desiredWearLimb = source.desiredWearLimb,
-            wearSlotId = source.wearSlotId,
-            wearableArmor = source.wearableArmor,
-            wearableIsolation = source.wearableIsolation,
-            wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-            jumpHeightMultChange = source.jumpHeightMultChange,
-            combineable = source.combineable,
-            ignoreDepression = source.ignoreDepression,
-            value = source.value,
-            wearableVisualOffset = source.wearableVisualOffset,
-            tags = source.tags,
-            decayInfo = source.decayInfo,
-            decayMinutes = source.decayMinutes,
-            rec = new Recognition(13),
-            qualities = source.qualities
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static string MergeTags(string existing, string additions)
-    {
-        if (string.IsNullOrWhiteSpace(existing)) return additions;
-        var merged = existing;
-        foreach (var tag in additions.Split(','))
-        {
-            var t = tag.Trim();
-            if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                merged += "," + t;
-        }
-        return merged;
-    }
 
     internal static Sprite? TryLoadIcon()
     {
@@ -302,8 +155,12 @@ public sealed class SJ6ItemMarker : MonoBehaviour
 /// 使用瞬间：患病 +25。
 /// 延迟 10min（600s）：管视效应 + 颤栗，持续 300s（5分钟）。
 /// </summary>
-public sealed class SJ6EffectController : MonoBehaviour
+[MedicalEffect("sj6")]
+public sealed class SJ6EffectController : MonoBehaviour, IMedicalEffectController
 {
+    public string EffectId => "sj6";
+    public Newtonsoft.Json.Linq.JObject CaptureState() => CUTarkovMedicalMod.Core.MedicalStateSerializer.Capture(this);
+    public void RestoreState(Newtonsoft.Json.Linq.JObject state) => CUTarkovMedicalMod.Core.MedicalStateSerializer.Restore(this, state);
     private enum Phase
     {
         Idle,
@@ -430,11 +287,15 @@ public sealed class SJ6EffectController : MonoBehaviour
             if (_staminaCapBaseline <= 0f) _staminaCapBaseline = _body!.stamina;
 
             // 保存原始跳跃速度并提升 20%
-            _jumpSpeedBaseline = _body.jumpSpeed;
-            _body.jumpSpeed = _jumpSpeedBaseline * (1f + JumpBoost);
+            if (_body != null)
+            {
+                _jumpSpeedBaseline = _body.jumpSpeed;
+                _body.jumpSpeed = _jumpSpeedBaseline * (1f + JumpBoost);
+            }
 
             // 注册耐力上限加成到多来源叠加管理器
-            StaminaCapBonusManager.AddBonus(_body, StaminaCapBonus - 1f, BuffDuration, SJ6ItemSystem.ItemKey);
+            if (_body != null)
+                StaminaCapBonusManager.AddBonus(_body, StaminaCapBonus - 1f, BuffDuration, SJ6ItemSystem.ItemKey);
 
             Plugin.Log.LogInfo($"[SJ6] Buff phase: stamina cap +{(StaminaCapBonus-1f)*100}%, move speed +{SpeedBoost*100}%, jump +{JumpBoost*100}% for {BuffDuration}s");
         }

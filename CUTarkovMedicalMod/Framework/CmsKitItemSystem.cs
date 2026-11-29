@@ -4,6 +4,7 @@ using System.Reflection;
 using BepInEx;
 using HarmonyLib;
 using UnityEngine;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -23,7 +24,6 @@ public static class CmsKitItemSystem
     public static string DisplayName => I18n.Tr("cms.name");
     public static string Description => I18n.Tr("cms.desc");
 
-
     private static Sprite? _cachedIcon;
 
     public static bool IsCmsRequest(MedicalGrantRequest request)
@@ -33,7 +33,6 @@ public static class CmsKitItemSystem
     {
         if (!IsCmsRequest(request)) return;
 
-        EnsureRegisteredInItemTable();
         InjectMoodleIcon();
 
         item.id = ItemKey;
@@ -83,59 +82,10 @@ public static class CmsKitItemSystem
         Plugin.Log.LogInfo($"[CMS] Configured spawned item '{ItemKey}'.");
     }
 
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as System.Collections.IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            ItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "medical";
-            clone.weight = 0.5f;
-            clone.value = 12;
-            clone.usable = true;          // 让径向菜单"使用"可用
-            clone.usableOnLimb = true;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = false;
-            clone.tags = MergeTags(clone.tags, "medicine,medical,surgery,combine,craft");
-            clone.SetTags();
-
-            clone.useAction = CmsUseAction;      // 径向菜单里"使用"也能开菜单
-            clone.useLimbAction = CmsLimbAction;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered CMS ItemInfo with custom useLimbAction delegate.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register CMS: {ex.Message}");
-            return false;
-        }
-    }
-
     /// <summary>
     /// 肢体使用 — 自动检测肢体状态，触发对应的原版 minigame。
     /// </summary>
+    [MedicalUse("cms", onLimb: true)]
     private static void CmsLimbAction(Limb limb, Item item)
     {
         try
@@ -147,29 +97,44 @@ public static class CmsKitItemSystem
             }
 
             bool mp = ProsthesisInstallBridge.IsMultiplayerRunning();
-            bool localHealer = ProsthesisInstallBridge.IsLocalHealer();
             var cur = MinigameBase.main != null ? MinigameBase.main.currentMinigame : null;
-            Plugin.Log.LogInfo($"[CMS] LimbAction abdomen={limb.isAbdomen} dismembered={limb.dismembered} mp={mp} localHealer={localHealer} currentMinigame={(cur != null ? cur.GetType().Name : "none")}");
+            Plugin.Log.LogInfo($"[CMS] LimbAction abdomen={limb.isAbdomen} dismembered={limb.dismembered} mp={mp} authority={MedicalExecution.IsAuthority} currentMinigame={(cur != null ? cur.GetType().Name : "none")}");
 
-            // 多人：服务器端只执行转发后的 useLimbAction，不重复打开菜单
-            if (mp && !localHealer)
+            // v0.5.x：移除旧的 "mp && !localHealer" 守卫。它依赖 Together 私有字段
+            // 反射（last_wounditem_user），在 5.5.5 下客户端恒为 False，客户端因此
+            // 完全打不开手术菜单。新架构是「主机唯一权威 + 客户端发意图」，菜单在
+            // 调用端打开，结算统一由 MedicalSync 交给主机，不再用该反射开关去重。
+            if (MinigameBase.main == null)
             {
-                Plugin.Log.LogInfo("[CMS] skip surgery menu: not local healer.");
+                Plugin.Log.LogWarning("[CMS] MinigameBase.main is null; cannot open surgery menu.");
                 return;
             }
 
-            MinigameBase.main.StartMinigame(new SurgeryMenuMinigame(limb, item, true), item);
+            try
+            {
+                MinigameBase.main.StartMinigame(new SurgeryMenuMinigame(limb, item, true), item);
+            }
+            catch (System.Collections.Generic.KeyNotFoundException ex)
+            {
+                // 根因：Together 5.5.5 的 MinigameMPManager.GetMinigameTypeId(Type)
+                // 用 TwoWayDictionary<Type,byte> 索引自定义 Minigame 类型（Awake 时
+                // 生成类型快照），未列入快照的类型会抛 KeyNotFound；此时 UI 其实
+                // 已由 Start() 创建，因此按「已创建」兜底而不是当作失败。
+                // Start() 已执行且 currentMinigame 已设置，UI 实际已创建，不应视为失败。
+                Plugin.Log.LogWarning($"[CMS] StartMinigame KeyNotFound (menu already created): {ex}");
+                if (MinigameBase.main.currentMinigame == null) throw;
+            }
             var now = MinigameBase.main.currentMinigame;
             Plugin.Log.LogInfo($"[CMS] StartMinigame -> currentMinigame={(now != null ? now.GetType().Name : "none")}");
         }
         catch (Exception ex)
         {
-            Plugin.Log.LogWarning($"[CMS] Failed to open surgery menu: {ex.Message}");
+            Plugin.Log.LogWarning($"[CMS] Failed to open surgery menu: {ex}");
         }
     }
 
-
     /// <summary>径向菜单"使用"：对当前选中的肢体（没有就腹部）开手术菜单。</summary>
+    [MedicalUse("cms")]
     private static void CmsUseAction(Body body, Item item)
     {
         try
@@ -195,88 +160,6 @@ public static class CmsKitItemSystem
             Plugin.Log.LogWarning($"[CMS] useAction failed: {ex.Message}");
         }
     }
-
-    #region Helper Methods
-
-    private static ItemInfo CreateFallbackItemInfo()
-    {
-        var info = new ItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "medical",
-            usable = false,
-            usableOnLimb = true,
-            usableWithLMB = false,
-            combineable = true,
-            destroyAtZeroCondition = true,
-            scaleWeightWithCondition = false,
-            weight = 0.5f,
-            value = 12,
-            tags = "medicine,medical,surgery,combine,craft",
-            useLimbAction = CmsLimbAction
-        };
-        info.SetTags();
-        return info;
-    }
-
-    private static ItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-
-        var clone = new ItemInfo
-        {
-            fullName = source.fullName,
-            description = source.description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = source.usableOnLimb,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = source.useLimbAction,
-            destroyAtZeroCondition = source.destroyAtZeroCondition,
-            weight = source.weight,
-            scaleWeightWithCondition = source.scaleWeightWithCondition,
-            onlyHoldInHands = source.onlyHoldInHands,
-            autoAttack = source.autoAttack,
-            usableWithLMB = source.usableWithLMB,
-            wearable = source.wearable,
-            wearableCanBeHeld = source.wearableCanBeHeld,
-            desiredWearLimb = source.desiredWearLimb,
-            wearSlotId = source.wearSlotId,
-            wearableArmor = source.wearableArmor,
-            wearableIsolation = source.wearableIsolation,
-            wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-            jumpHeightMultChange = source.jumpHeightMultChange,
-            combineable = source.combineable,
-            ignoreDepression = source.ignoreDepression,
-            value = source.value,
-            wearableVisualOffset = source.wearableVisualOffset,
-            tags = source.tags,
-            decayInfo = source.decayInfo,
-            decayMinutes = source.decayMinutes,
-            rec = new Recognition(6),
-            qualities = source.qualities
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static string MergeTags(string existing, string additions)
-    {
-        if (string.IsNullOrWhiteSpace(existing)) return additions;
-        var merged = existing;
-        foreach (var tag in additions.Split(','))
-        {
-            var t = tag.Trim();
-            if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                merged += "," + t;
-        }
-        return merged;
-    }
-
-    #endregion
 
     #region Icon
 
@@ -404,7 +287,7 @@ public static class CmsKitItemSystem
             if (!icons.ContainsKey(ItemKey))
                 icons[ItemKey] = icon;
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     #endregion
@@ -439,5 +322,4 @@ public static class CmsHoverPatch
         HoverDescriptionHelper.StripEffectsWhenNotExpanded(ref __result);
     }
 }
-
 

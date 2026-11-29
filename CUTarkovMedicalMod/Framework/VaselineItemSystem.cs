@@ -4,10 +4,9 @@ using System.IO;
 using System.Reflection;
 using BepInEx;
 using CUCoreLib.Data;
-using CUCoreLib.Registries;
 using HarmonyLib;
 using UnityEngine;
-using UnityEngine.Networking;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -48,8 +47,6 @@ public static class VaselineItemSystem
     {
         if (!IsVaselineRequest(request)) return;
 
-        EnsureRegisteredInItemTable();
-        EnsureLiquidRegistered();
         InjectMoodleIcon();
 
         item.id = ItemKey;
@@ -102,76 +99,14 @@ public static class VaselineItemSystem
         Plugin.Log.LogInfo($"[Vaseline] Configured spawned item '{ItemKey}' (condition={item.condition}).");
     }
 
-    public static bool EnsureRegisteredInItemTable()
-    {
-        try
-        {
-            EnsureLiquidRegistered();
-
-            var globalItemsField = typeof(Item).GetField("GlobalItems",
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            if (globalItemsField == null) return false;
-
-            var map = globalItemsField.GetValue(null) as System.Collections.IDictionary;
-            if (map == null) return false;
-
-            if (map.Contains(ItemKey)) return true;
-
-            LiquidItemInfo? clone = null;
-            if (map.Contains(BaseGameItemId))
-            {
-                var source = map[BaseGameItemId] as ItemInfo;
-                clone = CloneItemInfo(source);
-            }
-            if (clone == null)
-                clone = CreateFallbackItemInfo();
-
-            clone.fullName = DisplayName;
-            clone.description = Description;
-            clone.category = "ModStim";
-            clone.weight = 0.2f;
-            clone.value = 6;
-            clone.usable = false;
-            clone.usableOnLimb = true;
-            clone.usableWithLMB = false;
-            clone.combineable = true;
-            clone.destroyAtZeroCondition = true;
-            clone.scaleWeightWithCondition = false;
-            clone.tags = MergeTags(clone.tags, "drug,medicine,medical,stim,combine,craft");
-            clone.SetTags();
-
-            // LiquidItemInfo 字段
-            clone.capacity = TotalMl;
-            clone.autoFill = false;
-            clone.defaultContents = new List<LiquidStack>
-            {
-                new LiquidStack(LiquidId, TotalMl)
-            };
-
-            // useLimbAction：ApplyToLimb 模式（与 reliefcream 一致）
-            clone.useAction = null;
-            clone.useLimbAction = VaselineUseLimbAction;
-
-            map[ItemKey] = clone;
-            Plugin.Log.LogInfo("Registered Vaseline ItemInfo with custom useLimbAction delegate.");
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"Failed to register Vaseline: {ex.Message}");
-            return false;
-        }
-    }
-
     /// <summary>
     /// 肢体使用 — 调用 WaterContainerItem.ApplyToLimb，消耗液体并触发 onHealthUse。
     /// </summary>
+    [MedicalUse("vaseline", onLimb: true)]
     private static void VaselineUseLimbAction(Limb limb, Item item)
     {
         try
         {
-            EnsureLiquidRegistered();
-
             var wat = item.GetComponent<WaterContainerItem>();
             if (wat == null)
             {
@@ -211,36 +146,28 @@ public static class VaselineItemSystem
             if (_cachedUseSound != null)
                 Sound.Play(_cachedUseSound, item.transform.position, true);
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     #region Liquid Registration
 
     /// <summary>
-    /// 注册自定义液体 "vaseline_liquid" 到 Liquids.Registry。
-    /// onHealthUse 回调应用脏污度降低和表皮恢复，手臂使用时恢复爪子健康。
+    /// 构建 Vaseline 自定义液体信息（由 [MedicalLiquid] 注册器一次性注册）。
     /// </summary>
-    private static void EnsureLiquidRegistered()
+    [MedicalLiquid("vaseline_liquid")]
+    public static CUCoreLib.Data.CustomLiquidInfo BuildLiquidInfo()
     {
-        // 注册液体数据（通过 CUCoreLib 支持多人网络同步）
-        if (!Liquids.Registry.ContainsKey(LiquidId))
+        var info = new CustomLiquidInfo
         {
-            LiquidRegistry.Register(LiquidId, new CustomLiquidInfo
-            {
-                name = "Vaseline",
-                color = WhiteColor,
-                valuePerLiter = 100f,
-                injectable = false,
-                injectionSickness = 0f,
-                healthUsable = true,
-            });
-            Plugin.Log.LogInfo($"[Vaseline] Registered custom liquid '{LiquidId}' in Liquids.Registry.");
-        }
+            name = "Vaseline",
+            color = WhiteColor,
+            valuePerLiter = 100f,
+            injectable = false,
+            injectionSickness = 0f,
+            healthUsable = true,
+        };
 
-        // 每次都重设回调——CUCoreLib 的 ApplyNetworkSnapshot 会在网络同步时
-        // 用无回调的 LiquidType 覆盖 Liquids.Registry，导致 onHealthUse 变空。
-        var lt = Liquids.Registry[LiquidId];
-        lt.onHealthUse = delegate(float ml, Limb limb)
+        info.onHealthUse = delegate(float ml, Limb limb)
             {
                 if (limb == null) return;
 
@@ -260,97 +187,8 @@ public static class VaselineItemSystem
                     Plugin.Log.LogInfo($"[Vaseline] Applied to arm: clawHealth +{ClawHealOnArm} (now {body.clawHealth}).");
                 }
             };
-    }
 
-    #endregion
-
-    #region Helper Methods
-
-    private static LiquidItemInfo CreateFallbackItemInfo()
-    {
-        var info = new LiquidItemInfo
-        {
-            fullName = DisplayName,
-            description = Description,
-            category = "ModStim",
-            usable = false,
-            usableOnLimb = true,
-            usableWithLMB = false,
-            combineable = true,
-            destroyAtZeroCondition = true,
-            scaleWeightWithCondition = false,
-            weight = 0.2f,
-            value = 6,
-            tags = "drug,medicine,medical,stim,combine,craft",
-            useLimbAction = VaselineUseLimbAction,
-            capacity = TotalMl,
-            autoFill = false,
-            defaultContents = new List<LiquidStack>
-            {
-                new LiquidStack(LiquidId, TotalMl)
-            }
-        };
-        info.SetTags();
         return info;
-    }
-
-    private static LiquidItemInfo CloneItemInfo(ItemInfo? source)
-    {
-        if (source == null) return CreateFallbackItemInfo();
-
-        var clone = new LiquidItemInfo
-        {
-            fullName = source.fullName,
-            description = source.description,
-            category = source.category,
-            slotRotation = source.slotRotation,
-            usable = source.usable,
-            usableOnLimb = source.usableOnLimb,
-            rotSpeed = source.rotSpeed,
-            useAction = source.useAction,
-            useLimbAction = source.useLimbAction,
-            destroyAtZeroCondition = source.destroyAtZeroCondition,
-            weight = source.weight,
-            scaleWeightWithCondition = source.scaleWeightWithCondition,
-            onlyHoldInHands = source.onlyHoldInHands,
-            autoAttack = source.autoAttack,
-            usableWithLMB = source.usableWithLMB,
-            wearable = source.wearable,
-            wearableCanBeHeld = source.wearableCanBeHeld,
-            desiredWearLimb = source.desiredWearLimb,
-            wearSlotId = source.wearSlotId,
-            wearableArmor = source.wearableArmor,
-            wearableIsolation = source.wearableIsolation,
-            wearableHitDurabilityLossMultiplier = source.wearableHitDurabilityLossMultiplier,
-            jumpHeightMultChange = source.jumpHeightMultChange,
-            combineable = source.combineable,
-            ignoreDepression = source.ignoreDepression,
-            value = source.value,
-            wearableVisualOffset = source.wearableVisualOffset,
-            tags = source.tags,
-            decayInfo = source.decayInfo,
-            decayMinutes = source.decayMinutes,
-            rec = new Recognition(8),
-            qualities = source.qualities,
-            capacity = (source is LiquidItemInfo li) ? li.capacity : TotalMl,
-            autoFill = (source is LiquidItemInfo li2) ? li2.autoFill : false,
-            defaultContents = new List<LiquidStack>()
-        };
-        clone.SetTags();
-        return clone;
-    }
-
-    private static string MergeTags(string existing, string additions)
-    {
-        if (string.IsNullOrWhiteSpace(existing)) return additions;
-        var merged = existing;
-        foreach (var tag in additions.Split(','))
-        {
-            var t = tag.Trim();
-            if (t.Length > 0 && merged.IndexOf(t, StringComparison.OrdinalIgnoreCase) < 0)
-                merged += "," + t;
-        }
-        return merged;
     }
 
     #endregion
@@ -434,7 +272,7 @@ public static class VaselineItemSystem
             if (!icons.ContainsKey(ItemKey))
                 icons[ItemKey] = icon;
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
     #endregion

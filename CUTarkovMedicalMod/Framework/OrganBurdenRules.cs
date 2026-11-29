@@ -365,9 +365,10 @@ S|mushpear|4.2|1.4
                         break;
                 }
             }
-            catch
+            catch (System.Exception ex)
             {
-                // 单行解析失败不影响其它规则
+                // 单行解析失败不影响其它规则，但必须留痕便于排查规则表。
+                Plugin.Log.LogDebug($"[OrganBurdenRules] skipped malformed rule line: {ex.Message}");
             }
         }
 

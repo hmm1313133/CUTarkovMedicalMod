@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using BepInEx.Configuration;
 using BepInEx.Logging;
+using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Framework;
 
@@ -120,7 +121,30 @@ public sealed class MedicalPlan
 
 public static class MedicalCatalog
 {
-    public static readonly IReadOnlyList<MedicalItemDefinition> DefaultItems = new[]
+    /// <summary>
+    /// 由唯一物品表 <see cref="MedicalItems.All"/> 派生，不再手写第二份 id 清单。
+    /// 这一层仅服务日志展示用的「发放计划」（历史遗留，见 README 说明）。
+    /// </summary>
+    public static readonly IReadOnlyList<MedicalItemDefinition> DefaultItems =
+        MedicalItems.All.Select(s => new MedicalItemDefinition(
+            s.Id,
+            I18n.Tr(s.Id + ".name"),
+            ToCategory(s),
+            Math.Max(1, (int)Math.Round(s.SpawnFrequency * 10f)),
+            1, 2,
+            s.PrefabName,
+            true)).ToArray();
+
+    private static MedicalItemCategory ToCategory(MedicalItemSpec s) => s.Use switch
+    {
+        MedicalUseKind.Splint => MedicalItemCategory.Splint,
+        MedicalUseKind.Minigame => MedicalItemCategory.Surgery,
+        MedicalUseKind.Container => MedicalItemCategory.Support,
+        MedicalUseKind.Instant => s.EffectId != null ? MedicalItemCategory.Stim : MedicalItemCategory.Support,
+        _ => MedicalItemCategory.Support,
+    };
+
+    private static readonly MedicalItemDefinition[] LegacyDefaults = new[]
     {
         new MedicalItemDefinition("etg_c", I18n.Tr("etg_c.name"), MedicalItemCategory.Stim, 6, 1, 1, "syringe"),
         new MedicalItemDefinition("zagustin", I18n.Tr("zagustin.name"), MedicalItemCategory.Hemostatic, 8, 1, 1, "syringe"),

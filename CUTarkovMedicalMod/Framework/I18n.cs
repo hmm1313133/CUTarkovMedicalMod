@@ -114,7 +114,7 @@ public static class I18n
         var loaded = TryLoadLanguage(lang);
         if (!loaded && lang != FallbackLanguage)
         {
-            Plugin.Log?.LogInfo($"[I18n] No translation file for '{lang}', falling back to '{FallbackLanguage}'.");
+            Plugin.Log.LogInfo($"[I18n] No translation file for '{lang}', falling back to '{FallbackLanguage}'.");
             loaded = TryLoadLanguage(FallbackLanguage);
             // 不覆盖 _lastDetectedLang：保持为 DetectLanguage() 返回的原始值，
             // 这样后续 EnsureLoaded() 检测到相同语言时会跳过重载。
@@ -122,12 +122,12 @@ public static class I18n
             // 进而递归调用 RefreshAll() → I18n.Tr() → EnsureLoaded() → RefreshAll() → 栈溢出
         }
 
-        Plugin.Log?.LogInfo($"[I18n] Loaded {_translations.Count} translations for '{_lastDetectedLang}'.");
+        Plugin.Log.LogInfo($"[I18n] Loaded {_translations.Count} translations for '{_lastDetectedLang}'.");
 
         // 语言变化后刷新所有模组物品的 fullName/description
         // 物品注册时一次性写入名称，切换语言后需要手动更新
         try { ItemI18nRegistry.RefreshAll(); }
-        catch (System.Exception ex) { Plugin.Log?.LogWarning($"[I18n] Failed to refresh item names: {ex.Message}"); }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[I18n] Failed to refresh item names: {ex.Message}"); }
     }
 
     private static string DetectLanguage()
@@ -138,7 +138,7 @@ public static class I18n
             var name = Locale.currentLangName;
             if (!string.IsNullOrEmpty(name)) return name!;
         }
-        catch { }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
 
         return FallbackLanguage;
     }
@@ -178,7 +178,7 @@ public static class I18n
         }
         catch (Exception ex)
         {
-            Plugin.Log?.LogWarning($"[I18n] Failed to load '{path}': {ex.Message}");
+            Plugin.Log.LogWarning($"[I18n] Failed to load '{path}': {ex.Message}");
         }
     }
 

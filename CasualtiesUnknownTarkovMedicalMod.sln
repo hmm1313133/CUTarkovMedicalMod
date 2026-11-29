@@ -5,7 +5,10 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CUTarkovMedicalMod", "CUTarkovMedicalMod\CUTarkovMedicalMod.csproj", "{3CD34B88-AC83-49EE-8060-ADDA0ECA5491}"
 EndProject
-
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{4826F702-7117-4543-8AF0-0D5C780FDED6}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CUTarkovMedicalMod.Tests", "tests\CUTarkovMedicalMod.Tests\CUTarkovMedicalMod.Tests.csproj", "{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -28,9 +31,23 @@ Global
 		{3CD34B88-AC83-49EE-8060-ADDA0ECA5491}.Release|x64.Build.0 = Release|x64
 		{3CD34B88-AC83-49EE-8060-ADDA0ECA5491}.Release|x86.ActiveCfg = Release|x86
 		{3CD34B88-AC83-49EE-8060-ADDA0ECA5491}.Release|x86.Build.0 = Release|x86
-
+		{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8}.Debug|x64.Build.0 = Debug|Any CPU
+		{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8}.Debug|x86.Build.0 = Debug|Any CPU
+		{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8}.Release|x64.ActiveCfg = Release|Any CPU
+		{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8}.Release|x64.Build.0 = Release|Any CPU
+		{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8}.Release|x86.ActiveCfg = Release|Any CPU
+		{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{40E98DF7-747D-4EA8-B3FC-6D0D93F568E8} = {4826F702-7117-4543-8AF0-0D5C780FDED6}
 	EndGlobalSection
 EndGlobal
