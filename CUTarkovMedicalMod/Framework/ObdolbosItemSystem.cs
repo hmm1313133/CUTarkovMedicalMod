@@ -559,9 +559,7 @@ public sealed class ObdolbosEffectController : MonoBehaviour, IMedicalEffectCont
     {
         if (_body == null) return;
         _body.brainHealth = Mathf.Max(0f, _body.brainHealth - 25f);
-        KrokMpHealthSyncPatch.MarkLocalBrainChange(_body);
-        EffectSyncNetwork.PushClientState();
-        CoroutineRunner.Run(TraceBrainDamage(_body));
+        CUCoreLib.Helpers.CUCoreUtils.StartCoroutine(TraceBrainDamage(_body));
         StimBuffIndicator.ShowOneTimeEffect(_instanceKey, I18n.Tr("obdolbos.ot.4"), isNegative: true);
         Plugin.Log.LogInfo($"[Obdolbos] 脑损伤: brainHealth -25 (now {_body.brainHealth:F1}).");
     }
@@ -572,7 +570,7 @@ public sealed class ObdolbosEffectController : MonoBehaviour, IMedicalEffectCont
         {
             yield return new WaitForSeconds(delay);
             if (body == null) yield break;
-            Plugin.Log.LogInfo($"[Obdolbos] BrainDamage follow-up: body={body.GetInstanceID()}, brain={body.brainHealth:F2}, client={KrokMpHelper.IsClient}, protected={KrokMpHealthSyncPatch.HasLocalBrainAuthority(body)}.");
+            Plugin.Log.LogInfo($"[Obdolbos] BrainDamage follow-up: body={body.GetInstanceID()}, brain={body.brainHealth:F2}, client={KrokMpHelper.IsClient}, protected={MedicalExecution.IsAuthority}.");
         }
     }
 
@@ -973,6 +971,5 @@ public static class ObdolbosHoverPatch
             if (item.Stats?.rec == null || !item.Stats.rec.recognizable) return;
 
         __result.Item1 = marker.displayName;
-        HoverDescriptionHelper.StripEffectsWhenNotExpanded(ref __result);
     }
 }

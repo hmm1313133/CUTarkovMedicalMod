@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using CUTarkovMedicalMod.Core;
 
 namespace CUTarkovMedicalMod.Tests;
@@ -224,5 +225,50 @@ internal static class SourceRules
         runner.Add("radial: 拖放异常日志保留完整堆栈", () =>
             Check.Contains(src.Read("Framework/GroundMedicalUsePatch.cs"),
                 "TryPerformRadialAction failed: {ex}"));
+
+        // ---------------------------------------------------------------- P0 结构性断言（防设计退化，非 bug 断言）
+        runner.Add("p0: 死代码文件已删除（1617 行，0 外部调用）", () =>
+        {
+            foreach (var dead in new[]
+                     {
+                         "Framework/MedicalFramework.cs",
+                         "Framework/MedicalContentStore.cs",
+                         "Framework/MedicalDebugHotkeys.cs",
+                         "Framework/MedicalInjectionBridge.cs",
+                         "Framework/MedicalCompat.cs",
+                         "Framework/HoverDescriptionHelper.cs",
+                         "Integration/OrganFunctionSaveProvider.cs"
+                     })
+                Check.False(src.Exists(dead), $"dead file must be gone: {dead}");
+        });
+
+        runner.Add("p0: 活类型 MedicalGrantRequest 从死文件中迁出并保留", () =>
+        {
+            Check.True(src.Exists("Framework/MedicalGrantRequest.cs"), "live type must survive P0 cleanup");
+            Check.Contains(src.Read("Framework/MedicalGrantRequest.cs"), "public sealed class MedicalGrantRequest");
+        });
+
+        runner.Add("p0: 空门面 / 空壳调用从全库清除", () =>
+        {
+            var all = string.Join("\n", src.All.Select(kv => SourceIndex.CodeOnly(kv.Value)));
+            foreach (var dead in new[]
+                     {
+                         "HoverDescriptionHelper", "KrokMpHealthSyncPatch", "CoroutineRunner",
+                         "ForceAuthoritativeUse", "TunnelViews", "PushClientState",
+                         "BeginPreload", "CaptureItemInfo", "MedicalFrameworkApi", "LegacyDefaults"
+                     })
+                Check.DoesNotContain(all, dead, $"dead symbol '{dead}'");
+        });
+
+        runner.Add("p0: 每帧 authority tick 与死状态清理已移除", () =>
+            Check.DoesNotContain(SourceIndex.CodeOnly(src.Read("Plugin.cs")),
+                "MedicalAuthorityService.Tick()", "dead per-frame tick"));
+
+        runner.Add("p0: 启动日志带 DLL 指纹，可直接比对两端部署版本", () =>
+        {
+            var d = src.Read("Core/MedicalDiagnostics.cs");
+            Check.Contains(d, "sha256:");
+            Check.Contains(d, "Assembly.Location");
+        });
     }
 }

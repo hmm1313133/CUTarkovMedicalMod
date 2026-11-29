@@ -480,3 +480,54 @@ P2 上下文统一 → P3 minigame/图标官方化 → P4 定义层统一，每�
 详见 [docs/DESIGN_REVIEW_2026-11-29.md](docs/DESIGN_REVIEW_2026-11-29.md)。
 
 **本轮未修改任何生产代码**；构建 `0 Error / 0 Warning`、测试 `39 passed, 0 failed`。
+
+---
+
+## 修订记录 F：P0 冻结与清障（零风险，行为不变）
+
+依据 [docs/DESIGN_REVIEW_2026-11-29.md](docs/DESIGN_REVIEW_2026-11-29.md) 的 P0，
+**只做删除与等价替换，不改任何玩法逻辑**。
+
+### 改动
+
+1. **删除 7 个文件（约 1617 行，全库核实 0 外部调用）**：
+   `Framework/MedicalFramework.cs`(640) / `MedicalContentStore.cs`(247) /
+   `MedicalDebugHotkeys.cs`(47) / `MedicalInjectionBridge.cs`(663) /
+   `MedicalCompat.cs`(22) / `HoverDescriptionHelper.cs`(18) /
+   `Integration/OrganFunctionSaveProvider.cs`(20)。
+   - `MedicalInjectionBridge.cs` 里唯一看起来像活代码的 `MedicalSpawnHooks`，
+     经核实其字段与 `WorldGeneration.Start` patch **全库无读取方**（只设置一个没人读的 bool），
+     故整文件可删，不需要按评估报告的保守建议先迁移。
+   - **`MedicalGrantRequest` 是活类型**（约 88 处引用），定义在已删的 `MedicalFramework.cs` 里，
+     按 P0 原则迁到独立的 `Framework/MedicalGrantRequest.cs`，避免误删活代码。
+2. **删 32 处空调用**：`HoverDescriptionHelper.StripEffectsWhenNotExpanded` 方法体为空，
+   各 Hover Postfix 里删一行，保留 `__result.Item1 = ...` 的真实逻辑。
+3. **删空门面 / 空壳**：`ItemI18nRegistry` 两个空 `Register` + 无调用的 `CaptureItemInfo`、
+   `MedAudioCache.CachedCount` / `BeginPreload`（`Get` 保留，转发官方 AssetLoader）、
+   `KrokMpHelper.ForceAuthoritativeUse`（可绕过权威守卫且全库无赋值）、
+   `EffectSyncNetwork` 8 个 no-op（保留 `FindBodyByPid` / `GetLocalPlayerPidPublic`）、
+   `MedicalAuthorityService` 的 `TunnelViews` / `SetTunnel` / `ClearTunnel` / `Ready` /
+   每帧 `Tick`（原来每帧 `new List<Body>` 清理死字典）。
+4. **等价替换**：`ObdolbosItemSystem` 的 `CoroutineRunner.Run` → `CUCoreUtils.StartCoroutine`、
+   `HasLocalBrainAuthority` → `MedicalExecution.IsAuthority`、删两个空调用；
+   `KrokMpHelper.ShouldApplyUseEffect` 直调 `MedicalExecution`。
+5. **部署可观测性**：`MedicalDiagnostics.ReportStartup` 新增 DLL 的 SHA256 前 4 字节指纹与
+   UTC 编译时间（`assembly : CUTarkovMedicalMod.dll sha256:xxxxxxxx built=...`）。
+   两端日志直接比对这一行即可确认是否同一份 DLL，不再靠「93 vs 95 installed」间接推断。
+6. **测试库升级为结构性断言**：新增 5 条 P0 规则（死文件不存在、活类型保留、
+   空符号全库为 0、每帧 tick 移除、DLL 指纹存在），共 **44 条**。
+   这是从「防某个 bug 回归」转向「防设计退化」的第一步。
+
+### 验收
+
+`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`；
+`dotnet run --project tests/...` → `44 passed, 0 failed`；
+diff 审查：`49 files changed, +88 / -1766`，32 个 ItemSystem 各只删 1 行，无编码/换行异常。
+`PatchAllIsolated`、`ClientAuthoritative=false`、`ver=3` 与旧档策略均未改动。
+
+### 仍需实机确认
+
+P0 是纯删除，理论上行为不变，但请在新 DLL 部署后确认：
+物品发放/世界掉落正常（`MedicalGrantRequest` 迁移）、针剂音效正常（`MedAudioCache.Get`）、
+Obdolbos 脑损伤后续日志正常、启动报告出现 `assembly : ... sha256:...`。
+**P1（状态收敛）未开始**，需要这份新 DLL 的双端日志作为基线。

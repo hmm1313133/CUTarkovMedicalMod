@@ -369,7 +369,13 @@ $env:DOTNET_ROOT = $d; $env:PATH = "$d;$env:PATH"
 dotnet run --project tests/CUTarkovMedicalMod.Tests/CUTarkovMedicalMod.Tests.csproj -c Release
 ```
 
-当前 **39 条用例全绿**（9 条纯逻辑 + 30 条源码静态规则），退出码 0/1 可直接挂 CI。
+当前 **44 条用例全绿**（9 条纯逻辑 + 35 条源码静态规则，含 5 条 P0 结构性断言），
+退出码 0/1 可直接挂 CI。
+
+**P0 清障已落地**（修订记录 F）：删除 7 个死文件约 1617 行、32 处空调用与全部空门面，
+活类型 `MedicalGrantRequest` 迁为独立文件；启动报告新增 DLL SHA256 指纹，
+两端日志可直接比对是否部署了同一份 DLL。纯删除与等价替换，玩法逻辑未变。
+P1 状态收敛尚未开始，需要新 DLL 的双端日志作为基线。
 先以红灯记录待修项、修完转绿，每条规则对应一次真实故障。测试覆盖不了运行时与
 联机时序，边界说明见 tests/README.md；未修的架构级风险见
 [docs/AUDIT_2026-11-28.md](docs/AUDIT_2026-11-28.md)。

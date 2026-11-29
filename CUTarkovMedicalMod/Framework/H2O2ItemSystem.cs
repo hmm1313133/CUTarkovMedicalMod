@@ -186,6 +186,5 @@ public static class H2O2HoverPatch
         if (item.Stats?.rec == null || !item.Stats.rec.recognizable) return;
 
         __result.Item1 = marker.displayName;
-        HoverDescriptionHelper.StripEffectsWhenNotExpanded(ref __result);
     }
 }

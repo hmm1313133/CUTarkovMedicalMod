@@ -79,14 +79,9 @@ public static class EffectBackup
 /// </summary>
 public static class EffectSyncNetwork
 {
-    public static void Install() { }
-    public static void PushClientState() { }
-    public static void ClearLastRestored() { }
-    public static void ClearClientSnapshots() { }
-    public static void ClientRequestState() { }
-    public static string CapturePlayerEffects(Body body, string pid) => "";
-    public static void RestorePlayerEffects(Body body, string pid, string json) { }
-    public static void BroadcastEffects(string pid, string json) { }
+    // P0：8 个无调用方的空壳（Install / PushClientState / Clear* / ClientRequestState /
+    // CapturePlayerEffects / RestorePlayerEffects / BroadcastEffects）已删除。
+    // 仅保留下面两个真正被同步链路使用的方法；P2 会由 MedicalContext 统一替代。
 
     public static string GetLocalPlayerPidPublic()
     {

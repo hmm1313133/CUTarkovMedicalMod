@@ -335,11 +335,9 @@ public static class SkillEffectHelper
     /// </summary>
     public static void SetTunnelVision(Body? body, float min, float max)
     {
-        if (body != null && body != PlayerCamera.main?.body)
-        {
-            if (MedicalAuthorityService.IsAuthority) MedicalAuthorityService.SetTunnel(body, min, max);
-            return;
-        }
+        // P0：跨体分支原先把参数写进 MedicalAuthorityService.TunnelViews（只写不读的死字典），
+        // 删除后行为等价。真正的跨体管视状态由 P1 的 MedicalBodyState 接管。
+        if (body != null && body != PlayerCamera.main?.body) return;
 
         var overlay = TunnelVisionOverlay.Instance;
         if (overlay == null)
@@ -366,11 +364,7 @@ public static class SkillEffectHelper
     /// </summary>
     public static void ClearTunnelVision(Body? body)
     {
-        if (body != null && body != PlayerCamera.main?.body)
-        {
-            if (MedicalAuthorityService.IsAuthority) MedicalAuthorityService.ClearTunnel(body);
-            return;
-        }
+        if (body != null && body != PlayerCamera.main?.body) return;
 
         var overlay = TunnelVisionOverlay.Instance;
         if (overlay == null || !overlay.Active) return;

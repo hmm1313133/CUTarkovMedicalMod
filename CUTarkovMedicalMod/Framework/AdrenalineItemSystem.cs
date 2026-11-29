@@ -223,6 +223,5 @@ public static class AdrenalineHoverPatch
         if (item.Stats?.rec == null || !item.Stats.rec.recognizable) return;
 
         __result.Item1 = marker.displayName;
-        HoverDescriptionHelper.StripEffectsWhenNotExpanded(ref __result);
     }
 }

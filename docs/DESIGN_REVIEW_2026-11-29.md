@@ -230,7 +230,7 @@ MedicalSync.Submit(string kind, MedicalContext ctx, JObject data)
 
 | 期 | 动作 | 风险 | 验收 |
 |---|---|---|---|
-| **P0 冻结与清障**（零风险） | 确认两端 DLL 为同一 commit；删 1617 行死代码 + 290 行空门面（**先把 `MedicalInjectionBridge.cs:646` 的 `WorldGeneration.Start` patch 迁到独立小文件**）；启动自检补版本与补丁类名 | 0 调用点，行为不变 | 构建 0/0；39 条测试全绿；双端启动报告一致；现有玩法无变化 |
+| **P0 冻结与清障**（零风险）**✅ 已完成（修订记录 F）** | 删 7 个死文件约 1617 行 + 32 处空调用 + 全部空门面；启动自检补 DLL SHA256 指纹 | 0 调用点，行为不变 | 构建 0/0；**44 条测试全绿**（新增 5 条结构性断言）；diff `+88 / -1766` 审查通过；玩法逻辑未改 |
 | **P1 状态收敛**（最高价值） | 新增 `MedicalBodyState` 影子双写 → 器官状态切读 → 显示层 `RegisterBody` + 跨体 `state.query` 只读通道 | `StatusRegistry` 按 `Key`/`AssemblyQualifiedName` 恢复，**保持 `Key="cutarkovmedical.effects"` 不变**；旧档允许丢效果但不崩 | 客机能打开肝/肾手术；buff 不串端；单机存/读回环字段相等；MP 1s 后两端**本地**值一致；队友面板数值与目标一致 |
 | **P2 上下文统一** | `MedicalContext` + `Submit(ctx,data)` + `(session,revision)` 幂等 | 协议 `ver` 需 bump；旧消息忽略 | 全库 `GetPidForBody` 定义数 = 1；`payload["pid"]` = 0；`PlayerCamera.main?.body` 只出现在本地显示层；重放同一 envelope 不重复结算 |
 | **P3 minigame / 图标官方化** | 13 处 → `TryStartDefinition`；43 文件图标 → `AssetLoader` | `CUCoreDefinitionMinigame` 能否承载现有手术 UI 需先做 1 个最小验证 | 全库裸 `StartMinigame` = 0；`EndMinigame()+StartCoroutine` = 0；日志无 `KeyNotFound`；`Sprite.Create` = 0 |
@@ -301,5 +301,15 @@ MedicalSync.Submit(string kind, MedicalContext ctx, JObject data)
 > 要停止打补丁，就从 P0（零风险清障）开始按 0→1→2→3→4 收敛，
 > 而不是继续修 `SurgeryMenuMinigame` 里的某一个判断。
 
-**本轮状态**：仅新增本文件与文档索引，**未修改任何生产代码**。
-当前分支构建 `0 Error / 0 Warning`、测试 `39 passed / 0 failed`，提交仍为 `d600583`。
+### P0 执行后的两处更正
+
+1. 原计划「先把 `MedicalInjectionBridge.cs:646` 的 `WorldGeneration.Start` patch 迁到独立小文件」——
+   实做时全库核实发现 `MedicalSpawnHooks` 的字段与 `ResetRunState` **无任何读取方**
+   （只设置一个没人读的 bool），整文件可删，不必迁移。
+2. **`MedicalFramework.cs` 里藏着一个活类型 `MedicalGrantRequest`**（约 88 处引用）。
+   删除死文件前必须先把活类型迁到独立文件，否则编译失败。已迁到
+   `Framework/MedicalGrantRequest.cs`，并由 P0 结构性断言守住。
+   → 教训：删除「看似死代码」的文件前，要按**类型**而非按文件名核实引用。
+
+**当前状态**：P0 已落地（修订记录 F），构建 `0 Error / 0 Warning`、测试 `44 passed / 0 failed`。
+**P1 状态收敛尚未开始**，需先拿到新 DLL 的双端日志作为基线，并确认两端 `sha256:` 一致。

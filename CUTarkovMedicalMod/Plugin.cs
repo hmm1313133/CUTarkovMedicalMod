@@ -81,7 +81,6 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void Update()
     {
-        Run("authority tick", () => MedicalAuthorityService.Tick());
         Run("nightmare settings", () => NightmareSettings.Tick());
         _updateNotifier?.Tick();
     }

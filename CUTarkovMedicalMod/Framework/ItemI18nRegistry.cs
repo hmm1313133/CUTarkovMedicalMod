@@ -13,15 +13,8 @@ public static class ItemI18nRegistry
 {
     private static bool _isRefreshing;
 
-    public static void Register(string itemId, string nameKey, string descKey) { }
-
-    public static void Register(string itemId) { }
-
-    public static void CaptureItemInfo(string itemId, object itemInfo)
-    {
-        if (string.IsNullOrEmpty(itemId) || itemInfo is not CustomItemInfo info) return;
-        MedicalLocalization.Register(itemId, info);
-    }
+    // P0：两个空 Register 重载与全库无调用的 CaptureItemInfo 已删除。
+    // 物品名/描述由 MedicalRegistrar 直接走 CUCoreLib LocaleRegistry。
 
     public static void RefreshAll()
     {

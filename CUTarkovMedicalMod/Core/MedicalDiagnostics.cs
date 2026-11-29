@@ -128,6 +128,24 @@ public static class MedicalDiagnostics
     {
         _log?.LogInfo("===== CUTarkovMedicalMod startup report =====");
         _log?.LogInfo($"  game/deps : v1.0.2 / CUCoreLib 1.1 / Together 5.5.5 / HarmonyX 2.9");
+        try
+        {
+            // 两端日志直接比对这个指纹即可确认是否部署了同一份 DLL，
+            // 不再靠「93 installed / 95 installed」这类补丁数量间接推断。
+            var path = typeof(MedicalDiagnostics).Assembly.Location;
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            using (var fs = File.OpenRead(path))
+            {
+                var hash = sha.ComputeHash(fs);
+                var tag = BitConverter.ToString(hash, 0, 4).Replace("-", "").ToLowerInvariant();
+                _log?.LogInfo($"  assembly  : {Path.GetFileName(path)} sha256:{tag} " +
+                              $"built={File.GetLastWriteTimeUtc(path):yyyy-MM-ddTHH:mm:ssZ}");
+            }
+        }
+        catch (Exception ex)
+        {
+            _log?.LogWarning($"[MedicalDiagnostics] assembly fingerprint failed: {ex.Message}");
+        }
         _log?.LogInfo($"  items     : {MedicalItems.All.Count} specs, {registeredItems} registered");
         _log?.LogInfo($"  liquids   : {liquids}   recipes: {recipes}   locales: {locales}");
         _log?.LogInfo($"  multiplayer: available={MedicalExecution.IsAvailable}, " +
