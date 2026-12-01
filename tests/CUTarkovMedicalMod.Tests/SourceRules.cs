@@ -114,7 +114,7 @@ internal static class SourceRules
             Check.Contains(section, "var body = __instance.body", "diag must describe the displayed view");
         });
 
-        runner.Add("cross-body: 手术包入口不再有 localHealer 守卫", () =>
+        runner.Add("cross-body: 手术包入口不再有 localHealer 守卫，统一走 SurgeryFlow", () =>
         {
             foreach (var f in new[] { "Framework/CmsKitItemSystem.cs", "Framework/MultiToolItemSystem.cs" })
             {
@@ -122,8 +122,9 @@ internal static class SourceRules
                 Check.DoesNotContain(s, "skip surgery menu", f);
                 Check.DoesNotContain(s, "if (mp && !localHealer)", f);
                 Check.DoesNotContain(s, "ProsthesisInstallBridge.IsLocalHealer()", f);
-                Check.Contains(s, "StartMinigame(new SurgeryMenuMinigame", f);
+                Check.Contains(s, "SurgeryFlow.OpenMenu(", f);
             }
+            Check.Contains(src.Read("Runtime/Interaction/SurgeryFlow.cs"), "StartMinigame(new SurgeryMenuMinigame");
         });
 
         runner.Add("cross-body: 假肢安装入口不再有 localHealer 守卫", () =>

@@ -140,6 +140,28 @@ internal static class RewriteRules
             Check.Contains(s, "v0.6 effects:");
         });
 
+        // ---------------------------------------------------------------- R3：小游戏与交互
+        runner.Add("r3: 本 mod 的小游戏类型在启动时注册进 Together 的类型表，不再吞 KeyNotFoundException", () =>
+        {
+            var compat = SourceIndex.CodeOnly(src.Read("Runtime/Compat/TogetherCompat.cs"));
+            Check.Contains(compat, "RegisterMinigameTypes()");
+            Check.Contains(compat, "\"minigame_ids\"");
+            Check.Contains(compat, "OrderBy(t => t.FullName", "deterministic ids across machines");
+            Check.Contains(compat, "byte.MaxValue", "255 is Together's no-minigame sentinel");
+            Check.Contains(compat, "VersionMatches", "skip on unknown Together versions");
+            foreach (var kv in src.All)
+                Check.DoesNotContain(SourceIndex.CodeOnly(kv.Value), "catch (System.Collections.Generic.KeyNotFoundException", kv.Key);
+        });
+
+        runner.Add("r3: 手术菜单只在施救者本机打开，主机为客户端执行时不开界面", () =>
+        {
+            var s = SourceIndex.CodeOnly(src.Read("Runtime/Interaction/SurgeryFlow.cs"));
+            Check.Contains(s, "MedicalInvocation.Resolve()");
+            Check.Contains(s, "HealerIsLocalForLimbUse(role)");
+            Check.Contains(s, "HealerIsLocalForBodyUse(role)");
+            Check.Matches(s, @"if \(!healerLocal\) return;", "no UI unless the healer is local");
+        });
+
         runner.Add("i18n: 已迁移效果引用的所有文案 key 在中英文语言文件里都存在", () =>
         {
             var root = RepoLayout.FindRoot();

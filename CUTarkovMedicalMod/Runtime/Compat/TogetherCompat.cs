@@ -75,6 +75,85 @@ internal static class TogetherCompat
         var useItemPatch = Resolve("Together.Body_UseItem_MultiplayerPatch");
         ServerRequestUseItem = useItemPatch != null ? AccessTools.Method(useItemPatch, "Server_RequestUseItem") : null;
         ClientRequestUseItemRelay = useItemPatch != null ? AccessTools.Method(useItemPatch, "Client_RequestUseItemRelay") : null;
+
+        RegisterMinigameTypes();
+    }
+
+    /// <summary>本 mod 注册进 Together 小游戏类型表的类型数（启动报告用）。</summary>
+    public static int RegisteredMinigames { get; private set; }
+
+    /// <summary>注册失败或跳过的原因；为空表示成功。</summary>
+    public static string MinigameRegistration { get; private set; } = "not attempted";
+
+    /// <summary>
+    /// Together 在自己的 Awake 里扫描「当时已加载的程序集」，为所有非抽象 Minigame 子类按类名排序分配 byte 编号
+    /// （MinigameMPManager.minigame_ids）。BepInEx 的加载顺序是 Together → CUCoreLib → 本 mod，
+    /// 本 mod 的小游戏不在表里，Together 的 StartMinigame Postfix 调用 GetMinigameTypeId 时抛 KeyNotFoundException，
+    /// Postfix 后半段（记录当前小游戏、通知服务器）被跳过。
+    ///
+    /// 这里把本程序集里的 Minigame 子类按完整类名排序，从「现有最大编号 + 1」开始追加。
+    /// 两端安装相同的 mod 集合时编号一致；已在表里的类型不重复添加。版本不匹配时跳过。
+    /// </summary>
+    private static void RegisterMinigameTypes()
+    {
+        if (!VersionMatches)
+        {
+            MinigameRegistration = $"skipped: Together {VersionText} != {ExpectedVersion}";
+            return;
+        }
+        try
+        {
+            var manager = Resolve("Together.MinigameMPManager");
+            var field = manager?.GetField("minigame_ids", BindingFlags.NonPublic | BindingFlags.Static);
+            var table = field?.GetValue(null);
+            if (table == null)
+            {
+                MinigameRegistration = "skipped: minigame_ids not initialized";
+                return;
+            }
+
+            var tableType = table.GetType();
+            var tryGet = tableType.GetMethods().FirstOrDefault(m =>
+                m.Name == "TryGet" && m.GetParameters().Length == 2 && m.GetParameters()[0].ParameterType == typeof(Type));
+            var add = tableType.GetMethod("Add", new[] { typeof(Type), typeof(byte) });
+            var forward = tableType.GetField("_forward", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(table) as IDictionary;
+            if (tryGet == null || add == null || forward == null)
+            {
+                MinigameRegistration = "skipped: unexpected TwoWayDictionary shape";
+                return;
+            }
+
+            int next = 0;
+            foreach (DictionaryEntry e in forward)
+                if (e.Value is byte b && b + 1 > next) next = b + 1;
+
+            var ours = typeof(TogetherCompat).Assembly.GetTypes()
+                .Where(t => t.IsClass && !t.IsAbstract && typeof(Minigame).IsAssignableFrom(t))
+                .OrderBy(t => t.FullName, StringComparer.Ordinal)
+                .ToList();
+
+            foreach (var type in ours)
+            {
+                var args = new object?[] { type, null };
+                if ((bool)tryGet.Invoke(table, args)!) continue;
+                // 255 是 Together 的「无小游戏」哨兵值（ScavPlayer.minigame_current_type == byte.MaxValue）。
+                if (next >= byte.MaxValue)
+                {
+                    MinigameRegistration = $"partial: id space exhausted at {type.Name}";
+                    return;
+                }
+                add.Invoke(table, new object[] { type, (byte)next });
+                Plugin.Log.LogInfo($"[TogetherCompat] registered minigame '{type.Name}' as id {next}.");
+                next++;
+                RegisteredMinigames++;
+            }
+            MinigameRegistration = "";
+        }
+        catch (Exception ex)
+        {
+            MinigameRegistration = "failed: " + ex.Message;
+            Plugin.Log.LogWarning($"[TogetherCompat] minigame registration failed: {ex}");
+        }
     }
 
     public static IEnumerable<string> DescribeForReport()
@@ -87,6 +166,8 @@ internal static class TogetherCompat
         yield return $"together    : version={VersionText} expected={ExpectedVersion} match={VersionMatches}";
         yield return $"together api: players={PlayerLookupReady} healer={HealerLookupReady} healthPush={HealthPushReady} " +
                      $"useItemHook={ServerRequestUseItem != null} relayHook={ClientRequestUseItemRelay != null}";
+        yield return $"together minigames: registered={RegisteredMinigames} " +
+                     (string.IsNullOrEmpty(MinigameRegistration) ? "ok" : MinigameRegistration);
     }
 
     /// <summary>最近一次肢体用物品的施救者（Together 在主机执行 ForceApplyWoundItem 前写入）。</summary>

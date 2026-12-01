@@ -86,80 +86,13 @@ public static class CmsKitItemSystem
     /// 肢体使用 — 自动检测肢体状态，触发对应的原版 minigame。
     /// </summary>
     [MedicalUse("cms", onLimb: true)]
-    private static void CmsLimbAction(Limb limb, Item item)
-    {
-        try
-        {
-            if (limb.dismembered)
-            {
-                PlayerCamera.main?.DoAlert(I18n.Tr("cms.alert.dismembered"), true);
-                return;
-            }
-
-            bool mp = ProsthesisInstallBridge.IsMultiplayerRunning();
-            var cur = MinigameBase.main != null ? MinigameBase.main.currentMinigame : null;
-            Plugin.Log.LogInfo($"[CMS] LimbAction abdomen={limb.isAbdomen} dismembered={limb.dismembered} mp={mp} authority={MedicalExecution.IsAuthority} currentMinigame={(cur != null ? cur.GetType().Name : "none")}");
-
-            // v0.5.x：移除旧的 "mp && !localHealer" 守卫。它依赖 Together 私有字段
-            // 反射（last_wounditem_user），在 5.5.5 下客户端恒为 False，客户端因此
-            // 完全打不开手术菜单。新架构是「主机唯一权威 + 客户端发意图」，菜单在
-            // 调用端打开，结算统一由 MedicalSync 交给主机，不再用该反射开关去重。
-            if (MinigameBase.main == null)
-            {
-                Plugin.Log.LogWarning("[CMS] MinigameBase.main is null; cannot open surgery menu.");
-                return;
-            }
-
-            try
-            {
-                MinigameBase.main.StartMinigame(new SurgeryMenuMinigame(limb, item, true), item);
-            }
-            catch (System.Collections.Generic.KeyNotFoundException ex)
-            {
-                // 根因：Together 5.5.5 的 MinigameMPManager.GetMinigameTypeId(Type)
-                // 用 TwoWayDictionary<Type,byte> 索引自定义 Minigame 类型（Awake 时
-                // 生成类型快照），未列入快照的类型会抛 KeyNotFound；此时 UI 其实
-                // 已由 Start() 创建，因此按「已创建」兜底而不是当作失败。
-                // Start() 已执行且 currentMinigame 已设置，UI 实际已创建，不应视为失败。
-                Plugin.Log.LogWarning($"[CMS] StartMinigame KeyNotFound (menu already created): {ex}");
-                if (MinigameBase.main.currentMinigame == null) throw;
-            }
-            var now = MinigameBase.main.currentMinigame;
-            Plugin.Log.LogInfo($"[CMS] StartMinigame -> currentMinigame={(now != null ? now.GetType().Name : "none")}");
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[CMS] Failed to open surgery menu: {ex}");
-        }
-    }
+    private static void CmsLimbAction(Limb limb, Item item) =>
+        Runtime.Interaction.SurgeryFlow.OpenMenu(limb, item, isCms: true, "CMS", "cms.alert.dismembered");
 
     /// <summary>径向菜单"使用"：对当前选中的肢体（没有就腹部）开手术菜单。</summary>
     [MedicalUse("cms")]
-    private static void CmsUseAction(Body body, Item item)
-    {
-        try
-        {
-            var limb = PlayerCamera.main != null ? PlayerCamera.main.selectedLimb : null;
-            if (limb == null || limb.body != body || limb.dismembered)
-            {
-                limb = null;
-                if (body != null && body.limbs != null)
-                {
-                    foreach (var l in body.limbs)
-                    {
-                        if (l != null && l.isAbdomen) { limb = l; break; }
-                    }
-                }
-            }
-            if (limb == null) return;
-            Plugin.Log.LogInfo($"[CMS] useAction -> {limb.fullName} abdomen={limb.isAbdomen}");
-            CmsLimbAction(limb, item);
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[CMS] useAction failed: {ex.Message}");
-        }
-    }
+    private static void CmsUseAction(Body body, Item item) =>
+        Runtime.Interaction.SurgeryFlow.OpenMenuFromBodyUse(body, item, isCms: true, "CMS", "cms.alert.dismembered");
 
     #region Icon
 
