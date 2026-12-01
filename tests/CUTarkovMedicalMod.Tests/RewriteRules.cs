@@ -179,6 +179,27 @@ internal static class RewriteRules
             Check.Contains(rep, "OrganMath.IsDefault(state.Organs)", "non-default organ state is sent every second");
         });
 
+        runner.Add("r3: 假肢安装按回调角色分派：小游戏只在施救者本机开，木质假肢只在主机装一次", () =>
+        {
+            var s = SourceIndex.CodeOnly(src.Read("Framework/ProsthesisInstallBridge.cs"));
+            Check.Contains(s, "MedicalInvocation.Resolve()");
+            Check.Contains(s, "HealerIsLocalForLimbUse(role)");
+            Check.Matches(s, @"if \(!healerLocal\) return;", "no minigame unless the healer is local");
+            Check.Matches(s, @"if \(!simulate\) return;", "peg limb is attached only where values change");
+            Check.DoesNotContain(s, "RequestInstall(limb, WoodId)", "client must not also request a peg limb install");
+        });
+
+        runner.Add("r3: 联机请求按 pid 定位玩家只走 TogetherCompat", () =>
+        {
+            Check.False(src.All.Any(kv => kv.Key == "Framework/EffectBackup.cs"), "EffectBackup facade removed");
+            foreach (var kv in src.All)
+            {
+                var code = SourceIndex.CodeOnly(kv.Value);
+                Check.DoesNotContain(code, "EffectBackup.", kv.Key);
+                Check.DoesNotContain(code, "EffectSyncNetwork.", kv.Key);
+            }
+        });
+
         runner.Add("i18n: 已迁移效果引用的所有文案 key 在中英文语言文件里都存在", () =>
         {
             var root = RepoLayout.FindRoot();

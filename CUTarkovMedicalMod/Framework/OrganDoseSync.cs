@@ -61,7 +61,7 @@ internal static class OrganDoseSync
             var route = (OrganRoute)Mathf.Clamp(payload.Value<int?>("route") ?? (int)OrganRoute.Oral, 0, 2);
             var amountMl = payload.Value<float?>("ml") ?? 0f;
 
-            var body = EffectSyncNetwork.FindBodyByPid(pid!);
+            var body = Runtime.Compat.TogetherCompat.BodyOf(pid!);
             if (body == null) return new JObject();
 
             OrganBurdenRules.ApplyAuthoritative(body, key, route, amountMl);
@@ -74,18 +74,5 @@ internal static class OrganDoseSync
     }
 
     /// <summary>按真正被给药的 body 反查 pid，与 OrganRepairSync 同范式。</summary>
-    private static string? GetPidForBody(Body body)
-    {
-        try
-        {
-            var dict = EffectBackup.GetBodyToPlayerDict();
-            if (dict.TryGetValue(body, out var player) && player != null)
-                return EffectBackup.InvokeGetPersistentId(player);
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[OrganDoseSync] pid lookup failed: {ex.Message}");
-        }
-        return null;
-    }
+    private static string? GetPidForBody(Body body) => Runtime.Compat.TogetherCompat.PidOf(body);
 }

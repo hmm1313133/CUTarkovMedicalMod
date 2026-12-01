@@ -128,7 +128,7 @@ internal static class LimbProcedureSync
 
             var body = string.IsNullOrEmpty(pid)
                 ? null
-                : EffectSyncNetwork.FindBodyByPid(pid!);
+                : Runtime.Compat.TogetherCompat.BodyOf(pid!);
             if (body == null || body.limbs == null || limbIndex >= body.limbs.Length) return new JObject();
 
             var limb = body.limbs[limbIndex];
@@ -150,20 +150,7 @@ internal static class LimbProcedureSync
         return new JObject();
     }
 
-    private static string? PidOf(Body body)
-    {
-        try
-        {
-            var dict = EffectBackup.GetBodyToPlayerDict();
-            if (dict.TryGetValue(body, out var player) && player != null)
-                return EffectBackup.InvokeGetPersistentId(player);
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[LimbProc] pid lookup failed: {ex.Message}");
-        }
-        return null;
-    }
+    private static string? PidOf(Body body) => Runtime.Compat.TogetherCompat.PidOf(body);
 
     private static void ApplyLocal(Limb limb, string op, bool isCms)
     {

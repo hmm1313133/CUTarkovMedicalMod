@@ -75,7 +75,7 @@ internal static class OrganRepairSync
 
             var body = string.IsNullOrEmpty(pid)
                 ? null
-                : EffectSyncNetwork.FindBodyByPid(pid!);
+                : Runtime.Compat.TogetherCompat.BodyOf(pid!);
             if (body == null || body.limbs == null || limbIndex >= body.limbs.Length) return new JObject();
 
             var limb = body.limbs[limbIndex];
@@ -125,18 +125,5 @@ internal static class OrganRepairSync
         return new JObject();
     }
 
-    private static string? GetPidForBody(Body body)
-    {
-        try
-        {
-            var dict = EffectBackup.GetBodyToPlayerDict();
-            if (dict.TryGetValue(body, out var plr))
-                return EffectBackup.InvokeGetPersistentId(plr);
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[OrganRepairSync] pid lookup failed: {ex.Message}");
-        }
-        return null;
-    }
+    private static string? GetPidForBody(Body body) => Runtime.Compat.TogetherCompat.PidOf(body);
 }

@@ -133,7 +133,7 @@ internal static class SourceRules
             Check.DoesNotContain(s, "internal static bool IsLocalHealer()", "bad reflection helper must be gone");
             Check.DoesNotContain(s, "if (IsLocalHealer())", "wood guard");
             Check.DoesNotContain(s, "if (!IsLocalHealer())", "steel/peo guard");
-            Check.Contains(s, "MultiplayerApi.IsServer", "must use the single authority source");
+            Check.Contains(s, "MedicalInvocation.Resolve()", "must use the single role resolver");
         });
 
         runner.Add("cross-body: 假肢同步 pid 与 limbIndex 取自同一个 body", () =>

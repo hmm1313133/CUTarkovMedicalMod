@@ -432,7 +432,7 @@ public sealed class ProsthesisInstallMinigame : Minigame
         var item = Minigame.game.currentItem;
 
         // 多人客户端：把安装结果交给服务器，由服务器 AttachProsthetic 并同步。
-        if (ProsthesisInstallBridge.IsMultiplayerRunning() && !ProsthesisInstallBridge.IsMultiplayerServer())
+        if (!Core.MedicalExecution.IsAuthority)
         {
             ProsthesisInstallSync.RequestInstall(_limb, _itemId);
             if (item != null) UnityEngine.Object.Destroy(item.gameObject);
