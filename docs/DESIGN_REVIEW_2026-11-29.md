@@ -1,5 +1,10 @@
 # 设计复盘：从「打补丁」转向「四层收敛」
 
+> **2026-12-01 更新**：本文件的问题诊断仍可参考，但 P1–P4 方案已被
+> [ARCHITECTURE_V2.md](ARCHITECTURE_V2.md) 替代。核实反编译源码后发现，
+> 「改用 `CUCoreMinigames.TryStartDefinition` 可根治 KeyNotFound」与
+> 「`BodyStatus` 可自动存档」两条前提在联机下不成立。
+
 **触发**：用户指出前五轮都是「日志报一个、补一个」的 hotfix，要求先判断是代码 bug 还是设计问题，
 再制定系统性方案，并评估其他地方有没有同类问题。
 

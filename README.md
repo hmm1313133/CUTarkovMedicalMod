@@ -360,6 +360,11 @@ $env:DOTNET_ROOT = $d; $env:PATH = "$d;$env:PATH"
 给出状态 / 上下文 / 显示 / 定义四层收敛方案与 P0–P4 分期，并列出全库同类问题清单。
 该轮**未修改生产代码**，仅确立方案。
 
+2026-12-01 对架构做了重新评估：[docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md)。
+核实 Together / CUCoreLib 反编译源码后，上一版 P1–P4 的两条关键前提不成立，
+新方案改为按「输入 / 主机模拟 / 复制 / 本机表现」分层重写框架，并把物品效果改为数据定义、逐批迁移。
+该方案等待确认，尚未实施。
+
 ### 本地回归测试
 
 [tests/README.md](tests/README.md) 提供一套**离线可跑**的 net8.0 测试：零 NuGet 包、
