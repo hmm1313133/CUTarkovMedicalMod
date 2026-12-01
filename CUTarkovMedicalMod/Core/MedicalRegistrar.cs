@@ -145,11 +145,11 @@ public static class MedicalRegistrar
         // AI-2 / 金星 / 凡士林 / 急救包 / 夹板只有 [MedicalUse(..., onLimb:true)]，
         // 旧版 ConfigureSpawnedItem 也是把它们设成 usable=false, usableOnLimb=true。
         // CMS / Surv12 同时有 Body+Limb 两个入口，因此两者都为 true。
-        // v0.6：已迁到 EffectCatalog 的物品统一绑定 EffectItemUse，不再需要 [MedicalUse]。
+        // v0.6：已迁移的物品由 ItemUseTable 统一提供回调，不再需要 [MedicalUse]。
         var binding = uses.TryGetValue(spec.Id, out var b) ? b : null;
-        bool catalogItem = Effects.EffectCatalog.TryGetByItem(spec.Id, out _);
-        info.usable = catalogItem || binding?.Use != null;
-        info.usableOnLimb = binding?.Limb != null;
+        bool tableItem = Runtime.Invocation.ItemUseTable.TryResolve(spec.Id, out var tableUse, out var tableLimb);
+        info.usable = tableItem ? tableUse != null : binding?.Use != null;
+        info.usableOnLimb = tableItem ? tableLimb != null : binding?.Limb != null;
         info.usableWithLMB = false;
         info.destroyAtZeroCondition = spec.Use != MedicalUseKind.Container;
         info.wearable = spec.Wearable;
@@ -183,9 +183,10 @@ public static class MedicalRegistrar
             };
         }
 
-        if (catalogItem)
+        if (tableItem)
         {
-            info.useAction = Runtime.Invocation.EffectItemUse.Use;
+            if (tableUse != null) info.useAction = tableUse;
+            if (tableLimb != null) info.useLimbAction = tableLimb;
         }
         else if (binding != null)
         {

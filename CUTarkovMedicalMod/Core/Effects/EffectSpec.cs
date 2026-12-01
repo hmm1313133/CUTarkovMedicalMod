@@ -89,6 +89,10 @@ public enum OpKind
     /// 与 v0.5 Obdolbos 战斗兴奋一致（可多次叠加），不像 StimulantMultiplier 每帧覆盖。
     /// </summary>
     StackingSpeedBoost,
+    /// <summary>
+    /// 每帧对符合 Limbs 的每个肢体 Field = Lerp(v, v × B, A)（与帧率相关，v0.5 金星药膏止痛写法）。
+    /// </summary>
+    LimbFieldFrameLerp,
 }
 
 /// <summary>瞬时操作：注射、刷新、阶段进入、窗口打开或自然结束时执行一次。</summary>
@@ -136,6 +140,8 @@ public enum ActionKind
     RecordTemperatureBaseline,
     /// <summary>以概率 Amount 执行 Then（只在主机掷骰）。</summary>
     Chance,
+    /// <summary>对符合 Limbs 的每个肢体调用原版 SetDisinfect(Amount)：disinfectionTime = Max(当前, Amount)。</summary>
+    LimbDisinfect,
 }
 
 /// <summary>肢体过滤。所有过滤都跳过 null 与已断肢。</summary>
@@ -148,6 +154,8 @@ public enum LimbFilter
     Chest,
     /// <summary>isHead || isVital（与 v0.5 Obdolbos2 一致）。</summary>
     HeadOrVital,
+    /// <summary>只作用于被处置的那个肢体（<see cref="EffectSpec.PerLimb"/> 效果的实例肢体）。</summary>
+    Target,
 }
 
 /// <summary>与游戏 Skills.AddExp 的 stat 编号一致。</summary>
@@ -213,6 +221,15 @@ public sealed class OpSpec
     public OpSpec AliveOnly() { RequireAlive = true; return this; }
 
     /// <summary>
+    /// 从快照缩放的操作在窗口自然结束时把值精确设为 快照 × B（v0.5 布洛芬 / 利巴汀结束时的写法）。
+    /// 重新注射导致的撤销不触发。
+    /// </summary>
+    public bool SnapOnLeave;
+
+    /// <summary>链式设置 <see cref="SnapOnLeave"/>。</summary>
+    public OpSpec SnapAtEnd() { SnapOnLeave = true; return this; }
+
+    /// <summary>
     /// 软钳制：只阻止越过界限，不把已经越界的值拉回（例如「血容量低于 100 才补到 100」）。
     /// 默认是硬钳制（Mathf.Min / Mathf.Max），与大多数 v0.5 写法一致。
     /// </summary>
@@ -266,6 +283,8 @@ public sealed class OpSpec
     public static OpSpec Pacemaker(float heartRate) => new() { Kind = OpKind.Pacemaker, A = heartRate };
     public static OpSpec ClearForcedFibrillation() => new() { Kind = OpKind.ClearForcedFibrillation };
     public static OpSpec StackingSpeedBoost(float speed, float jump) => new() { Kind = OpKind.StackingSpeedBoost, A = speed, B = jump };
+    public static OpSpec LimbFieldFrameLerp(LimbFilter limbs, string field, float t, float ratio) =>
+        new() { Kind = OpKind.LimbFieldFrameLerp, Limbs = limbs, Field = field, A = t, B = ratio };
 }
 
 public sealed class ActionSpec
@@ -312,6 +331,8 @@ public sealed class ActionSpec
     public static ActionSpec RecordTemperatureBaseline() => new() { Kind = ActionKind.RecordTemperatureBaseline };
     public static ActionSpec Chance(float probability, params ActionSpec[] then) =>
         new() { Kind = ActionKind.Chance, Amount = probability, Then = new List<ActionSpec>(then) };
+    public static ActionSpec LimbDisinfect(LimbFilter limbs, float seconds) =>
+        new() { Kind = ActionKind.LimbDisinfect, Limbs = limbs, Amount = seconds };
 }
 
 /// <summary>buff 名称与描述的一组取值。描述行可带格式化参数（Args 以 key 索引）。</summary>
@@ -388,6 +409,29 @@ public sealed class EffectSpec
 
     /// <summary>效果存在期间让游戏显示「兴奋」状态（Body.onHardStimulants）。</summary>
     public bool Stimulated;
+
+    /// <summary>不显示 buff（v0.5 布洛芬、利巴汀、金星药膏、复合维生素都没有 buff 界面）。</summary>
+    public bool Hidden;
+
+    /// <summary>
+    /// 作用于被处置的肢体：每个肢体一个独立实例（key = Id@肢体下标），<see cref="LimbFilter.Target"/> 指向该肢体
+    /// （v0.5 金星药膏的控制器挂在肢体上）。
+    /// </summary>
+    public bool PerLimb;
+
+    /// <summary>
+    /// 物品使用时扣除的耐久；0 表示整个物品被消耗（一次性针剂）。大于 0 时只扣耐久，
+    /// 由原版 destroyAtZeroCondition 在耗尽时销毁（v0.5 复合维生素 1/6）。
+    /// </summary>
+    public float ConditionCost;
+
+    /// <summary>
+    /// 施救者本机播放的使用音效："injector" 为注射器音效（默认），空字符串不播放，
+    /// 其他值是 Framework/Assets 下的 wav 文件名（不含扩展名），在物品位置播放。
+    /// </summary>
+    public string UseSound = InjectorSound;
+
+    public const string InjectorSound = "injector";
 
     public List<PhaseSpec> Phases = new();
     public List<WindowSpec> Windows = new();

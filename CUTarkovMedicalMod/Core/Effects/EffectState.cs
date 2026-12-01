@@ -17,6 +17,9 @@ public sealed class EffectInstance
     /// <summary>抽中的随机结果序号（EffectSpec.Outcomes 下标）；-1 表示没有随机结果。</summary>
     public int Outcome = -1;
 
+    /// <summary>PerLimb 效果作用的肢体下标（Body.limbs）；-1 表示作用于整个 Body。</summary>
+    public int LimbIndex = -1;
+
     /// <summary>多来源管理器（免疫等）用的来源名：每个实例独立，叠加型效果之间互不覆盖。</summary>
     public string SourceKey => string.IsNullOrEmpty(Key) ? Id : Key;
 

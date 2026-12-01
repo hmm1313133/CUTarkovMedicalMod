@@ -19,8 +19,10 @@ public static class FieldSync
         "strokeAmount", "traumaAmount", "hearingLoss", "weightOffset", "fibrillationProgress",
         "brainGrowSickness", "consciousness", "internalBleeding", "hemothorax", "energy",
         "septicShock", "radiationSickness", "venomCurrent", "venomTotal", "bloodOxygen", "heartRate", "mindWipe",
-        // Limb
+        "clawHealth", "dirtyness",
+        // Limb（CharacterLimbHealthState.Apply）
         "muscleHealth", "skinHealth", "pain", "bleedAmount", "infectionAmount",
+        "boneHealTimer", "dislocationTimer", "disinfectionTime", "bandageSlowAmount", "splinted",
     };
 
     /// <summary>
@@ -28,7 +30,9 @@ public static class FieldSync
     /// </summary>
     public static readonly HashSet<string> NotHealthSynced = new(StringComparer.Ordinal)
     {
-        "miscShakeIntensity", "fibrillationForced", "clawHealth", "blockedBleeding",
+        "miscShakeIntensity", "fibrillationForced", "blockedBleeding",
+        // Limb
+        "skinHealAmount",
     };
 
     /// <summary>兼容 R0 的名称：本地派生字段（表现层写入）。</summary>

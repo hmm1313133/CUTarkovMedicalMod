@@ -347,6 +347,35 @@ CMS 与多功能工具的入口合并为 `SurgeryFlow.OpenMenu` / `OpenMenuFromB
 6. 客机对衰竭的主机做器官手术：菜单直接进入对应器官的修复，修复后双方看到完整度回到 65。
 7. 单机存档读档：器官负担与完整度保持不变。
 
+### R3 套件、手术与小游戏：第二部分完成，待双端日志
+
+急救包（Grizzly、IFAK、AFAK、Salewa）、夹板（铝夹板、Tigzresq）、手术工具（CMS、多功能工具）迁到数据定义
+`Core/Effects/ItemUseDefs.cs`，使用回调由 `Runtime/Invocation/ItemUseTable` 统一提供，删除 8 个 `*ItemSystem.cs`。
+注册器不再为这些物品扫描 `[MedicalUse]`。
+
+- 急救包（`Runtime/Interaction/KitFlows.Bandage`）：除旁观重放外的每个角色都调用 `StartMinigame`。
+  这一点与「只在施救者本机开界面」不同，原因是 Together 的 StartMinigame Prefix 在拦截之前先把 `OnUse` 回调
+  按物品同步 id 记下来，主机收到客户端的 DoBandageAction 时调用的就是这份回调；主机不调用的话，
+  客户端对队友包扎会被拒绝（`BandageMinigame_DoBandageAction_MultiplayerPatch.cs:42`）。主机屏幕不会因此打开小游戏。
+  每次回调的数值改动集中在 `FieldWrites.BandageStep`，逐项照搬 v0.5。
+- 夹板（`KitFlows.Splint`）：夹板组件与耐久只在主机 / 单机处理，客户端由 HealthSync 的 `has_splint` 看到夹板；
+  音效只在施救者本机播放（v0.5 两端都放）。不归还标记与额外骨折恢复两个补丁移到 `Runtime/Simulation/NoReturnSplintPatches.cs`。
+- 世界物品的贴图与碰撞箱由 CUCoreLib 在 `Item.Start` 统一设置（`ApplyCustomItemVisuals` → `ApplySpriteCollision`，
+  按透明像素裁剪），不再各自缩放贴图、重设碰撞箱、注入 moodle 图标、挂悬停补丁。
+
+**行为变化**：
+1. 夹板音效只有施救者听到；v0.5 主机为客户端执行时也会在主机播放一次。
+2. 物品名直接来自 CUCoreLib 的本地化注册，不再由悬停补丁覆盖（两者文案相同）。
+3. 世界物品贴图尺寸由 CUCoreLib 决定，不再按原预制体尺寸重新缩放。需要实机确认尺寸正常。
+
+**实机验证清单（R3 第二部分）**：
+1. 单机：4 种急救包对伤口包扎，止血、骨折、脱臼、消毒、阿片的变化与 v0.5 一致；Salewa 在胸部且体温低于 30℃ 时为卡其色并回升体温。
+2. 单机：两种夹板只能用于四肢；取下时不生成物品；耐久按 4 次 / 6 次用完。
+3. 联机：客机给主机（或另一个客机）包扎，主机日志没有 `Wtf is this bandage`，数值由主机下发；主机屏幕不出现小游戏。
+4. 联机：客机给队友上夹板，双方都能看到夹板贴图；只有施救者听到夹板音效。
+5. 联机：CMS、多功能工具的手术菜单仍只在施救者本机打开（同 R3 第一部分第 3、4 条）。
+6. 世界里生成的 8 种物品贴图尺寸正常、可以拾取。
+
 ## 六、风险
 
 | 风险 | 应对 |

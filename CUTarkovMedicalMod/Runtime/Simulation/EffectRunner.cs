@@ -27,6 +27,9 @@ public sealed class EffectRunner : MonoBehaviour
     /// </summary>
     private readonly HashSet<string> _registered = new(StringComparer.Ordinal);
 
+    /// <summary>当前正在处理的实例作用的肢体下标（<see cref="LimbFilter.Target"/> 用）；-1 表示没有目标肢体。</summary>
+    private int _targetLimb = -1;
+
     public static EffectRunner Ensure(Body body)
     {
         var runner = body.gameObject.GetComponent<EffectRunner>();
@@ -40,13 +43,16 @@ public sealed class EffectRunner : MonoBehaviour
     /// 执行 OnRefresh、OnRepeatApply、OnApply，从第一个阶段重新开始。
     /// 叠加型效果（Stacking）每次都新建一个独立实例；有随机结果的效果在新建时由主机掷骰。
     /// </summary>
-    public static void Apply(Body body, EffectSpec spec)
+    public static void Apply(Body body, EffectSpec spec, int limbIndex = -1)
     {
         if (body == null || spec == null) return;
         var state = body.GetStatus<MedicalBodyState>();
         var runner = Ensure(body);
+        if (!spec.PerLimb) limbIndex = -1;
+        runner._targetLimb = limbIndex;
+        var singleKey = spec.PerLimb ? $"{spec.Id}@{limbIndex}" : spec.Id;
 
-        if (!spec.Stacking && state.Effects.TryGetValue(spec.Id, out var existing) && !existing.Completed &&
+        if (!spec.Stacking && state.Effects.TryGetValue(singleKey, out var existing) && !existing.Completed &&
             EffectCatalog.TryResolve(existing, out var resolvedExisting))
         {
             runner.RevertAll(resolvedExisting, existing);
@@ -65,8 +71,8 @@ public sealed class EffectRunner : MonoBehaviour
         }
         else
         {
-            var key = spec.Stacking ? $"{spec.Id}#{state.NextInstanceId++}" : spec.Id;
-            var instance = new EffectInstance { Id = spec.Id, Key = key };
+            var key = spec.Stacking ? $"{spec.Id}#{state.NextInstanceId++}" : singleKey;
+            var instance = new EffectInstance { Id = spec.Id, Key = key, LimbIndex = limbIndex };
             if (spec.Outcomes.Count > 0)
             {
                 // 主机掷骰；结果写进实例状态，存档与复制都保留，读档不重抽。
@@ -116,6 +122,7 @@ public sealed class EffectRunner : MonoBehaviour
         {
             var instance = kv.Value;
             if (string.IsNullOrEmpty(instance.Key)) instance.Key = kv.Key;
+            _targetLimb = instance.LimbIndex;
             if (!EffectCatalog.TryResolve(instance, out var spec))
             {
                 (finished ??= new List<string>()).Add(kv.Key);
@@ -193,7 +200,11 @@ public sealed class EffectRunner : MonoBehaviour
             foreach (var key in leaving)
             {
                 var op = FindOp(spec, key);
-                if (op != null) Revert(spec, key, op, instance.Active[key], instance);
+                if (op != null)
+                {
+                    if (op.SnapOnLeave) SnapToEnd(key, op, instance.Active[key], instance);
+                    Revert(spec, key, op, instance.Active[key], instance);
+                }
                 instance.Active.Remove(key);
                 instance.Accumulators.Remove(key);
                 changed = true;
@@ -478,6 +489,14 @@ public sealed class EffectRunner : MonoBehaviour
                 FieldWrites.TrySet(_body, op.Field, Mathf.Lerp(baseline, op.A, Progress(spec, key, instance)));
                 break;
 
+            case OpKind.LimbFieldFrameLerp:
+                ForEachLimb(op.Limbs, (_, limb) =>
+                {
+                    if (FieldWrites.TryGetLimb(limb, op.Field, out var v))
+                        FieldWrites.TrySetLimb(limb, op.Field, Mathf.Lerp(v, v * op.B, op.A));
+                });
+                break;
+
             case OpKind.FieldTowards:
             {
                 if (!FieldWrites.TryGet(_body, op.Field, out var cur)) break;
@@ -525,6 +544,24 @@ public sealed class EffectRunner : MonoBehaviour
         else if (op.Kind == OpKind.ImmunityBonus)
             ImmunityBonusManager.AddBonus(_body, op.A, op.Interval > 0f ? Math.Min(op.Interval, remaining) : remaining, spec.Id);
         _registered.Add(spec.Id + "|" + key);
+    }
+
+    /// <summary>窗口自然结束：把从快照缩放的值精确设为 快照 × B（v0.5 布洛芬 / 利巴汀的收尾写法）。</summary>
+    private void SnapToEnd(string key, OpSpec op, float baseline, EffectInstance instance)
+    {
+        switch (op.Kind)
+        {
+            case OpKind.FieldScaleFromSnapshot:
+                FieldWrites.TrySet(_body, op.Field, baseline * op.B);
+                break;
+            case OpKind.LimbFieldScaleFromSnapshot:
+                ForEachLimb(op.Limbs, (i, limb) =>
+                {
+                    if (instance.Snapshots.TryGetValue(key + "|" + i, out var snap))
+                        FieldWrites.TrySetLimb(limb, op.Field, snap * op.B);
+                });
+                break;
+        }
     }
 
     private void Revert(EffectSpec spec, string key, OpSpec op, float baseline, EffectInstance instance)
@@ -684,6 +721,9 @@ public sealed class EffectRunner : MonoBehaviour
             case ActionKind.Chance:
                 if (UnityEngine.Random.value < a.Amount) RunActions(instance, a.Then);
                 break;
+            case ActionKind.LimbDisinfect:
+                ForEachLimb(a.Limbs, (_, limb) => FieldWrites.SetDisinfect(limb, a.Amount));
+                break;
         }
     }
 
@@ -693,6 +733,13 @@ public sealed class EffectRunner : MonoBehaviour
     {
         var limbs = _body.limbs;
         if (limbs == null) return;
+        if (filter == LimbFilter.Target)
+        {
+            if (_targetLimb < 0 || _targetLimb >= limbs.Length) return;
+            var target = limbs[_targetLimb];
+            if (target != null && !target.dismembered) action(_targetLimb, target);
+            return;
+        }
         if (filter == LimbFilter.Chest)
         {
             var chest = FieldWrites.ChestLimb(_body);

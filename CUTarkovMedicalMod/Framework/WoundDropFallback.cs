@@ -138,8 +138,8 @@ internal static class WoundDropFallbackPatch
     {
         string id = item.id;
         if (string.IsNullOrEmpty(id)) return false;
-        return id.Equals(CmsKitItemSystem.ItemKey, StringComparison.OrdinalIgnoreCase)
-            || id.Equals(MultiToolItemSystem.ItemKey, StringComparison.OrdinalIgnoreCase);
+        return id.Equals("cms", StringComparison.OrdinalIgnoreCase)
+            || id.Equals("multitool", StringComparison.OrdinalIgnoreCase);
     }
 }
 

@@ -128,18 +128,6 @@ public static class ConsoleSpawnPatch
             LibatineItemSystem.ConfigureSpawnedItem(item, request);
         else if (IbuprofenItemSystem.IsIbuprofenRequest(request))
             IbuprofenItemSystem.ConfigureSpawnedItem(item, request);
-        else if (GrizzlyKitItemSystem.IsGrizzlyKitRequest(request))
-            GrizzlyKitItemSystem.ConfigureSpawnedItem(item, request);
-        else if (AfakKitItemSystem.IsAfakKitRequest(request))
-            AfakKitItemSystem.ConfigureSpawnedItem(item, request);
-        else if (IfakKitItemSystem.IsIfakKitRequest(request))
-            IfakKitItemSystem.ConfigureSpawnedItem(item, request);
-        else if (SalewaKitItemSystem.IsSalewaKitRequest(request))
-            SalewaKitItemSystem.ConfigureSpawnedItem(item, request);
-        else if (MultiToolItemSystem.IsMultiToolRequest(request))
-            MultiToolItemSystem.ConfigureSpawnedItem(item, request);
-        else if (CmsKitItemSystem.IsCmsRequest(request))
-            CmsKitItemSystem.ConfigureSpawnedItem(item, request);
         else if (H2O2ItemSystem.IsH2O2Request(request))
             H2O2ItemSystem.ConfigureSpawnedItem(item, request);
         else if (MultivitaminItemSystem.IsMultivitaminRequest(request))

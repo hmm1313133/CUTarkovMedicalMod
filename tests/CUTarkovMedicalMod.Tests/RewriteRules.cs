@@ -119,8 +119,39 @@ internal static class RewriteRules
         runner.Add("migration: 注册器把已迁移物品统一绑定到新入口", () =>
         {
             var s = SourceIndex.CodeOnly(src.Read("Core/MedicalRegistrar.cs"));
-            Check.Contains(s, "EffectCatalog.TryGetByItem(spec.Id");
-            Check.Contains(s, "EffectItemUse.Use");
+            Check.Contains(s, "ItemUseTable.TryResolve(spec.Id");
+            var table = SourceIndex.CodeOnly(src.Read("Runtime/Invocation/ItemUseTable.cs"));
+            Check.Contains(table, "EffectCatalog.TryGetByItem(itemId");
+            Check.Contains(table, "EffectItemUse.Use");
+            Check.Contains(table, "ItemUseDefs.FindBandageKit(itemId)");
+            Check.Contains(table, "ItemUseDefs.FindSplint(itemId)");
+        });
+
+        runner.Add("migration: 已迁到 ItemUseTable 的物品不再残留旧的物品系统或 [MedicalUse]", () =>
+        {
+            var all = string.Join("\n", src.All.Select(kv => SourceIndex.CodeOnly(kv.Value)));
+            var ids = ItemUseDefs.BandageKits.Select(k => k.ItemId)
+                .Concat(ItemUseDefs.Splints.Select(s => s.ItemId))
+                .Concat(ItemUseDefs.SurgeryTools.Keys);
+            foreach (var id in ids)
+                Check.DoesNotMatch(all, $@"\[MedicalUse\(""{Regex.Escape(id)}""", $"old [MedicalUse] for '{id}'");
+            foreach (var name in new[] { "GrizzlyKit", "AfakKit", "IfakKit", "SalewaKit", "CmsKit", "MultiTool", "AluSplint", "Tigzresq" })
+            {
+                Check.False(src.Exists($"Framework/{name}ItemSystem.cs"), $"{name}ItemSystem.cs deleted");
+                Check.DoesNotContain(all, name + "ItemSystem", "no references to the deleted system");
+            }
+        });
+
+        runner.Add("r3: 急救包在每个非重放角色都开小游戏（Together 需要主机记下 OnUse 回调），数值只在回调里改", () =>
+        {
+            var s = SourceIndex.CodeOnly(src.Read("Runtime/Interaction/KitFlows.cs"));
+            var bandage = Method(s, "public static void Bandage(");
+            Check.Contains(bandage, "InvocationRole.Replay) return;");
+            Check.Contains(bandage, "FieldWrites.BandageStep(limb, item, kit, normalAngle, thermal)");
+            Check.DoesNotContain(bandage, "AppliesSimulation", "the host must also start the minigame to capture OnUse");
+            var splint = Method(s, "public static void Splint(");
+            Check.Contains(splint, "if (simulate) FieldWrites.AttachSplint(limb, def);");
+            Check.Contains(splint, "HealerIsLocalForLimbUse(role)", "only the healer hears the splint sound");
         });
 
         runner.Add("compat: Together 补丁目标解析失败时整类跳过而不是报错", () =>
@@ -256,6 +287,15 @@ internal static class RewriteRules
             Actions(spec.OnComplete);
         }
         return keys;
+    }
+
+    /// <summary>从方法签名到下一个同级 public/internal/private 成员之间的代码。</summary>
+    private static string Method(string code, string signature)
+    {
+        int start = code.IndexOf(signature, StringComparison.Ordinal);
+        if (start < 0) throw new InvalidOperationException("method not found: " + signature);
+        int next = Regex.Match(code.Substring(start + signature.Length), @"\n    (public|internal|private) ").Index;
+        return next > 0 ? code.Substring(start, signature.Length + next) : code.Substring(start);
     }
 
     private static System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string, string>> Under(SourceIndex src, string prefix)

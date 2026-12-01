@@ -221,10 +221,6 @@ public static class WorldContainerLootSpawner
             OrganSupportItems.Configure(item, itemKey);
         else if (InjectorBoxItemSystem.IsInjectorBoxRequest(req))
             InjectorBoxItemSystem.ConfigureSpawnedItem(item, req);
-        else if (AluSplintItemSystem.IsAluSplintRequest(req))
-            AluSplintItemSystem.ConfigureSpawnedItem(item, req);
-        else if (TigzresqItemSystem.IsTigzresqRequest(req))
-            TigzresqItemSystem.ConfigureSpawnedItem(item, req);
         // 药品
         else if (AI2ItemSystem.IsAi2Request(req))
             AI2ItemSystem.ConfigureSpawnedItem(item, req);
@@ -236,18 +232,6 @@ public static class WorldContainerLootSpawner
             LibatineItemSystem.ConfigureSpawnedItem(item, req);
         else if (IbuprofenItemSystem.IsIbuprofenRequest(req))
             IbuprofenItemSystem.ConfigureSpawnedItem(item, req);
-        else if (GrizzlyKitItemSystem.IsGrizzlyKitRequest(req))
-            GrizzlyKitItemSystem.ConfigureSpawnedItem(item, req);
-        else if (AfakKitItemSystem.IsAfakKitRequest(req))
-            AfakKitItemSystem.ConfigureSpawnedItem(item, req);
-        else if (IfakKitItemSystem.IsIfakKitRequest(req))
-            IfakKitItemSystem.ConfigureSpawnedItem(item, req);
-        else if (SalewaKitItemSystem.IsSalewaKitRequest(req))
-            SalewaKitItemSystem.ConfigureSpawnedItem(item, req);
-        else if (MultiToolItemSystem.IsMultiToolRequest(req))
-            MultiToolItemSystem.ConfigureSpawnedItem(item, req);
-        else if (CmsKitItemSystem.IsCmsRequest(req))
-            CmsKitItemSystem.ConfigureSpawnedItem(item, req);
         else if (H2O2ItemSystem.IsH2O2Request(req))
             H2O2ItemSystem.ConfigureSpawnedItem(item, req);
         else if (MultivitaminItemSystem.IsMultivitaminRequest(req))
@@ -334,14 +318,14 @@ public static class CorpseLootSpawner
         (VaselineItemSystem.ItemKey, 14),
         (LibatineItemSystem.ItemKey, 11),
         (IbuprofenItemSystem.ItemKey, 10),
-        (GrizzlyKitItemSystem.ItemKey, 4),
-        (AfakKitItemSystem.ItemKey, 6),
-        (IfakKitItemSystem.ItemKey, 10),
-        (SalewaKitItemSystem.ItemKey, 8),
-        (MultiToolItemSystem.ItemKey, 2),
-        (CmsKitItemSystem.ItemKey, 4),
-        (AluSplintItemSystem.ItemKey, 6),
-        (TigzresqItemSystem.ItemKey, 4),
+        ("grizzlykit", 4),
+        ("afak", 6),
+        ("ifak", 10),
+        ("salewa", 8),
+        ("multitool", 2),
+        ("cms", 4),
+        ("alusplint", 6),
+        ("tigzresq", 4),
         (H2O2ItemSystem.ItemKey, 8),
         (MultivitaminItemSystem.ItemKey, 10),
         (AquapepsItemSystem.ItemKey, 10),
@@ -469,22 +453,6 @@ public static class CorpseLootSpawner
             LibatineItemSystem.ConfigureSpawnedItem(item, req);
         else if (IbuprofenItemSystem.IsIbuprofenRequest(req))
             IbuprofenItemSystem.ConfigureSpawnedItem(item, req);
-        else if (GrizzlyKitItemSystem.IsGrizzlyKitRequest(req))
-            GrizzlyKitItemSystem.ConfigureSpawnedItem(item, req);
-        else if (AfakKitItemSystem.IsAfakKitRequest(req))
-            AfakKitItemSystem.ConfigureSpawnedItem(item, req);
-        else if (IfakKitItemSystem.IsIfakKitRequest(req))
-            IfakKitItemSystem.ConfigureSpawnedItem(item, req);
-        else if (SalewaKitItemSystem.IsSalewaKitRequest(req))
-            SalewaKitItemSystem.ConfigureSpawnedItem(item, req);
-        else if (MultiToolItemSystem.IsMultiToolRequest(req))
-            MultiToolItemSystem.ConfigureSpawnedItem(item, req);
-        else if (CmsKitItemSystem.IsCmsRequest(req))
-            CmsKitItemSystem.ConfigureSpawnedItem(item, req);
-        else if (AluSplintItemSystem.IsAluSplintRequest(req))
-            AluSplintItemSystem.ConfigureSpawnedItem(item, req);
-        else if (TigzresqItemSystem.IsTigzresqRequest(req))
-            TigzresqItemSystem.ConfigureSpawnedItem(item, req);
         else if (H2O2ItemSystem.IsH2O2Request(req))
             H2O2ItemSystem.ConfigureSpawnedItem(item, req);
         else if (MultivitaminItemSystem.IsMultivitaminRequest(req))

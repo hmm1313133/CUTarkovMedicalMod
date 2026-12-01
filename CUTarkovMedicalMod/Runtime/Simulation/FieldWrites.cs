@@ -242,6 +242,70 @@ internal static class FieldWrites
         return body.limbs != null && body.limbs.Length > 1 ? body.limbs[1] : null;
     }
 
+    // ---- 急救包、夹板（肢体字段；skinHealAmount 不在 HealthSync 里，其余都在 CharacterLimbHealthState 里）----
+
+    /// <summary>
+    /// 绷带小游戏的一次回调（原版每转 20° 调一次 OnUse(1/18)）。数值与 v0.5 各急救包回调逐项一致，
+    /// 系数为 0 的字段不写。thermal 由开始时的胸部 + 低体温判定决定（Salewa）。
+    /// </summary>
+    public static void BandageStep(Limb limb, Item item, BandageKitDef kit, float normalAngle, bool thermal)
+    {
+        var perf = normalAngle / kit.Divisor;
+        item.condition = Mathf.Max(0f, item.condition - perf);
+        if (kit.Bone > 0f) limb.boneHealTimer = Mathf.Max(0f, limb.boneHealTimer - perf * kit.Bone);
+        if (kit.Dislocation > 0f) limb.dislocationTimer = Mathf.Max(0f, limb.dislocationTimer - perf * kit.Dislocation);
+        if (kit.DisinfectPerAngle > 0f) limb.disinfectionTime += normalAngle * kit.DisinfectPerAngle;
+        if (kit.SkinHeal > 0f) limb.skinHealAmount += perf * kit.SkinHeal;
+        if (kit.SkinDirect > 0f) limb.skinHealth = Mathf.Min(100f, limb.skinHealth + perf * kit.SkinDirect);
+        if (kit.Muscle > 0f) limb.muscleHealth += perf * kit.Muscle;
+        if (kit.BleedReduce > 0f) limb.bleedAmount = Mathf.Max(0f, limb.bleedAmount - perf * kit.BleedReduce);
+        if (kit.BleedSlow > 0f) limb.bandageSlowAmount += perf * kit.BleedSlow;
+
+        var body = limb.body;
+        if (thermal && body != null)
+        {
+            var before = body.temperature;
+            body.temperature = Mathf.Min(kit.TempCap, before + normalAngle * kit.TempPerAngle);
+            if (body.temperature < before) body.temperature = before;
+        }
+        if (kit.DisinfectPerPerf > 0f) limb.disinfectionTime += perf * kit.DisinfectPerPerf;
+        if (kit.Opiate > 0f && body != null) AddOpiate(body, perf * kit.Opiate);
+    }
+
+    /// <summary>"temperature"：Salewa 保温模式的开始判定。</summary>
+    public static float TemperatureOf(Body body) => body != null ? body.temperature : float.NaN;
+
+    /// <summary>
+    /// 挂不归还的夹板（"splinted" 由原版 SplintLimb 设置，随 HealthSync 的 has_splint 同步）。
+    /// 与 v0.5 一致：conditionLossMinute = 1 / 持续分钟，condition = 1。
+    /// </summary>
+    public static void AttachSplint(Limb limb, SplintDef def)
+    {
+        var splint = limb.gameObject.AddComponent<SplintLimb>();
+        splint.conditionLossMinute = 1f / def.DurationMinutes;
+        splint.condition = 1f;
+        splint.item = ItemUseDefs.NoReturnSplintMarker;
+    }
+
+    /// <summary>"splinted"。</summary>
+    public static void SetSplinted(Limb limb, bool value) => limb.splinted = value;
+
+    /// <summary>"boneHealTimer"：v0.5 不归还夹板每帧 boneHealTimer −= boneHealSpeed × dt × 0.5（只在 &gt; 0 时）。</summary>
+    public static void ExtraBoneHeal(Limb limb, float scaledDt)
+    {
+        if (limb.boneHealTimer > 0f) limb.boneHealTimer -= Limb.boneHealSpeed * scaledDt;
+    }
+
+    /// <summary>"disinfectionTime"：原版 SetDisinfect = Max(当前, seconds)。</summary>
+    public static void SetDisinfect(Limb limb, float seconds) => limb.SetDisinfect(seconds);
+
+    /// <summary>消耗物品耐久；snapBelow &gt; 0 时把残余的极小值归零（v0.5 双氧水，保证 destroyAtZeroCondition 触发）。</summary>
+    public static void ConsumeCondition(Item item, float cost, float snapBelow = 0f)
+    {
+        item.condition = Mathf.Max(0f, item.condition - cost);
+        if (snapBelow > 0f && item.condition < snapBelow) item.condition = 0f;
+    }
+
     // ---- HealthSync 不覆盖的字段：每台机器由表现层根据复制来的状态在本地写 ----
 
     /// <summary>颤抖（"miscShakeIntensity"）：原版每帧会衰减，这里只保证不低于目标值。</summary>

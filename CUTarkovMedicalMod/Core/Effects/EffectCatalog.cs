@@ -95,6 +95,10 @@ public static class EffectCatalog
             Stacking = baseSpec.Stacking,
             UseCooldown = baseSpec.UseCooldown,
             Stimulated = baseSpec.Stimulated,
+            Hidden = baseSpec.Hidden,
+            PerLimb = baseSpec.PerLimb,
+            ConditionCost = baseSpec.ConditionCost,
+            UseSound = baseSpec.UseSound,
             Display = baseSpec.Display,
             RepeatDisplay = baseSpec.RepeatDisplay,
         };

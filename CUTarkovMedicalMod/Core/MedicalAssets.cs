@@ -43,6 +43,34 @@ public static class MedicalAssets
         }
     }
 
+    /// <summary>
+    /// 按固定 PPU 加载的贴图（肢体上的夹板贴图、buff 图标等），不做图标尺寸归一化。
+    /// 统一走 CUCoreLib AssetLoader 缓存，取代各物品文件里的 File.ReadAllBytes + Sprite.Create。
+    /// </summary>
+    public static Sprite? GetSprite(string fileName, float ppu)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return null;
+        var id = $"cutarkovmedical.sprite.{fileName}@{ppu}";
+        var cached = AssetLoader.GetCachedSprite(id);
+        if (cached != null) return cached;
+        try
+        {
+            var sprite = AssetLoader.LoadSpriteFromPluginFolder(_plugin, "Framework/Assets/" + fileName, ppu);
+            if (sprite != null)
+            {
+                sprite.name = "cutarkovmedical-" + Path.GetFileNameWithoutExtension(fileName);
+                AssetLoader.CacheSprite(id, sprite);
+            }
+            else Plugin.Log.LogWarning($"[MedicalAssets] failed to load sprite '{fileName}'.");
+            return sprite;
+        }
+        catch (System.Exception ex)
+        {
+            Plugin.Log.LogWarning($"[MedicalAssets] sprite '{fileName}' threw: {ex.Message}");
+            return null;
+        }
+    }
+
     /// <summary>按 PNG 宽高反算 PPU，使不同像素尺寸的图标在世界里大小一致。</summary>
     private static float ResolveIconPpu(string fileName)
     {

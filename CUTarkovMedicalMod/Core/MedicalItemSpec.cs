@@ -167,20 +167,20 @@ public static class MedicalItems
         Liquid("libatine",    "libatine.png",      typeof(LibatineItemSystem),   LibatineItemSystem.LiquidId,    2f, 7, effect: "libatine");
 
         // 绷带 / 急救包 / 手术工具 / 药品（bruisekit 系）。
-        Kit("grizzlykit",  "grizzlykit_icon.png", typeof(GrizzlyKitItemSystem), 3.25f, MedicalUseKind.Minigame, 5, 20);
-        Kit("afak",        "afak_icon.png",       typeof(AfakKitItemSystem),    2.5f,  MedicalUseKind.Minigame, 5, 18);
-        Kit("ifak",        "ifak_icon.png",       typeof(IfakKitItemSystem),    2.5f,  MedicalUseKind.Minigame, 5, 16);
-        Kit("salewa",      "salewa_icon.png",     typeof(SalewaKitItemSystem),  1.25f, MedicalUseKind.Minigame, 5, 14);
-        Kit("cms",         "cms.png",             typeof(CmsKitItemSystem),     2.5f,  MedicalUseKind.Minigame, 6, 30);
-        Kit("multitool",   "multitool.png",       typeof(MultiToolItemSystem),  3.5f,  MedicalUseKind.Minigame, 6, 40);
+        Kit("grizzlykit",  "grizzlykit_icon.png", null, 3.25f, MedicalUseKind.Minigame, 5, 20);
+        Kit("afak",        "afak_icon.png",       null,    2.5f,  MedicalUseKind.Minigame, 5, 18);
+        Kit("ifak",        "ifak_icon.png",       null,    2.5f,  MedicalUseKind.Minigame, 5, 16);
+        Kit("salewa",      "salewa_icon.png",     null,  1.25f, MedicalUseKind.Minigame, 5, 14);
+        Kit("cms",         "cms.png",             null,     2.5f,  MedicalUseKind.Minigame, 6, 30);
+        Kit("multitool",   "multitool.png",       null,  3.5f,  MedicalUseKind.Minigame, 6, 40);
         Kit("h2o2",        "h2o2.png",            typeof(H2O2ItemSystem),       1.04f, MedicalUseKind.ApplyToLimb, 8, 8);
         Kit("multivitamin","multivitamin.png",    typeof(MultivitaminItemSystem),1f,   MedicalUseKind.Instant, 8, 10);
         Kit("aquapeps",    "aquapeps.png",        typeof(AquapepsItemSystem),   2.5f,  MedicalUseKind.None, 4, 8, recipe: "aquapeps_water");
         Kit("injectorbox", "injectorbox.png",     typeof(InjectorBoxItemSystem),1f,   MedicalUseKind.Container, 10, 24, recipe: "injectorbox");
 
         // 夹板。
-        Splint("alusplint", "AluSplint.png", typeof(AluSplintItemSystem), 4, 10);
-        Splint("tigzresq",  "Tigzresq.png",  typeof(TigzresqItemSystem),  5, 14);
+        Splint("alusplint", "AluSplint.png", null, 4, 10);
+        Splint("tigzresq",  "Tigzresq.png",  null,  5, 14);
 
         // 器官支持/手术物品（由 OrganSupportItems 走官方 ItemRegistry 注册）。
         Organ("hepatic_support", false);
@@ -213,7 +213,7 @@ public static class MedicalItems
         value: 12, recognition: recognition, pools: DropPool.MedicalCrate | DropPool.FoodCrate,
         spawn: 0.5f);
 
-    private static MedicalItemSpec Kit(string id, string icon, Type type, float iconScale,
+    private static MedicalItemSpec Kit(string id, string icon, Type? type, float iconScale,
         MedicalUseKind use, int recognition, int value, string? effect = null, string? recipe = null) => New(
         id, MedicalPrefab.Bruisekit, 0f, null, icon, iconScale, type, use,
         effect, tags: Tags(use == MedicalUseKind.Minigame
@@ -225,7 +225,7 @@ public static class MedicalItems
         wearable: use == MedicalUseKind.Container,
         containerId: use == MedicalUseKind.Container ? id : null);
 
-    private static MedicalItemSpec Splint(string id, string icon, Type type, int recognition, int value) => New(
+    private static MedicalItemSpec Splint(string id, string icon, Type? type, int recognition, int value) => New(
         id, MedicalPrefab.Splint, 0f, null, icon, 2.5f, type, MedicalUseKind.Splint,
         null, tags: Tags("medicine,medical,splint,combine,craft"),
         value: value, recognition: recognition, pools: DropPool.MedicalCrate, spawn: 0.4f);

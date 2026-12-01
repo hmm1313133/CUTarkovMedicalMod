@@ -116,13 +116,17 @@ internal static class SourceRules
 
         runner.Add("cross-body: 手术包入口不再有 localHealer 守卫，统一走 SurgeryFlow", () =>
         {
-            foreach (var f in new[] { "Framework/CmsKitItemSystem.cs", "Framework/MultiToolItemSystem.cs" })
+            // v0.6：CMS / 多功能工具的物品文件已删除，回调由 ItemUseTable 统一指向 SurgeryFlow。
+            Check.False(src.Exists("Framework/CmsKitItemSystem.cs"), "CMS item system removed");
+            Check.False(src.Exists("Framework/MultiToolItemSystem.cs"), "MultiTool item system removed");
+            var table = SourceIndex.CodeOnly(src.Read("Runtime/Invocation/ItemUseTable.cs"));
+            Check.Contains(table, "SurgeryFlow.OpenMenu(");
+            Check.Contains(table, "SurgeryFlow.OpenMenuFromBodyUse(");
+            foreach (var kv in src.All)
             {
-                var s = src.Read(f);
-                Check.DoesNotContain(s, "skip surgery menu", f);
-                Check.DoesNotContain(s, "if (mp && !localHealer)", f);
-                Check.DoesNotContain(s, "ProsthesisInstallBridge.IsLocalHealer()", f);
-                Check.Contains(s, "SurgeryFlow.OpenMenu(", f);
+                var code = SourceIndex.CodeOnly(kv.Value);
+                Check.DoesNotContain(code, "skip surgery menu", kv.Key);
+                Check.DoesNotContain(code, "if (mp && !localHealer)", kv.Key);
             }
             Check.Contains(src.Read("Runtime/Interaction/SurgeryFlow.cs"), "StartMinigame(new SurgeryMenuMinigame");
         });
