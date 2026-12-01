@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using CUCoreLib.Helpers;
 using CUTarkovMedicalMod.Core;
 using CUTarkovMedicalMod.Core.Effects;
@@ -20,12 +19,13 @@ public sealed class EffectRunner : MonoBehaviour
 
     private Body _body = null!;
     private float _noteAccumulator;
+    private bool _hadEffects;
 
     /// <summary>
-    /// 已向耐力上限多来源管理器登记过的效果（运行时，不存档）。该管理器是静态表且按
-    /// Time.time 过期，读档后为空；Maintain 发现未登记时会重新登记剩余时长。
+    /// 已向多来源管理器（耐力上限 / 耐力恢复）登记过的 "效果id|op" （运行时，不存档）。
+    /// 这些管理器是静态表并按 Time.time 过期，读档后为空；维持时发现未登记会重新登记剩余时长。
     /// </summary>
-    private readonly HashSet<string> _capRegistered = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _registered = new(StringComparer.Ordinal);
 
     public static EffectRunner Ensure(Body body)
     {
@@ -35,7 +35,10 @@ public sealed class EffectRunner : MonoBehaviour
         return runner;
     }
 
-    /// <summary>注射：效果不存在则新建；已存在则撤销生效中的操作、执行 OnRefresh，从头开始。</summary>
+    /// <summary>
+    /// 注射。效果不存在（或已结束）时新建并执行 OnFirstApply、OnApply；仍在进行时撤销生效中的操作、
+    /// 执行 OnRefresh、OnApply，从第一个阶段重新开始。
+    /// </summary>
     public static void Apply(Body body, EffectSpec spec)
     {
         if (body == null || spec == null) return;
@@ -45,18 +48,22 @@ public sealed class EffectRunner : MonoBehaviour
         if (state.Effects.TryGetValue(spec.Id, out var existing) && !existing.Completed)
         {
             runner.RevertAll(spec, existing);
-            RunActions(body, existing, spec.OnRefresh);
+            runner.RunActions(existing, spec.OnRefresh);
             existing.Phase = 0;
             existing.Elapsed = 0f;
             existing.Completed = false;
-            RunActions(body, existing, spec.OnApply);
+            existing.Accumulators.Clear();
+            existing.OpenedWindows.Clear();
+            existing.LimbLast.Clear();
+            runner.RunActions(existing, spec.OnApply);
             FieldWrites.Log($"[EffectRunner] '{spec.Id}' refreshed on {body.name}.");
         }
         else
         {
             var instance = new EffectInstance { Id = spec.Id };
             state.Effects[spec.Id] = instance;
-            RunActions(body, instance, spec.OnApply);
+            runner.RunActions(instance, spec.OnFirstApply);
+            runner.RunActions(instance, spec.OnApply);
             FieldWrites.Log($"[EffectRunner] '{spec.Id}' applied on {body.name}.");
         }
 
@@ -74,12 +81,19 @@ public sealed class EffectRunner : MonoBehaviour
     {
         if (_body == null || !MedicalExecution.IsAuthority) return;
         var state = _body.GetStatus<MedicalBodyState>();
-        if (state.Effects.Count == 0) return;
+        if (state.Effects.Count == 0)
+        {
+            // 最后一个效果移除后再写一次公式贡献（负重等），避免残留。
+            if (_hadEffects) { _hadEffects = false; MedicalFormula.Apply(_body); }
+            return;
+        }
+        _hadEffects = true;
 
         var dt = Time.deltaTime;
         bool changed = false;
         bool pushHealth = false;
         List<string>? finished = null;
+        var entered = new List<int>();
 
         _noteAccumulator += dt;
         bool tickNotes = _noteAccumulator >= NoteTick;
@@ -107,14 +121,14 @@ public sealed class EffectRunner : MonoBehaviour
                 continue;
             }
 
-            int phaseBefore = instance.Phase;
-            bool complete = EffectTimeline.Advance(spec, ref instance.Phase, ref instance.Elapsed, dt);
-            if (instance.Phase != phaseBefore) changed = true;
+            entered.Clear();
+            bool complete = EffectTimeline.Advance(spec, ref instance.Phase, ref instance.Elapsed, dt, entered);
+            if (entered.Count > 0) changed = true;
 
             if (complete)
             {
                 RevertAll(spec, instance);
-                RunActions(_body, instance, spec.OnComplete);
+                RunActions(instance, spec.OnComplete);
                 instance.Completed = true;
                 changed = true;
                 pushHealth = true;
@@ -123,7 +137,19 @@ public sealed class EffectRunner : MonoBehaviour
             }
 
             if (Reconcile(spec, instance)) { changed = true; pushHealth = true; }
-            Maintain(spec, instance);
+
+            foreach (var p in entered)
+                if (spec.Phases[p].OnEnter.Count > 0) { RunActions(instance, spec.Phases[p].OnEnter); pushHealth = true; }
+
+            foreach (var w in EffectTimeline.OpenWindows(spec, instance.Phase, instance.Elapsed))
+            {
+                if (instance.OpenedWindows.Contains(w.Id)) continue;
+                instance.OpenedWindows.Add(w.Id);
+                changed = true;
+                if (w.OnOpen.Count > 0) { RunActions(instance, w.OnOpen); pushHealth = true; }
+            }
+
+            Maintain(spec, instance, dt);
         }
 
         if (finished != null)
@@ -132,35 +158,45 @@ public sealed class EffectRunner : MonoBehaviour
             changed = true;
         }
 
+        MedicalFormula.Apply(_body);
         if (changed) state.Revision++;
         if (pushHealth) TogetherCompat.PushHealth(_body);
     }
+
+    // ------------------------------------------------------------------ 持续操作
 
     /// <summary>对比「应生效」与「已生效」：进入新操作、撤销离开的操作。返回是否有变化。</summary>
     private bool Reconcile(EffectSpec spec, EffectInstance instance)
     {
         var desired = EffectTimeline.ActiveOps(spec, instance.Phase, instance.Elapsed);
+        var desiredKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var d in desired) desiredKeys.Add(d.Key);
         bool changed = false;
 
-        foreach (var key in instance.Active.Keys.ToList())
-        {
-            if (desired.Any(d => d.Key == key)) continue;
-            var op = FindOp(spec, key);
-            if (op != null) Revert(spec, op, instance.Active[key]);
-            instance.Active.Remove(key);
-            changed = true;
-        }
+        List<string>? leaving = null;
+        foreach (var key in instance.Active.Keys)
+            if (!desiredKeys.Contains(key)) (leaving ??= new List<string>()).Add(key);
+        if (leaving != null)
+            foreach (var key in leaving)
+            {
+                var op = FindOp(spec, key);
+                if (op != null) Revert(spec, key, op, instance.Active[key], instance);
+                instance.Active.Remove(key);
+                instance.Accumulators.Remove(key);
+                changed = true;
+            }
 
         foreach (var d in desired)
         {
             if (instance.Active.ContainsKey(d.Key)) continue;
-            instance.Active[d.Key] = Enter(spec, instance, d.Value);
+            instance.Active[d.Key] = Enter(spec, d.Key, d.Value, instance);
+            instance.Accumulators[d.Key] = 0f;
             changed = true;
         }
         return changed;
     }
 
-    private float Enter(EffectSpec spec, EffectInstance instance, OpSpec op)
+    private float Enter(EffectSpec spec, string key, OpSpec op, EffectInstance instance)
     {
         switch (op.Kind)
         {
@@ -172,47 +208,189 @@ public sealed class EffectRunner : MonoBehaviour
             }
             case OpKind.StaminaCapBonus:
                 if (instance.StaminaBaseline <= 0f) instance.StaminaBaseline = FieldWrites.GetStamina(_body);
-                RegisterCap(spec, instance, op);
+                Register(spec, key, op, instance);
                 return 0f;
+            case OpKind.StaminaRecoveryBonus:
+                Register(spec, key, op, instance);
+                return 0f;
+            case OpKind.StaminaCapFixed:
+                return FieldWrites.GetStamina(_body);
             case OpKind.StimulantMultiplier:
                 FieldWrites.SetStimulantMultiplier(_body, op.A);
                 return 0f;
+            case OpKind.TemperatureDrift:
+                if (float.IsNaN(instance.TemperatureBaseline) &&
+                    FieldWrites.TryGet(_body, BodyField.Temperature, out var t))
+                    instance.TemperatureBaseline = t;
+                return 0f;
+            case OpKind.MuscleDamageReduction:
+                instance.LimbLast.Clear();
+                ForEachLimb(LimbFilter.All, (i, limb) => instance.LimbLast[i] = limb.muscleHealth);
+                return 0f;
             default:
-                // 管视、颤抖属于本机屏幕效果，由表现层根据复制来的状态处理。
+                // 管视、颤抖属于本机屏幕效果，由表现层根据复制来的状态处理；负重由公式汇总。
                 return 0f;
         }
     }
 
-    private void Maintain(EffectSpec spec, EffectInstance instance)
+    /// <summary>按定义顺序维持生效中的操作（例如先限制耐力上限，再加耐力恢复，与 v0.5 一致）。</summary>
+    private void Maintain(EffectSpec spec, EffectInstance instance, float dt)
     {
-        foreach (var key in instance.Active.Keys)
+        foreach (var d in EffectTimeline.ActiveOps(spec, instance.Phase, instance.Elapsed))
         {
-            var op = FindOp(spec, key);
-            if (op == null) continue;
-            switch (op.Kind)
+            if (!instance.Active.TryGetValue(d.Key, out var baseline)) continue;
+            var op = d.Value;
+            try
             {
-                case OpKind.StimulantMultiplier:
-                    FieldWrites.SetStimulantMultiplier(_body, op.A);
-                    break;
-                case OpKind.StaminaCapBonus:
-                    if (!_capRegistered.Contains(spec.Id)) RegisterCap(spec, instance, op);
-                    if (!StaminaCapBonusManager.IsTopSource(_body, spec.Id)) break;
-                    var stamina = FieldWrites.GetStamina(_body);
-                    if (stamina > instance.StaminaBaseline) instance.StaminaBaseline = stamina;
-                    var cap = instance.StaminaBaseline * (1f + op.A);
-                    if (stamina > cap) FieldWrites.SetStamina(_body, cap);
-                    break;
+                MaintainOne(spec, d.Key, op, baseline, instance, dt);
+            }
+            catch (Exception ex)
+            {
+                FieldWrites.Warn($"[EffectRunner] op {op.Kind} on '{spec.Id}' failed", ex);
             }
         }
     }
 
-    private void RegisterCap(EffectSpec spec, EffectInstance instance, OpSpec op)
+    private void MaintainOne(EffectSpec spec, string key, OpSpec op, float baseline, EffectInstance instance, float dt)
     {
-        StaminaCapBonusManager.AddBonus(_body, op.A, RemainingInCurrentPhase(spec, instance), spec.Id);
-        _capRegistered.Add(spec.Id);
+        switch (op.Kind)
+        {
+            case OpKind.StimulantMultiplier:
+                FieldWrites.SetStimulantMultiplier(_body, op.A);
+                break;
+
+            case OpKind.StaminaCapBonus:
+            {
+                if (!_registered.Contains(spec.Id + "|" + key)) Register(spec, key, op, instance);
+                if (!StaminaCapBonusManager.IsTopSource(_body, spec.Id)) break;
+                var stamina = FieldWrites.GetStamina(_body);
+                if (stamina > instance.StaminaBaseline) instance.StaminaBaseline = stamina;
+                var cap = instance.StaminaBaseline * (1f + op.A);
+                if (stamina > cap) FieldWrites.SetStamina(_body, cap);
+                break;
+            }
+
+            case OpKind.StaminaRecoveryBonus:
+                if (!_registered.Contains(spec.Id + "|" + key)) Register(spec, key, op, instance);
+                if (StaminaBonusManager.IsTopSource(_body, spec.Id))
+                    FieldWrites.SetStamina(_body, FieldWrites.GetStamina(_body) + FieldWrites.StaminaRecoveryRate(_body) * dt * op.A);
+                break;
+
+            case OpKind.StaminaCapFixed:
+            {
+                var cap = baseline * op.A;
+                if (FieldWrites.GetStamina(_body) > cap) FieldWrites.SetStamina(_body, cap);
+                break;
+            }
+
+            case OpKind.StaminaRecoveryPenalty:
+                FieldWrites.SetStamina(_body, FieldWrites.GetStamina(_body) - FieldWrites.StaminaRecoveryRate(_body) * dt * op.A);
+                break;
+
+            case OpKind.FieldRate:
+                if (FieldWrites.TryGet(_body, op.Field, out var rateValue))
+                    FieldWrites.TrySet(_body, op.Field, EffectTimeline.Clamp(rateValue + op.A * dt, op.Min, op.Max));
+                break;
+
+            case OpKind.FieldTick:
+            {
+                int n = Tick(instance, key, dt, op.Interval);
+                for (int i = 0; i < n; i++)
+                {
+                    if (!FieldWrites.TryGet(_body, op.Field, out var before)) break;
+                    FieldWrites.TrySet(_body, op.Field, Step(before, op));
+                }
+                break;
+            }
+
+            case OpKind.LimbFieldTick:
+            {
+                int n = Tick(instance, key, dt, op.Interval);
+                if (n == 0) break;
+                ForEachLimb(op.Limbs, (_, limb) =>
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (!FieldWrites.TryGetLimb(limb, op.Field, out var before)) return;
+                        FieldWrites.TrySetLimb(limb, op.Field, Step(before, op));
+                    }
+                });
+                break;
+            }
+
+            case OpKind.FieldCap:
+            {
+                if (op.Interval > 0f && Tick(instance, key, dt, op.Interval) == 0) break;
+                if (FieldWrites.TryGet(_body, op.Field, out var capValue) && capValue > op.A)
+                    FieldWrites.TrySet(_body, op.Field, op.A);
+                break;
+            }
+
+            case OpKind.FieldSet:
+                FieldWrites.TrySet(_body, op.Field, op.A);
+                break;
+
+            case OpKind.FieldEqualsPhaseRemaining:
+                FieldWrites.TrySet(_body, op.Field, EffectTimeline.PhaseRemaining(spec, instance.Phase, instance.Elapsed));
+                break;
+
+            case OpKind.TemperatureDrift:
+            {
+                if (float.IsNaN(instance.TemperatureBaseline)) break;
+                if (!FieldWrites.TryGet(_body, BodyField.Temperature, out var temp)) break;
+                var bound = instance.TemperatureBaseline + op.B;
+                var next = temp + op.A * dt;
+                FieldWrites.TrySet(_body, BodyField.Temperature, op.A < 0f ? Mathf.Max(bound, next) : Mathf.Min(bound, next));
+                break;
+            }
+
+            case OpKind.BlockBleeding:
+                FieldWrites.SetBlockedBleeding(_body, true);
+                break;
+
+            case OpKind.MuscleDamageReduction:
+                ForEachLimb(LimbFilter.All, (i, limb) =>
+                {
+                    var cur = limb.muscleHealth;
+                    if (!instance.LimbLast.TryGetValue(i, out var last)) { instance.LimbLast[i] = cur; return; }
+                    if (cur < last)
+                    {
+                        var reduced = cur + (last - cur) * op.A;
+                        FieldWrites.TrySetLimb(limb, BodyField.LimbMuscleHealth, reduced);
+                        instance.LimbLast[i] = reduced;
+                    }
+                    else if (cur > last)
+                    {
+                        instance.LimbLast[i] = cur;
+                    }
+                });
+                break;
+        }
     }
 
-    private void Revert(EffectSpec spec, OpSpec op, float baseline)
+    private static float Step(float before, OpSpec op)
+    {
+        var after = before + op.A;
+        return op.Soft ? EffectTimeline.SoftClamp(before, after, op.Min, op.Max) : EffectTimeline.Clamp(after, op.Min, op.Max);
+    }
+
+    private static int Tick(EffectInstance instance, string key, float dt, float interval)
+    {
+        instance.Accumulators.TryGetValue(key, out var acc);
+        int n = EffectTimeline.Ticks(ref acc, dt, interval <= 0f ? 1f : interval);
+        instance.Accumulators[key] = acc;
+        return n;
+    }
+
+    private void Register(EffectSpec spec, string key, OpSpec op, EffectInstance instance)
+    {
+        var remaining = Math.Max(0.1f, EffectTimeline.PhaseRemaining(spec, instance.Phase, instance.Elapsed));
+        if (op.Kind == OpKind.StaminaCapBonus) StaminaCapBonusManager.AddBonus(_body, op.A, remaining, spec.Id);
+        else if (op.Kind == OpKind.StaminaRecoveryBonus) StaminaBonusManager.AddBonus(_body, op.A, remaining, spec.Id);
+        _registered.Add(spec.Id + "|" + key);
+    }
+
+    private void Revert(EffectSpec spec, string key, OpSpec op, float baseline, EffectInstance instance)
     {
         switch (op.Kind)
         {
@@ -221,10 +399,20 @@ public sealed class EffectRunner : MonoBehaviour
                 break;
             case OpKind.StaminaCapBonus:
                 StaminaCapBonusManager.ClearBonus(_body, spec.Id);
-                _capRegistered.Remove(spec.Id);
+                _registered.Remove(spec.Id + "|" + key);
+                break;
+            case OpKind.StaminaRecoveryBonus:
+                StaminaBonusManager.ClearBonus(_body, spec.Id);
+                _registered.Remove(spec.Id + "|" + key);
                 break;
             case OpKind.StimulantMultiplier:
                 FieldWrites.SetStimulantMultiplier(_body, 0f);
+                break;
+            case OpKind.BlockBleeding:
+                FieldWrites.SetBlockedBleeding(_body, false);
+                break;
+            case OpKind.MuscleDamageReduction:
+                instance.LimbLast.Clear();
                 break;
         }
     }
@@ -234,29 +422,21 @@ public sealed class EffectRunner : MonoBehaviour
         foreach (var kv in instance.Active)
         {
             var op = FindOp(spec, kv.Key);
-            if (op != null) Revert(spec, op, kv.Value);
+            if (op != null) Revert(spec, kv.Key, op, kv.Value, instance);
         }
         instance.Active.Clear();
+        instance.Accumulators.Clear();
     }
 
-    private static void RunActions(Body body, EffectInstance instance, List<ActionSpec> actions)
+    // ------------------------------------------------------------------ 瞬时动作
+
+    private void RunActions(EffectInstance instance, List<ActionSpec> actions)
     {
         foreach (var a in actions)
         {
             try
             {
-                switch (a.Kind)
-                {
-                    case ActionKind.AddSickness:
-                        FieldWrites.AddSickness(body, a.Amount);
-                        break;
-                    case ActionKind.ReduceExp:
-                        FieldWrites.ReduceExp(body, a.Stat, a.Amount);
-                        break;
-                    case ActionKind.Note:
-                        instance.Notes.Add(new EffectNote { Key = a.Key, Args = a.Args, Negative = a.Negative });
-                        break;
-                }
+                RunAction(instance, a);
             }
             catch (Exception ex)
             {
@@ -265,8 +445,83 @@ public sealed class EffectRunner : MonoBehaviour
         }
     }
 
-    private static float RemainingInCurrentPhase(EffectSpec spec, EffectInstance instance) =>
-        Math.Max(0.1f, EffectTimeline.PhaseRemaining(spec, instance.Phase, instance.Elapsed));
+    private void RunAction(EffectInstance instance, ActionSpec a)
+    {
+        switch (a.Kind)
+        {
+            case ActionKind.AddSickness:
+                FieldWrites.AddSickness(_body, a.Amount);
+                break;
+            case ActionKind.ReduceExp:
+                FieldWrites.ReduceExp(_body, a.Stat, a.Amount);
+                break;
+            case ActionKind.Note:
+                instance.Notes.Add(new EffectNote { Key = a.Key, Args = a.Args, Negative = a.Negative });
+                break;
+            case ActionKind.AddField:
+                if (FieldWrites.TryGet(_body, a.Field, out var v))
+                    FieldWrites.TrySet(_body, a.Field, EffectTimeline.Clamp(v + a.Amount, a.Min, a.Max));
+                break;
+            case ActionKind.ScaleField:
+                if (FieldWrites.TryGet(_body, a.Field, out var s))
+                    FieldWrites.TrySet(_body, a.Field, s * a.Amount);
+                break;
+            case ActionKind.SetFlag:
+                FieldWrites.TrySetFlag(_body, a.Field, a.Flag);
+                break;
+            case ActionKind.AddOpiate:
+                FieldWrites.AddOpiate(_body, a.Amount);
+                break;
+            case ActionKind.CallEat:
+                FieldWrites.CallEat(_body, a.Amount);
+                break;
+            case ActionKind.CallDrink:
+                FieldWrites.CallDrink(_body, a.Amount);
+                break;
+            case ActionKind.StopAllBleeding:
+                FieldWrites.StopAllBleeding(_body);
+                break;
+            case ActionKind.AddFirstLimbField:
+            {
+                Limb? hit = null;
+                ForEachLimb(a.Limbs, (_, limb) => { if (hit == null) hit = limb; });
+                if (hit == null || !FieldWrites.TryGetLimb(hit, a.Field, out var lv)) break;
+                FieldWrites.TrySetLimb(hit, a.Field, EffectTimeline.Clamp(lv + a.Amount, a.Min, a.Max));
+                RunActions(instance, a.Then);
+                break;
+            }
+            case ActionKind.InjectLiquid:
+                FieldWrites.InjectLiquid(_body, a.Key, a.Amount);
+                break;
+            case ActionKind.RecordTemperatureBaseline:
+                if (FieldWrites.TryGet(_body, BodyField.Temperature, out var temp)) instance.TemperatureBaseline = temp;
+                break;
+            case ActionKind.Chance:
+                if (UnityEngine.Random.value < a.Amount) RunActions(instance, a.Then);
+                break;
+        }
+    }
+
+    // ------------------------------------------------------------------ 工具
+
+    private void ForEachLimb(LimbFilter filter, Action<int, Limb> action)
+    {
+        var limbs = _body.limbs;
+        if (limbs == null) return;
+        if (filter == LimbFilter.Chest)
+        {
+            var chest = FieldWrites.ChestLimb(_body);
+            if (chest != null && !chest.dismembered) action(Array.IndexOf(limbs, chest), chest);
+            return;
+        }
+        for (int i = 0; i < limbs.Length; i++)
+        {
+            var limb = limbs[i];
+            if (limb == null || limb.dismembered) continue;
+            if (filter == LimbFilter.VitalNonHead && !(limb.isVital && !limb.isHead)) continue;
+            action(i, limb);
+        }
+    }
 
     private static OpSpec? FindOp(EffectSpec spec, string key)
     {
@@ -279,8 +534,8 @@ public sealed class EffectRunner : MonoBehaviour
         }
         if (parts[0] == "w")
         {
-            foreach (var w in spec.Windows)
-                if (w.Id == parts[1]) return index >= 0 && index < w.Ops.Count ? w.Ops[index] : null;
+            var w = spec.FindWindow(parts[1]);
+            return w != null && index >= 0 && index < w.Ops.Count ? w.Ops[index] : null;
         }
         return null;
     }

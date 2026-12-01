@@ -108,12 +108,15 @@ internal static class EffectFrameworkTests
         });
 
         // ---------------------------------------------------------------- 字段同步分类
-        runner.Add("fieldsync: HealthSync 字段与本地派生字段不重叠", () =>
+        runner.Add("fieldsync: 同步字段与非同步字段不重叠，所有 BodyField 常量都已分类", () =>
         {
             foreach (var f in FieldSync.HealthSynced)
-                Check.False(FieldSync.LocallyDerived.Contains(f), $"'{f}' in both");
+                Check.False(FieldSync.NotHealthSynced.Contains(f), $"'{f}' in both");
             Check.True(FieldSync.IsClassified("miscShakeIntensity"), "tremor field");
-            Check.False(FieldSync.IsClassified("bloodVolume"), "unknown field");
+            Check.True(FieldSync.IsClassified("bloodVolume"), "health-synced field");
+            Check.False(FieldSync.IsClassified("notAField"), "unknown field");
+            foreach (var f in typeof(BodyField).GetFields())
+                Check.True(FieldSync.IsClassified((string)f.GetValue(null)!), $"BodyField.{f.Name} not classified");
         });
 
         // ---------------------------------------------------------------- 目录
@@ -161,14 +164,19 @@ internal static class EffectFrameworkTests
 
         runner.Add("parity sj6: buff 文案 key 与 v0.5 一致", () =>
         {
-            var d = Sj6Effect.Build().Display;
-            Check.Equal("sj6.buff", d.NameKey);
-            Check.Equal("sj6.buff_side", d.AltNameKey);
-            Check.Equal("side", d.AlternateWindow);
-            Check.True(d.PositiveKeys.SequenceEqual(new[] { "sj6.pos.0", "sj6.pos.1" }), "positive");
-            Check.True(d.AltPositiveKeys.SequenceEqual(new[] { "sj6.pos.0", "sj6.pos.1" }), "side keeps positive (v0.5 null passthrough)");
-            Check.True(d.AltNegativeKeys.SequenceEqual(new[] { "sj6.neg.0", "sj6.neg.1" }), "side negative");
+            var spec = Sj6Effect.Build();
+            var main = EffectTimeline.DisplayFor(spec, 1, 10f);
+            Check.Equal("sj6.buff", main.NameKey);
+            Check.True(main.PositiveKeys.SequenceEqual(new[] { "sj6.pos.0", "sj6.pos.1" }), "positive");
+            Check.Equal(0, main.NegativeKeys.Length, "no negatives before side window");
+
+            var side = EffectTimeline.DisplayFor(spec, 1, 650f);
+            Check.Equal("sj6.buff_side", side.NameKey);
+            Check.True(side.PositiveKeys.SequenceEqual(new[] { "sj6.pos.0", "sj6.pos.1" }), "side keeps positive (v0.5 null passthrough)");
+            Check.True(side.NegativeKeys.SequenceEqual(new[] { "sj6.neg.0", "sj6.neg.1" }), "side negative");
         });
+
+        R2Parity.Register(runner);
     }
 
     private static OpSpec Op(System.Collections.Generic.IEnumerable<OpSpec> ops, OpKind kind) => ops.Single(o => o.Kind == kind);

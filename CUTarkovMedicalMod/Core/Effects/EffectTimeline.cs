@@ -4,16 +4,16 @@ using System.Collections.Generic;
 namespace CUTarkovMedicalMod.Core.Effects;
 
 /// <summary>
-/// 效果时间线的纯计算：阶段推进、当前生效的持续操作、倒计时、时间窗。
+/// 效果时间线的纯计算：阶段推进、当前生效的持续操作、倒计时、时间窗与显示选择。
 /// 主机推进状态；每台机器的表现层用同一组函数从复制过来的状态推导画面。
 /// </summary>
 public static class EffectTimeline
 {
     /// <summary>
-    /// 推进 dt 秒。跨越阶段边界时把多出的时间带入下一个阶段。
+    /// 推进 dt 秒。跨越阶段边界时把多出的时间带入下一个阶段，并把进入过的阶段序号写进 entered。
     /// 返回 true 表示最后一个阶段已经结束（效果完成）。
     /// </summary>
-    public static bool Advance(EffectSpec spec, ref int phase, ref float elapsed, float dt)
+    public static bool Advance(EffectSpec spec, ref int phase, ref float elapsed, float dt, List<int>? entered = null)
     {
         if (spec.Phases.Count == 0) return true;
         if (phase < 0) phase = 0;
@@ -26,6 +26,7 @@ public static class EffectTimeline
             if (elapsed < duration) return false;
             elapsed -= duration;
             phase++;
+            if (phase < spec.Phases.Count) entered?.Add(phase);
         }
         phase = spec.Phases.Count;
         elapsed = 0f;
@@ -72,6 +73,31 @@ public static class EffectTimeline
         return result;
     }
 
+    /// <summary>当前打开的时间窗（按定义顺序）。</summary>
+    public static List<WindowSpec> OpenWindows(EffectSpec spec, int phase, float elapsed)
+    {
+        var result = new List<WindowSpec>();
+        var phaseId = PhaseId(spec, phase);
+        if (phaseId == null) return result;
+        foreach (var w in spec.Windows)
+            if (IsWindowOpen(w, phaseId, elapsed)) result.Add(w);
+        return result;
+    }
+
+    /// <summary>
+    /// 当前应显示的名称与描述：最后一个定义了 Display 的打开窗口 &gt; 当前阶段的 Display &gt; 效果默认显示。
+    /// </summary>
+    public static DisplayVariant DisplayFor(EffectSpec spec, int phase, float elapsed)
+    {
+        DisplayVariant? chosen = null;
+        foreach (var w in OpenWindows(spec, phase, elapsed))
+            if (w.Display != null) chosen = w.Display;
+        if (chosen != null) return chosen;
+        if (phase >= 0 && phase < spec.Phases.Count && spec.Phases[phase].Display != null)
+            return spec.Phases[phase].Display!;
+        return spec.Display;
+    }
+
     /// <summary>当前阶段剩余秒数。</summary>
     public static float PhaseRemaining(EffectSpec spec, int phase, float elapsed)
     {
@@ -80,19 +106,17 @@ public static class EffectTimeline
     }
 
     /// <summary>
-    /// buff 倒计时：当前阶段在 CountdownPhases 里时，为当前阶段剩余加上之后
-    /// 所有同样在 CountdownPhases 里的阶段时长；否则为 0。
+    /// buff 倒计时：当前阶段剩余，加上紧随其后、CountdownGroup 相同的阶段时长。
+    /// CountdownGroup 为空的阶段只计自身剩余。
     /// </summary>
     public static float CountdownRemaining(EffectSpec spec, int phase, float elapsed)
     {
-        var counted = spec.Display.CountdownPhases;
         if (phase < 0 || phase >= spec.Phases.Count) return 0f;
-        if (Array.IndexOf(counted, spec.Phases[phase].Id) < 0) return 0f;
-
         float total = PhaseRemaining(spec, phase, elapsed);
-        for (int i = phase + 1; i < spec.Phases.Count; i++)
-            if (Array.IndexOf(counted, spec.Phases[i].Id) >= 0)
-                total += Math.Max(0f, spec.Phases[i].Duration);
+        var group = spec.Phases[phase].CountdownGroup;
+        if (string.IsNullOrEmpty(group)) return total;
+        for (int i = phase + 1; i < spec.Phases.Count && spec.Phases[i].CountdownGroup == group; i++)
+            total += Math.Max(0f, spec.Phases[i].Duration);
         return total;
     }
 
@@ -103,5 +127,42 @@ public static class EffectTimeline
         int mins = (int)Math.Floor(seconds / 60f);
         int secs = (int)Math.Floor(seconds % 60f);
         return $"{mins}:{secs:D2}";
+    }
+
+    /// <summary>
+    /// 某个周期性操作在 [prev, prev+dt) 内应触发几次：累加器 acc 自己维护，满 interval 触发一次。
+    /// </summary>
+    public static int Ticks(ref float accumulator, float dt, float interval)
+    {
+        if (interval <= 0f || float.IsNaN(dt) || dt <= 0f) return 0;
+        accumulator += dt;
+        int n = 0;
+        while (accumulator >= interval)
+        {
+            accumulator -= interval;
+            n++;
+        }
+        return n;
+    }
+
+    /// <summary>硬钳制：NaN 表示不限制。</summary>
+    public static float Clamp(float value, float min, float max)
+    {
+        if (!float.IsNaN(min) && value < min) value = min;
+        if (!float.IsNaN(max) && value > max) value = max;
+        return value;
+    }
+
+    /// <summary>
+    /// 软钳制：只阻止本次变化越过界限，变化前已经越界的值保持不变
+    /// （例如血容量已高于 100 时补血不会把它压回 100）。
+    /// </summary>
+    public static float SoftClamp(float before, float after, float min, float max)
+    {
+        if (after > before && !float.IsNaN(max))
+            return before >= max ? before : Math.Min(after, max);
+        if (after < before && !float.IsNaN(min))
+            return before <= min ? before : Math.Max(after, min);
+        return after;
     }
 }

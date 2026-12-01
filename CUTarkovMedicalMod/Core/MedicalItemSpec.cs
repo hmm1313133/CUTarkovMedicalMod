@@ -136,25 +136,26 @@ public static class MedicalItems
     {
         // 一次性兴奋剂（21 种）与药品共用 syringe 预制体；capacity=0 由
         // CustomItemInfo.Syringe 表达，不再用 defaultContents 骗 ChooseTemplateId。
-        Stim("etg_c",        "etg.png",            typeof(EtgCItemSystem),          effect: "etg_c");
-        Stim("zagustin",     "zagustin.png",       typeof(ZagustinItemSystem),      effect: "zagustin");
-        Stim("cu_morphine",  "morphine.png",       typeof(MorphineItemSystem),      effect: "cu_morphine");
-        Stim("sj12",         "sj12.png",           typeof(SJ12ItemSystem),          effect: "sj12");
-        Stim("mule",         "mule.png",           typeof(MuleItemSystem),          effect: "mule");
-        Stim("propital",     "propital.png",       typeof(PropitalItemSystem),      effect: "propital");
-        Stim("sj6",          "sj6.png",            null);   // v0.6：Core/Effects/Sj6Effect.cs
-        Stim("sj1",          "sj1.png",            typeof(Sj1ItemSystem),           effect: "sj1");
-        Stim("pnb",          "pnb.png",            typeof(PnbItemSystem),           effect: "pnb");
+        // v0.6：type 为 null、没有 effect 的针剂已迁到 Core/Effects（StimEffects.cs / Sj6Effect.cs）。
+        Stim("etg_c",        "etg.png",            null);
+        Stim("zagustin",     "zagustin.png",       null);
+        Stim("cu_morphine",  "morphine.png",       null);
+        Stim("sj12",         "sj12.png",           null);
+        Stim("mule",         "mule.png",           null);
+        Stim("propital",     "propital.png",       null);
+        Stim("sj6",          "sj6.png",            null);
+        Stim("sj1",          "sj1.png",            null);
+        Stim("pnb",          "pnb.png",            null);
         Stim("obdolbos",     "obdolbos.png",       typeof(ObdolbosItemSystem),      effect: "obdolbos");
         Stim("sj9",          "sj9.png",            typeof(Sj9ItemSystem),           effect: "sj9");
         Stim("blueblood",    "blueblood.png",      typeof(BluebloodItemSystem),     effect: "blueblood");
         Stim("xtg12",        "xtg12.png",          typeof(Xtg12ItemSystem),         effect: "xtg12");
-        Stim("mildronate",   "Mildronate.png",     typeof(MildronateItemSystem),    effect: "mildronate");
-        Stim("2a2btg",       "2a2btg.png",         typeof(TwoATwoBTGItemSystem),    effect: "2a2btg");
+        Stim("mildronate",   "Mildronate.png",     null);
+        Stim("2a2btg",       "2a2btg.png",         null);
         Stim("obdolbos2",    "obd2.png",           typeof(Obdolbos2ItemSystem),     effect: "obdolbos2");
-        Stim("r1e",          "r1e.png",            typeof(R1EItemSystem),           effect: "r1e");
-        Stim("trimadol",     "trimadol.png",       typeof(TrimadolItemSystem),      effect: "trimadol");
-        Stim("p22",          "p22.png",            typeof(P22ItemSystem),           effect: "p22");
+        Stim("r1e",          "r1e.png",            null);
+        Stim("trimadol",     "trimadol.png",       null);
+        Stim("p22",          "p22.png",            null);
         Stim("3btg",         "3-(b-TG).png",       typeof(ThreeBTGItemSystem),      effect: "3btg");
         Stim("adrenaline",   "adrenaline.png",     typeof(AdrenalineItemSystem));
 

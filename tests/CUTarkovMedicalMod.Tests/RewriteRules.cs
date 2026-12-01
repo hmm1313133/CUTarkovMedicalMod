@@ -139,6 +139,52 @@ internal static class RewriteRules
             Check.Contains(s, "TogetherCompat.DescribeForReport()");
             Check.Contains(s, "v0.6 effects:");
         });
+
+        runner.Add("i18n: 已迁移效果引用的所有文案 key 在中英文语言文件里都存在", () =>
+        {
+            var root = RepoLayout.FindRoot();
+            foreach (var lang in new[] { "zh_CN.json", "EN.json" })
+            {
+                var path = System.IO.Path.Combine(root, "CUTarkovMedicalMod", "Lang", lang);
+                var text = System.IO.File.ReadAllText(path);
+                foreach (var key in EffectKeys())
+                    Check.Contains(text, "\"" + key + "\"", $"{lang} missing key");
+            }
+        });
+    }
+
+    private static System.Collections.Generic.IEnumerable<string> EffectKeys()
+    {
+        var keys = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal)
+        {
+            "fw.onetime_prefix", "fw.onetime_warn", "fw.buff_default",
+        };
+        void Variant(DisplayVariant? v)
+        {
+            if (v == null) return;
+            if (v.NameKey.Length > 0) keys.Add(v.NameKey);
+            foreach (var k in v.PositiveKeys) keys.Add(k);
+            foreach (var k in v.NegativeKeys) keys.Add(k);
+        }
+        void Actions(System.Collections.Generic.IEnumerable<ActionSpec> actions)
+        {
+            foreach (var a in actions)
+            {
+                if (a.Kind == ActionKind.Note) keys.Add(a.Key);
+                Actions(a.Then);
+            }
+        }
+        foreach (var spec in EffectCatalog.All)
+        {
+            Variant(spec.Display);
+            foreach (var p in spec.Phases) { Variant(p.Display); Actions(p.OnEnter); }
+            foreach (var w in spec.Windows) { Variant(w.Display); Actions(w.OnOpen); }
+            Actions(spec.OnFirstApply);
+            Actions(spec.OnApply);
+            Actions(spec.OnRefresh);
+            Actions(spec.OnComplete);
+        }
+        return keys;
     }
 
     private static System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string, string>> Under(SourceIndex src, string prefix)

@@ -16,6 +16,20 @@ public static class EffectCatalog
     static EffectCatalog()
     {
         Add(Sj6Effect.Build());
+        // R2 第一批：阶段 + 加成型针剂。
+        Add(MildronateEffect.Build());
+        Add(TrimadolEffect.Build());
+        Add(TwoATwoBtgEffect.Build());
+        Add(Sj12Effect.Build());
+        Add(Sj1Effect.Build());
+        Add(PnbEffect.Build());
+        Add(PropitalEffect.Build());
+        Add(P22Effect.Build());
+        Add(EtgCEffect.Build());
+        Add(ZagustinEffect.Build());
+        Add(MorphineEffect.Build());
+        Add(MuleEffect.Build());
+        Add(R1eEffect.Build());
     }
 
     public static IReadOnlyList<EffectSpec> All => _all;

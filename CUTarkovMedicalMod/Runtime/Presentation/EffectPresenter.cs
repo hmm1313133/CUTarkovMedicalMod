@@ -45,18 +45,15 @@ internal static class EffectPresenter
             if (state == null || !state.Effects.TryGetValue(spec.Id, out var inst)) return null;
             if (inst.Completed && inst.Notes.Count == 0) return null;
 
-            bool side = spec.Display.AlternateWindow != null &&
-                        EffectTimeline.IsWindowOpen(spec, spec.Display.AlternateWindow, inst.Phase, inst.Elapsed);
-            var nameKey = side ? spec.Display.AltNameKey : spec.Display.NameKey;
-            var positive = side ? spec.Display.AltPositiveKeys : spec.Display.PositiveKeys;
-            var negative = side ? spec.Display.AltNegativeKeys : spec.Display.NegativeKeys;
-
+            var display = EffectTimeline.DisplayFor(spec, inst.Phase, inst.Elapsed);
             var remaining = EffectTimeline.CountdownRemaining(spec, inst.Phase, inst.Elapsed);
             if (remaining <= 0f && inst.Notes.Count == 0) return null;
 
             Desc.Clear();
-            foreach (var k in positive) Desc.Append("<color=#4fc3f7>+ ").Append(I18n.Tr(k)).Append("</color>\n");
-            foreach (var k in negative) Desc.Append("<color=#ff6666>- ").Append(I18n.Tr(k)).Append("</color>\n");
+            foreach (var k in display.PositiveKeys)
+                Desc.Append("<color=#4fc3f7>+ ").Append(Line(display, k)).Append("</color>\n");
+            foreach (var k in display.NegativeKeys)
+                Desc.Append("<color=#ff6666>- ").Append(Line(display, k)).Append("</color>\n");
             foreach (var n in inst.Notes)
             {
                 var text = n.Args.Length > 0 ? I18n.TrFmt(n.Key, n.Args) : I18n.Tr(n.Key);
@@ -69,7 +66,7 @@ internal static class EffectPresenter
             {
                 Intensity = 1,
                 IconSprite = IconFor(spec),
-                Name = $"{I18n.Tr(nameKey)} ({EffectTimeline.FormatCountdown(remaining)})",
+                Name = $"{I18n.Tr(display.NameKey)} ({EffectTimeline.FormatCountdown(remaining)})",
                 Description = Desc.Length > 0 ? Desc.ToString() : I18n.TrFmt("fw.buff_default", Mathf.CeilToInt(remaining)),
                 Critical = false,
                 ChippedOnly = false,
@@ -82,6 +79,9 @@ internal static class EffectPresenter
             return null;
         }
     }
+
+    private static string Line(DisplayVariant display, string key) =>
+        display.Args.TryGetValue(key, out var args) && args.Length > 0 ? I18n.TrFmt(key, args) : I18n.Tr(key);
 
     private static Sprite? IconFor(EffectSpec spec) =>
         MedicalItems.TryGet(spec.ItemId, out var item) ? MedicalAssets.GetIcon(item.IconFile) : null;

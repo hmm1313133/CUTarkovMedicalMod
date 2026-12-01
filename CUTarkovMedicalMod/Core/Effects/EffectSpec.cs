@@ -6,7 +6,7 @@ namespace CUTarkovMedicalMod.Core.Effects;
 // 本文件只放纯数据类型（不引用 Unity / 游戏 / CUCoreLib），
 // 主项目和测试项目编译同一份源码，物品数值可以在测试里逐项核对。
 
-/// <summary>持续型操作：进入阶段/窗口时生效，阶段内每帧维持，离开时撤销。</summary>
+/// <summary>持续型操作：进入阶段/窗口时生效，阶段内维持，离开时撤销。</summary>
 public enum OpKind
 {
     /// <summary>每帧把 Body.stimulantMultiplier 设为 A；离开时归零。</summary>
@@ -15,21 +15,83 @@ public enum OpKind
     JumpScale,
     /// <summary>向耐力上限多来源管理器登记加成 A（来源 = 效果 id）；最强来源时按峰值×(1+A) 限制耐力。</summary>
     StaminaCapBonus,
-    /// <summary>本机屏幕管视，强度在 [A, B] 之间波动。</summary>
+    /// <summary>向耐力恢复多来源管理器登记加成 A；最强来源时每帧额外恢复 staminaStrength(energy)×dt×A。</summary>
+    StaminaRecoveryBonus,
+    /// <summary>每帧 stamina -= staminaStrength(energy)×dt×A（不判断是否正在恢复，与 v0.5 Obdolbos2 一致）。</summary>
+    StaminaRecoveryPenalty,
+    /// <summary>进入时记录当前耐力为基准，之后每帧 stamina 不高于 基准×A。不经过管理器。</summary>
+    StaminaCapFixed,
+    /// <summary>本机屏幕管视，强度在 [A, B] 之间波动（表现层）。</summary>
     TunnelVision,
-    /// <summary>本机屏幕颤抖，强度不低于 A。</summary>
+    /// <summary>本机屏幕颤抖，强度不低于 A（表现层）。</summary>
     Tremor,
+
+    /// <summary>每帧 Field += A × dt，再按 [Min, Max] 钳制。</summary>
+    FieldRate,
+    /// <summary>每满 Interval 秒 Field += A，再按 [Min, Max] 钳制。进入时累加器清零。</summary>
+    FieldTick,
+    /// <summary>每满 Interval 秒，对符合 Limbs 的每个肢体 Field += A，再按 [Min, Max] 钳制。</summary>
+    LimbFieldTick,
+    /// <summary>Field 不高于 A。Interval &gt; 0 时按该周期节流，否则每帧。</summary>
+    FieldCap,
+    /// <summary>每帧 Field = A。</summary>
+    FieldSet,
+    /// <summary>每帧 Field = 当前阶段剩余秒数（用于驱动原版 moodle）。</summary>
+    FieldEqualsPhaseRemaining,
+    /// <summary>
+    /// 每帧 temperature += A × dt，界限为「注射时记录的体温 + B」：A &lt; 0 取 Max(界限, …)，
+    /// A &gt; 0 取 Min(界限, …)。与 v0.5 一致，越界时会被拉回界限。
+    /// </summary>
+    TemperatureDrift,
+    /// <summary>负重上限 +A，由 MedicalFormula 与其他来源相加。</summary>
+    CarryWeightBonus,
+    /// <summary>每帧把未断肢的 blockedBleeding 设为 true；离开时设为 false（与 v0.5 一致，不区分来源）。</summary>
+    BlockBleeding,
+    /// <summary>每帧检测肢体 muscleHealth 下降，把降幅减少 A（例如 0.3 = 少掉 30%）。</summary>
+    MuscleDamageReduction,
 }
 
-/// <summary>瞬时操作：注射、刷新或自然结束时执行一次。</summary>
+/// <summary>瞬时操作：注射、刷新、阶段进入、窗口打开或自然结束时执行一次。</summary>
 public enum ActionKind
 {
-    /// <summary>Body.sicknessAmount += Amount。</summary>
+    /// <summary>Body.sicknessAmount += Amount（不钳制）。</summary>
     AddSickness,
-    /// <summary>直接扣除技能经验 Amount（Stat 见 <see cref="SkillStat"/>），不受经验倍率影响。</summary>
+    /// <summary>直接扣除技能经验 Amount（Stat 见 <see cref="SkillStat"/>），不受经验倍率影响，可降级。</summary>
     ReduceExp,
     /// <summary>在该效果的 buff 描述里追加一条 10 秒的提示。</summary>
     Note,
+    /// <summary>Field += Amount，再按 [Min, Max] 钳制。</summary>
+    AddField,
+    /// <summary>Field *= Amount。</summary>
+    ScaleField,
+    /// <summary>布尔字段 Field = Flag。</summary>
+    SetFlag,
+    /// <summary>原版 Painkillers 组件 opiateAmount += Amount（不存在则创建）。</summary>
+    AddOpiate,
+    /// <summary>调用原版 Body.Eat(Amount, 0)。</summary>
+    CallEat,
+    /// <summary>调用原版 Body.Drink(Amount)。</summary>
+    CallDrink,
+    /// <summary>所有未断肢 bleedAmount = 0、blockedBleeding = true；internalBleeding = hemothorax = 0。</summary>
+    StopAllBleeding,
+    /// <summary>对符合 Limbs 的第一个肢体 Field += Amount；命中后执行 Then，未命中则什么都不做。</summary>
+    AddFirstLimbField,
+    /// <summary>调用原版液体 Key 的 onHealthUse(Amount, 第一个未断肢肢体)。</summary>
+    InjectLiquid,
+    /// <summary>记录当前体温，作为 TemperatureDrift 的基准。</summary>
+    RecordTemperatureBaseline,
+    /// <summary>以概率 Amount 执行 Then（只在主机掷骰）。</summary>
+    Chance,
+}
+
+/// <summary>肢体过滤。所有过滤都跳过 null 与已断肢。</summary>
+public enum LimbFilter
+{
+    All,
+    /// <summary>isVital &amp;&amp; !isHead。</summary>
+    VitalNonHead,
+    /// <summary>LimbByName("chest") → LimbByName("torso") → limbs[1]（与 v0.5 SJ9 一致）。</summary>
+    Chest,
 }
 
 /// <summary>与游戏 Skills.AddExp 的 stat 编号一致。</summary>
@@ -40,17 +102,76 @@ public static class SkillStat
     public const int Intelligence = 2;
 }
 
+/// <summary>新框架可以读写的原版字段名（与游戏字段同名）。</summary>
+public static class BodyField
+{
+    public const string Hunger = "hunger";
+    public const string Thirst = "thirst";
+    public const string Happiness = "happiness";
+    public const string Stamina = "stamina";
+    public const string SicknessAmount = "sicknessAmount";
+    public const string BloodVolume = "bloodVolume";
+    public const string BloodViscosity = "bloodViscosity";
+    public const string BrainHealth = "brainHealth";
+    public const string BrainGrowSickness = "brainGrowSickness";
+    public const string StrokeAmount = "strokeAmount";
+    public const string TraumaAmount = "traumaAmount";
+    public const string HearingLoss = "hearingLoss";
+    public const string WeightOffset = "weightOffset";
+    public const string FibrillationProgress = "fibrillationProgress";
+    public const string FibrillationForced = "fibrillationForced";
+    public const string Consciousness = "consciousness";
+    public const string Temperature = "temperature";
+    public const string ClawHealth = "clawHealth";
+
+    public const string LimbMuscleHealth = "muscleHealth";
+    public const string LimbSkinHealth = "skinHealth";
+    public const string LimbPain = "pain";
+}
+
 public sealed class OpSpec
 {
     public OpKind Kind;
     public float A;
     public float B;
+    public string Field = "";
+    public float Interval;
+    public float Min = float.NaN;
+    public float Max = float.NaN;
+    public LimbFilter Limbs = LimbFilter.All;
+
+    /// <summary>
+    /// 软钳制：只阻止越过界限，不把已经越界的值拉回（例如「血容量低于 100 才补到 100」）。
+    /// 默认是硬钳制（Mathf.Min / Mathf.Max），与大多数 v0.5 写法一致。
+    /// </summary>
+    public bool Soft;
 
     public static OpSpec StimulantMultiplier(float value) => new() { Kind = OpKind.StimulantMultiplier, A = value };
     public static OpSpec JumpScale(float bonus) => new() { Kind = OpKind.JumpScale, A = bonus };
     public static OpSpec StaminaCapBonus(float bonus) => new() { Kind = OpKind.StaminaCapBonus, A = bonus };
+    public static OpSpec StaminaRecoveryBonus(float bonus) => new() { Kind = OpKind.StaminaRecoveryBonus, A = bonus };
+    public static OpSpec StaminaRecoveryPenalty(float penalty) => new() { Kind = OpKind.StaminaRecoveryPenalty, A = penalty };
+    public static OpSpec StaminaCapFixed(float ratio) => new() { Kind = OpKind.StaminaCapFixed, A = ratio };
     public static OpSpec TunnelVision(float min, float max) => new() { Kind = OpKind.TunnelVision, A = min, B = max };
     public static OpSpec Tremor(float intensity) => new() { Kind = OpKind.Tremor, A = intensity };
+
+    public static OpSpec FieldRate(string field, float perSecond, float min = float.NaN, float max = float.NaN) =>
+        new() { Kind = OpKind.FieldRate, Field = field, A = perSecond, Min = min, Max = max };
+    public static OpSpec FieldTick(string field, float perTick, float interval = 1f, float min = float.NaN,
+        float max = float.NaN, bool soft = false) =>
+        new() { Kind = OpKind.FieldTick, Field = field, A = perTick, Interval = interval, Min = min, Max = max, Soft = soft };
+    public static OpSpec LimbFieldTick(LimbFilter limbs, string field, float perTick, float interval = 1f,
+        float min = float.NaN, float max = float.NaN, bool soft = false) =>
+        new() { Kind = OpKind.LimbFieldTick, Limbs = limbs, Field = field, A = perTick, Interval = interval, Min = min, Max = max, Soft = soft };
+    public static OpSpec FieldCap(string field, float cap, float interval = 0f) =>
+        new() { Kind = OpKind.FieldCap, Field = field, A = cap, Interval = interval };
+    public static OpSpec FieldSet(string field, float value) => new() { Kind = OpKind.FieldSet, Field = field, A = value };
+    public static OpSpec FieldEqualsPhaseRemaining(string field) => new() { Kind = OpKind.FieldEqualsPhaseRemaining, Field = field };
+    public static OpSpec TemperatureDrift(float perSecond, float offsetFromBaseline) =>
+        new() { Kind = OpKind.TemperatureDrift, A = perSecond, B = offsetFromBaseline };
+    public static OpSpec CarryWeightBonus(float bonus) => new() { Kind = OpKind.CarryWeightBonus, A = bonus };
+    public static OpSpec BlockBleeding() => new() { Kind = OpKind.BlockBleeding };
+    public static OpSpec MuscleDamageReduction(float fraction) => new() { Kind = OpKind.MuscleDamageReduction, A = fraction };
 }
 
 public sealed class ActionSpec
@@ -61,11 +182,41 @@ public sealed class ActionSpec
     public string Key = "";
     public bool Negative;
     public string[] Args = Array.Empty<string>();
+    public string Field = "";
+    public float Min = float.NaN;
+    public float Max = float.NaN;
+    public bool Flag;
+    public LimbFilter Limbs = LimbFilter.All;
+    /// <summary>Chance / AddFirstLimbField 成功后执行的动作。</summary>
+    public List<ActionSpec> Then = new();
 
     public static ActionSpec AddSickness(float amount) => new() { Kind = ActionKind.AddSickness, Amount = amount };
     public static ActionSpec ReduceExp(int stat, float amount) => new() { Kind = ActionKind.ReduceExp, Stat = stat, Amount = amount };
     public static ActionSpec Note(string key, bool negative = false, params string[] args) =>
         new() { Kind = ActionKind.Note, Key = key, Negative = negative, Args = args ?? Array.Empty<string>() };
+    public static ActionSpec AddField(string field, float amount, float min = float.NaN, float max = float.NaN) =>
+        new() { Kind = ActionKind.AddField, Field = field, Amount = amount, Min = min, Max = max };
+    public static ActionSpec ScaleField(string field, float factor) => new() { Kind = ActionKind.ScaleField, Field = field, Amount = factor };
+    public static ActionSpec SetFlag(string field, bool value) => new() { Kind = ActionKind.SetFlag, Field = field, Flag = value };
+    public static ActionSpec AddOpiate(float amount) => new() { Kind = ActionKind.AddOpiate, Amount = amount };
+    public static ActionSpec CallEat(float amount) => new() { Kind = ActionKind.CallEat, Amount = amount };
+    public static ActionSpec CallDrink(float amount) => new() { Kind = ActionKind.CallDrink, Amount = amount };
+    public static ActionSpec StopAllBleeding() => new() { Kind = ActionKind.StopAllBleeding };
+    public static ActionSpec AddFirstLimbField(LimbFilter limbs, string field, float amount, params ActionSpec[] then) =>
+        new() { Kind = ActionKind.AddFirstLimbField, Limbs = limbs, Field = field, Amount = amount, Then = new List<ActionSpec>(then) };
+    public static ActionSpec InjectLiquid(string liquidId, float amount) => new() { Kind = ActionKind.InjectLiquid, Key = liquidId, Amount = amount };
+    public static ActionSpec RecordTemperatureBaseline() => new() { Kind = ActionKind.RecordTemperatureBaseline };
+    public static ActionSpec Chance(float probability, params ActionSpec[] then) =>
+        new() { Kind = ActionKind.Chance, Amount = probability, Then = new List<ActionSpec>(then) };
+}
+
+/// <summary>buff 名称与描述的一组取值。描述行可带格式化参数（Args 以 key 索引）。</summary>
+public sealed class DisplayVariant
+{
+    public string NameKey = "";
+    public string[] PositiveKeys = Array.Empty<string>();
+    public string[] NegativeKeys = Array.Empty<string>();
+    public Dictionary<string, string[]> Args = new(StringComparer.Ordinal);
 }
 
 public sealed class PhaseSpec
@@ -73,6 +224,14 @@ public sealed class PhaseSpec
     public string Id = "";
     public float Duration;
     public List<OpSpec> Ops = new();
+    /// <summary>从上一阶段进入本阶段时执行（第一个阶段不执行，注射动作见 OnApply）。</summary>
+    public List<ActionSpec> OnEnter = new();
+    /// <summary>本阶段的显示；为 null 时用效果的默认显示。</summary>
+    public DisplayVariant? Display;
+    /// <summary>
+    /// 倒计时分组：buff 显示的剩余时间 = 当前阶段剩余 + 紧随其后、同组阶段的完整时长。
+    /// </summary>
+    public string CountdownGroup = "";
 }
 
 /// <summary>某个阶段内的一段时间窗：从阶段开始后 Start 秒打开，持续 Duration 秒。</summary>
@@ -83,23 +242,10 @@ public sealed class WindowSpec
     public float Start;
     public float Duration;
     public List<OpSpec> Ops = new();
-}
-
-/// <summary>buff 显示。描述行用本地化 key，渲染时再翻译。</summary>
-public sealed class EffectDisplaySpec
-{
-    public string NameKey = "";
-    public string[] PositiveKeys = Array.Empty<string>();
-    public string[] NegativeKeys = Array.Empty<string>();
-
-    /// <summary>倒计时覆盖的阶段：剩余时间 = 当前阶段剩余 + 之后列出阶段的完整时长。</summary>
-    public string[] CountdownPhases = Array.Empty<string>();
-
-    /// <summary>该窗口打开时改用 Alt* 的名称与描述（例如副作用期）。</summary>
-    public string? AlternateWindow;
-    public string AltNameKey = "";
-    public string[] AltPositiveKeys = Array.Empty<string>();
-    public string[] AltNegativeKeys = Array.Empty<string>();
+    /// <summary>每次注射后窗口第一次打开时执行一次。</summary>
+    public List<ActionSpec> OnOpen = new();
+    /// <summary>窗口打开时的显示（优先于阶段显示）；为 null 时不改变。</summary>
+    public DisplayVariant? Display;
 }
 
 /// <summary>一个持续型医疗效果的完整定义。</summary>
@@ -114,20 +260,30 @@ public sealed class EffectSpec
     public List<PhaseSpec> Phases = new();
     public List<WindowSpec> Windows = new();
 
+    /// <summary>效果不存在时注射才执行，先于 OnApply（v0.5 的「首次」：效果结束后再注射也算首次）。</summary>
+    public List<ActionSpec> OnFirstApply = new();
+
     /// <summary>每次注射都执行（首次与再次注射）。</summary>
     public List<ActionSpec> OnApply = new();
 
-    /// <summary>效果已存在时再次注射：先撤销所有生效中的操作，再执行这些动作，然后从第一个阶段重新开始。</summary>
+    /// <summary>效果仍在进行时再次注射：先撤销所有生效中的操作，执行这些动作，再执行 OnApply，从第一个阶段重新开始。</summary>
     public List<ActionSpec> OnRefresh = new();
 
-    /// <summary>最后一个阶段自然结束时执行。</summary>
+    /// <summary>最后一个阶段自然结束时执行；随后效果移除（与 v0.5 HideBuff 一致，提示一并消失）。</summary>
     public List<ActionSpec> OnComplete = new();
 
-    public EffectDisplaySpec Display = new();
+    /// <summary>默认显示（没有阶段或窗口覆盖时使用）。</summary>
+    public DisplayVariant Display = new();
 
     public PhaseSpec? FindPhase(string id)
     {
         foreach (var p in Phases) if (p.Id == id) return p;
+        return null;
+    }
+
+    public WindowSpec? FindWindow(string id)
+    {
+        foreach (var w in Windows) if (w.Id == id) return w;
         return null;
     }
 

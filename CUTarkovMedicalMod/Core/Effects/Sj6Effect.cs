@@ -24,18 +24,22 @@ public static class Sj6Effect
     public const float StrengthExpPenalty = 90f;
     public const float ResilienceExpPenalty = 90f;
 
+    private static readonly string[] Positive = { "sj6.pos.0", "sj6.pos.1" };
+
     public static EffectSpec Build() => new()
     {
         Id = Id,
         ItemId = "sj6",
         Stimulated = true,
+        Display = new DisplayVariant { NameKey = "sj6.buff", PositiveKeys = Positive },
         Phases =
         {
-            new PhaseSpec { Id = "delay", Duration = ActivationDelay },
+            new PhaseSpec { Id = "delay", Duration = ActivationDelay, CountdownGroup = "main" },
             new PhaseSpec
             {
                 Id = "buff",
                 Duration = BuffDuration,
+                CountdownGroup = "main",
                 Ops =
                 {
                     OpSpec.StimulantMultiplier(SpeedBoost),
@@ -57,6 +61,14 @@ public static class Sj6Effect
                     OpSpec.TunnelVision(TunnelVisionMin, TunnelVisionMax),
                     OpSpec.Tremor(TremorIntensity),
                 },
+                // v0.5 副作用期传入 positiveDescs: null，ShowBuff 会保留之前的正面描述，
+                // 因此副作用期实际同时显示正面和负面两组描述。
+                Display = new DisplayVariant
+                {
+                    NameKey = "sj6.buff_side",
+                    PositiveKeys = Positive,
+                    NegativeKeys = new[] { "sj6.neg.0", "sj6.neg.1" },
+                },
             },
         },
         OnApply =
@@ -74,18 +86,6 @@ public static class Sj6Effect
         {
             ActionSpec.ReduceExp(SkillStat.Strength, StrengthExpPenalty),
             ActionSpec.ReduceExp(SkillStat.Resilience, ResilienceExpPenalty),
-        },
-        Display = new EffectDisplaySpec
-        {
-            NameKey = "sj6.buff",
-            PositiveKeys = new[] { "sj6.pos.0", "sj6.pos.1" },
-            CountdownPhases = new[] { "delay", "buff" },
-            AlternateWindow = "side",
-            AltNameKey = "sj6.buff_side",
-            // v0.5 副作用期传入 positiveDescs: null，ShowBuff 会保留之前的正面描述，
-            // 因此副作用期实际同时显示正面和负面两组描述。
-            AltPositiveKeys = new[] { "sj6.pos.0", "sj6.pos.1" },
-            AltNegativeKeys = new[] { "sj6.neg.0", "sj6.neg.1" },
         },
     };
 }

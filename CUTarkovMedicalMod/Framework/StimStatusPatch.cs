@@ -16,11 +16,8 @@ public static class StimStatusPatch
     // 仅这些针剂触发"兴奋"状态栏（SJ6 已迁到新框架，由 EffectStimulatedFlagPatch 处理）
     private static readonly Type[] StimControllerTypes =
     {
-        typeof(MildronateEffectController),
-        typeof(TrimadolEffectController),
-        typeof(P22EffectController),
+        // v0.6：SJ6 / 米屈肼 / 曲马多 / P22 / SJ1 已迁到新框架，由 EffectStimulatedFlagPatch 处理。
         typeof(ThreeBTGEffectController),
-        typeof(Sj1EffectController),
     };
 
     static void Postfix(Body __instance)

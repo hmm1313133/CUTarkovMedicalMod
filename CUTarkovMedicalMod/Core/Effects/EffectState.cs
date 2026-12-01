@@ -26,8 +26,20 @@ public sealed class EffectInstance
     /// </summary>
     public Dictionary<string, float> Active = new(StringComparer.Ordinal);
 
-    /// <summary>耐力上限加成的峰值基准；同一实例内跨刷新保留。</summary>
+    /// <summary>周期性操作的累加器（key 同 Active）。</summary>
+    public Dictionary<string, float> Accumulators = new(StringComparer.Ordinal);
+
+    /// <summary>已经打开过、执行过 OnOpen 的时间窗 id（每次注射清空）。</summary>
+    public List<string> OpenedWindows = new();
+
+    /// <summary>耐力上限加成的峰值基准。</summary>
     public float StaminaBaseline;
+
+    /// <summary>注射时记录的体温（TemperatureDrift 的基准）；NaN 表示未记录。</summary>
+    public float TemperatureBaseline = float.NaN;
+
+    /// <summary>MuscleDamageReduction 的上一帧肌肉值，按肢体下标。</summary>
+    public Dictionary<int, float> LimbLast = new();
 
     /// <summary>显示在 buff 描述里的一次性提示。</summary>
     public List<EffectNote> Notes = new();

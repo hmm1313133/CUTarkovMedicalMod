@@ -201,6 +201,62 @@ CUTarkovMedicalMod/
 6. 联机客机对主机（或主机对客机）注射：效果出现在被注射者身上；只有施救者听到注射音效。
 7. 日志里没有 `[StateReplicator] cannot resolve the local player's persistent id`。
 
+### R2 针剂批量迁移：第一批完成（13 个），待双端日志
+
+做法：6 个只读子代理逐行提取 v0.5 代码的真实行为（以代码为准，不信注释），再写数据定义。
+
+- 新框架扩充：
+  - 持续操作新增 `FieldRate`、`FieldTick`、`LimbFieldTick`、`FieldCap`、`FieldSet`、`FieldEqualsPhaseRemaining`、
+    `TemperatureDrift`、`CarryWeightBonus`、`BlockBleeding`、`MuscleDamageReduction`、`StaminaRecoveryBonus`、
+    `StaminaRecoveryPenalty`、`StaminaCapFixed`。
+  - 瞬时动作新增 `AddField`、`ScaleField`、`SetFlag`、`AddOpiate`、`CallEat`、`CallDrink`、`StopAllBleeding`、
+    `AddFirstLimbField`、`InjectLiquid`、`RecordTemperatureBaseline`、`Chance`。
+  - 阶段进入动作 `OnEnter`、时间窗打开动作 `OnOpen`、首次注射动作 `OnFirstApply`。
+  - 显示改为「窗口 > 阶段 > 默认」的 `DisplayVariant`，描述可带格式化参数；倒计时按 `CountdownGroup` 合并相邻阶段。
+  - 周期操作的累加器、温度基准、肌肉上一帧值都存进 `EffectInstance`，读档后继续。
+- 已迁移（数据在 `Core/Effects/StimEffects.cs`）：mildronate、trimadol、2a2btg、sj12、sj1、pnb、propital、p22、
+  etg_c、zagustin、cu_morphine、mule、r1e。删除对应 13 个 `*ItemSystem.cs`（共 5,174 行）。
+- 负重汇总 `MuleEncumberancePatch` 移到独立文件，新框架的负重加成由 `EffectBonuses` 汇总；`EffectRunner` 每帧调用
+  `MedicalFormula.Apply`，主机上的负重和免疫加成不再依赖旧的 `MedicalEffectBridge`。
+- 测试 86 条全绿：13 条数值核对（期望值是 v0.5 常量）、所有效果引用的文案 key 在中英文语言文件里都存在、
+  所有 `BodyField` 字段都已登记同步分类。
+
+**迁移时保留的 v0.5 实际行为（与注释不符）**：
+
+| 物品 | 注释 | 代码（已保留） |
+|---|---|---|
+| trimadol | 耐力恢复 +80%、每秒 +2 | 没有恢复加成，每秒 +1 |
+| 2a2btg | 负重 +7 | +4 |
+| sj12 | 副作用期每秒升温 +0.05 | +0.15 |
+| pnb | 耐力恢复 +30%、永久力量 -1 | 都没有；力量经验 -200 |
+| propital | 每秒 +0.1、韧性 / 力量 -2 | 每秒 +0.2；经验各 -90 |
+| p22 | 耐力上限 -10% | 管理器拒绝负值，从未生效，只保留提示 |
+| etg_c | 每秒 +2、胸口 +15 | 每秒 +1、胸口 +40 |
+| zagustin | 持续 180 秒 | 600 秒；水分实际扣 119 次 |
+| cu_morphine | 阿片 35、300 秒压制颤抖 | 阿片 100，没有压制逻辑 |
+| mule | 每秒肌肉 -0.2、25 分钟后恢复意识上限 | -0.1，整段 40 分钟都限制 |
+| r1e | 30% 概率纤颤 +81 | 20% 概率 +10 |
+
+**行为变化（有意为之，需要知情）**：
+
+1. 读档后耐力上限 / 耐力恢复加成会重新登记剩余时长。v0.5 的多来源管理器是静态表，读档后为空，
+   米屈肼、SJ1 剩余时间内的加成会失效；新框架修复了这一点。
+2. 阶段切换时多出的一帧时间会带入下一阶段（v0.5 丢弃）。每次切换最多差一帧。
+3. PNB 延迟期第 1 秒的倒计时显示少 60 秒（v0.5 把副作用期也算进去）。
+4. 迁移后的物品不再挂 `*ItemMarker` 组件，世界物品的贴图由 CUCoreLib 注册时的图标决定，
+   不再在生成时按原预制体尺寸重新缩放。这和 SJ6 一样，需要实机确认尺寸正常。
+
+**实机验证清单（R2 第一批）**：
+
+1. 启动报告 `v0.6 effects: 14 migrated (...)`，`consistency issues: 0`。
+2. 每个物品注射后，右下角 buff 名称、倒计时、正负描述与 v0.5 一致；副作用期名称切换（sj12、pnb、etg_c 等）。
+3. 负重：mule、2a2btg 生效期间背包负重上限增加，结束后恢复；两者同时使用时相加。
+4. 耐力：米屈肼、SJ1 生效期间耐力恢复更快；曲马多每秒回 1 点。
+5. 止血：zagustin 注射后所有出血停止，600 秒内不再出血。
+6. 体温：sj12 增益期缓慢降温，副作用期回升。
+7. 联机：客机给自己或队友注射以上任意针剂，buff 只出现在被注射者屏幕上，数值由主机下发。
+8. 世界里生成的这 13 种针剂贴图尺寸正常。
+
 ## 六、风险
 
 | 风险 | 应对 |
