@@ -204,11 +204,12 @@ internal static class SourceRules
             Check.DoesNotContain(s, "info.usable = !surgery;", "old unusable surgery kits");
         });
 
-        runner.Add("organ: 客户端跳过不可信的本地器官衰竭判定", () =>
+        runner.Add("organ: 手术菜单读复制来的器官状态，不再读本地组件的默认值", () =>
         {
-            var s = src.Read("Framework/SurgeryMenuMinigame.cs");
-            Check.Contains(s, "stateUnknown", "client must not trust local OrganFunctionState");
-            Check.Contains(s, "MedicalExecution.IsAuthority");
+            var s = SourceIndex.CodeOnly(src.Read("Framework/SurgeryMenuMinigame.cs"));
+            Check.Contains(s, "OrganFunctionState.Read(", "replicated read-only view");
+            Check.DoesNotContain(s, "OrganFunctionState.Get(", "Get() creates a local component with default 100/100");
+            Check.Contains(s, "stateUnknown", "still falls back to server-side check before first replication");
         });
 
         runner.Add("organ: minigame 切换有等待窗口与退出日志（防静默退出）", () =>

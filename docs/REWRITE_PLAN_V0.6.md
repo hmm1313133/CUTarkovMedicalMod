@@ -305,6 +305,48 @@ CUTarkovMedicalMod/
 6. Obdolbos 连续打两针（间隔超过 1 秒），右下角出现两个独立 buff，各自倒计时；存档读档后结果不变。
 7. 联机：以上效果出现在被注射者身上，听觉增强只影响被注射者本人。
 
+### R3 套件、手术与小游戏：第一部分完成，待双端日志
+
+**小游戏类型注册**（`Runtime/Compat/TogetherCompat.RegisterMinigameTypes`）：
+Together 在自己的 Awake 里按「当时已加载的程序集」生成小游戏类型表 `minigame_ids`。加载顺序是 Together → CUCoreLib → 本 mod，
+本 mod 的 `SurgeryMenuMinigame` / `OrganRepairMinigame` / `ProsthesisInstallMinigame` 都不在表里，
+每次打开都在 Together 的 StartMinigame Postfix 里抛 `KeyNotFoundException`（双端日志 34 次）。
+现在启动时把本程序集的小游戏按完整类名排序，从「现有最大编号 + 1」开始追加；两端 mod 相同则编号一致，
+编号用到 254 为止（255 是 Together 的「无小游戏」值），Together 版本不是 5.5.5 时跳过。
+CMS / 多功能工具里的两处 `catch (KeyNotFoundException)` 已删除。
+
+**手术菜单只在施救者本机打开**（`Runtime/Interaction/SurgeryFlow`）：
+Together 下「A 对 B 用 CMS」会在 A 的客户端和主机各触发一次回调。v0.5 两端都尝试开菜单，
+主机那次因为 Together 拦截而失败（主机日志 L5402 等处 `currentMinigame=none`）。
+现在按回调角色判断：只有施救者是本机时才开菜单；主机为客户端执行的那次直接返回。
+CMS 与多功能工具的入口合并为 `SurgeryFlow.OpenMenu` / `OpenMenuFromBodyUse`。
+
+**器官状态迁入复制状态**：
+肝肾的负担、完整度、支持剂计时、重复用药窗口从 `OrganFunctionState` 的组件字段移到 `MedicalBodyState.Organs`，
+随存档保存，并由 `StateReplicator` 每秒复制给所有客户端（包括队友的）。计算公式抽到 `Core/Effects/OrganMath.cs`，
+测试直接核对 v0.5 的常量与公式。`OrganFunctionState` 只在主机每秒推进，并把副作用写回原版字段。
+- 健康面板、器官状态栏、手术菜单都改用只读视图 `OrganFunctionState.Read(body)`：
+  打开队友的健康面板显示队友的肝肾，客机对主机做器官手术时能看到真实的衰竭状态。
+- 删除 d600583 的临时绕过：客户端不再「看不到状态就让玩家自选」，只有复制尚未到达时才这样做。
+- `Integration/OrganFunctionSaveProvider` 早已删除（从未注册）；现在器官状态走 CUCoreLib 内置存档，单机与联机主机都能保存。
+
+**行为变化**：
+1. 肌肉损耗只在主机结算。v0.5 认为客户端的肢体健康是客户端权威，让客户端自己算本机玩家的肌肉损耗、
+   主机跳过远程玩家；Together 5.5.5 的 `muscleHealth` 实际在 HealthSync 里由主机下发（`CharacterLimbHealthState.Apply`），
+   客户端改了会被覆盖。现在由主机对所有 Body 结算、随 HealthSync 下发。
+2. 器官状态第一次随存档保存（v0.5 的存档 provider 从未注册，读档后器官状态恢复为默认）。
+
+测试 109 条全绿（新增器官数值核对 9 条、R3 结构性断言 3 条）。
+
+**实机验证清单（R3 第一部分）**：
+1. 启动报告出现 `together minigames: registered=3 ok`（或 `registered=N ok`）。
+2. 联机时打开手术菜单、器官修复、假肢安装，两端日志都没有 `KeyNotFoundException`。
+3. 客机对主机使用 CMS：菜单只在客机屏幕上打开；主机日志里是 `role=Authority healerLocal=False`，没有 StartMinigame。
+4. 主机对自己使用 CMS：菜单正常打开。
+5. 让一方肝或肾衰竭（例如大量用药），另一方打开其健康面板：L / K 数值与对方本人看到的一致。
+6. 客机对衰竭的主机做器官手术：菜单直接进入对应器官的修复，修复后双方看到完整度回到 65。
+7. 单机存档读档：器官负担与完整度保持不变。
+
 ## 六、风险
 
 | 风险 | 应对 |

@@ -28,4 +28,10 @@ public sealed class MedicalBodyState : BodyStatus
 
     /// <summary>叠加型效果的实例序号（存档保留，读档后不会与已有实例重名）。</summary>
     public int NextInstanceId { get; set; }
+
+    /// <summary>
+    /// 肝肾状态（v0.5 是挂在 Body 上的本地 MonoBehaviour 字段，客户端读到的恒为默认 100/100）。
+    /// 放进这里后随存档持久化，并由 StateReplicator 复制给所有客户端（包括队友的）。
+    /// </summary>
+    public OrganData Organs { get; set; } = new();
 }

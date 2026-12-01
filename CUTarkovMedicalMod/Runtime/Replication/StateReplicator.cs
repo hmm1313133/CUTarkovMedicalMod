@@ -4,6 +4,7 @@ using System.Linq;
 using CUCoreLib.Helpers;
 using CUCoreLib.Networking;
 using CUTarkovMedicalMod.Core;
+using CUTarkovMedicalMod.Core.Effects;
 using CUTarkovMedicalMod.Runtime.Compat;
 using CUTarkovMedicalMod.Runtime.Simulation;
 using Newtonsoft.Json.Linq;
@@ -75,7 +76,8 @@ internal sealed class StateReplicator : MonoBehaviour
         {
             var state = kv.Value.GetStatus<MedicalBodyState>();
             // 进行中的效果每秒都要发：经过时间在变（倒计时、副作用窗口），但 Revision 只在阶段切换时递增。
-            bool running = state.Effects.Values.Any(e => !e.Completed);
+            // 器官负担 / 完整度也是逐秒变化的连续值，不是默认状态时同样每秒发。
+            bool running = state.Effects.Values.Any(e => !e.Completed) || !OrganMath.IsDefault(state.Organs);
             if (!full && !running && _sentRevision.TryGetValue(kv.Key, out var sent) && sent == state.Revision) continue;
             _sentRevision[kv.Key] = state.Revision;
             players.Add(new JObject { ["pid"] = kv.Key, ["state"] = JObject.FromObject(state) });
@@ -129,6 +131,7 @@ internal sealed class StateReplicator : MonoBehaviour
         var local = body.GetStatus<MedicalBodyState>();
         local.Version = incoming.Version;
         local.Effects = incoming.Effects;
+        local.Organs = incoming.Organs ?? new OrganData();
         local.Revision = incoming.Revision;
     }
 }

@@ -69,3 +69,21 @@ public sealed class EffectNote
     public bool Negative;
     public float Remaining = DefaultSeconds;
 }
+
+/// <summary>
+/// 肝肾数值（纯数据，存在 MedicalBodyState 里随存档与复制）。字段与 v0.5 OrganFunctionState 一一对应，默认值相同。
+/// </summary>
+public sealed class OrganData
+{
+    public float LiverLoad { get; set; }
+    public float KidneyLoad { get; set; }
+    public float LiverIntegrity { get; set; } = 100f;
+    public float KidneyIntegrity { get; set; } = 100f;
+    public float LiverSupport { get; set; }
+    public float KidneySupport { get; set; }
+
+    /// <summary>重复用药窗口（剩余秒数）、窗口内次数、窗口内累计剂量（v0.5 的 _recent / _recentCounts / _recentDose）。</summary>
+    public Dictionary<string, float> Recent { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, int> RecentCounts { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, float> RecentDose { get; set; } = new(StringComparer.Ordinal);
+}

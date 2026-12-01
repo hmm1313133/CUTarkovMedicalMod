@@ -179,6 +179,7 @@ internal static class EffectFrameworkTests
         R2Parity.Register(runner);
         R2Parity2.Register(runner);
         R2Parity3.Register(runner);
+        OrganParity.Register(runner);
     }
 
     private static OpSpec Op(System.Collections.Generic.IEnumerable<OpSpec> ops, OpKind kind) => ops.Single(o => o.Kind == kind);

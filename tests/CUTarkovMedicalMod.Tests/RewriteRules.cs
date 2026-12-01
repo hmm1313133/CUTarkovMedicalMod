@@ -162,6 +162,23 @@ internal static class RewriteRules
             Check.Matches(s, @"if \(!healerLocal\) return;", "no UI unless the healer is local");
         });
 
+        runner.Add("r3: 器官状态存在 MedicalBodyState 里，界面只读复制来的数据，不再新建本地组件", () =>
+        {
+            Check.Contains(src.Read("Runtime/Simulation/MedicalBodyState.cs"), "public OrganData Organs");
+            var organ = SourceIndex.CodeOnly(src.Read("Framework/OrganFunctionState.cs"));
+            Check.Contains(organ, "GetStatus<MedicalBodyState>().Organs", "values live in the replicated status");
+            Check.DoesNotMatch(organ, @"internal float (LiverLoad|KidneyLoad|LiverIntegrity|KidneyIntegrity)\s*([,;]|=(?!>))", "no local organ fields");
+            foreach (var f in new[] { "Framework/OrganMedicalPanel.cs", "Framework/OrganMoodleIndicator.cs", "Framework/SurgeryMenuMinigame.cs" })
+            {
+                var s = SourceIndex.CodeOnly(src.Read(f));
+                Check.DoesNotContain(s, "OrganFunctionState.Get(", f + " must not create a local component");
+                Check.Contains(s, "OrganFunctionState.Read(", f);
+            }
+            var rep = SourceIndex.CodeOnly(src.Read("Runtime/Replication/StateReplicator.cs"));
+            Check.Contains(rep, "local.Organs = ", "client copies organ data to its own body");
+            Check.Contains(rep, "OrganMath.IsDefault(state.Organs)", "non-default organ state is sent every second");
+        });
+
         runner.Add("i18n: 已迁移效果引用的所有文案 key 在中英文语言文件里都存在", () =>
         {
             var root = RepoLayout.FindRoot();

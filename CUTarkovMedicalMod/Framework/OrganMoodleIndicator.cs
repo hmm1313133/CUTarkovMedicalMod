@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Reflection;
+using CUTarkovMedicalMod.Core.Effects;
 using HarmonyLib;
 using UnityEngine;
 
@@ -44,8 +45,8 @@ internal static class OrganMoodleIndicator
         try { body = PlayerCamera.main != null ? PlayerCamera.main.body : null; } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
         if (body == null || !body.alive) return;
 
-        // 即使玩家从未打开健康面板，也保证状态组件存在，状态栏才能提示。
-        var state = OrganFunctionState.Get(body);
+        // v0.6：读复制来的只读状态（客户端也能看到主机结算的器官阶段）；复制尚未到达时不显示。
+        var state = OrganFunctionState.Read(body);
         if (state == null) return;
 
         if (IconsField.GetValue(manager) is not IDictionary icons) return;
@@ -95,7 +96,7 @@ internal static class OrganMoodleIndicator
             new Vector2(0.5f, 0.5f), ppu);
 
     /// <summary>负担状态栏：肝脏负担 / 肾脏负担。</summary>
-    private static void AddLoad(MoodleManager manager, OrganFunctionState state, bool liver)
+    private static void AddLoad(MoodleManager manager, OrganData state, bool liver)
     {
         float load = liver ? state.LiverLoad : state.KidneyLoad;
         var stage = OrganFunctionState.LoadStageOf(load);
@@ -117,7 +118,7 @@ internal static class OrganMoodleIndicator
     }
 
     /// <summary>完好度状态栏：肝脏受损/衰竭、肾脏受损/衰竭。</summary>
-    private static void AddIntegrity(MoodleManager manager, OrganFunctionState state, bool liver)
+    private static void AddIntegrity(MoodleManager manager, OrganData state, bool liver)
     {
         float integrity = liver ? state.LiverIntegrity : state.KidneyIntegrity;
         var stage = OrganFunctionState.StageOf(liver, integrity);
