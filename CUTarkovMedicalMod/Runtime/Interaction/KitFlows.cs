@@ -16,7 +16,7 @@ internal static class KitFlows
     private static Sprite? _bandageWrap;
 
     /// <summary>
-    /// 绷带急救包。与原版 bruisekit 和 v0.5 一致，每个非重放角色都调用 StartMinigame：
+    /// 绷带急救包。施救者本机打开小游戏；主机为客户端执行时也调用 StartMinigame（InvocationRules.StartsMinigame 的例外）：
     /// Together 的 StartMinigame Prefix 在拦截之前先把 OnUse 回调按物品同步 id 记下来，
     /// 主机收到客户端的 DoBandageAction 时调用的就是这份回调（BandageMinigame_DoBandageAction_MultiplayerPatch）。
     /// 主机不调用的话，客户端对队友包扎会被服务器拒绝。主机自己的屏幕不会因此打开小游戏（Together 拦截）。
@@ -27,7 +27,7 @@ internal static class KitFlows
         {
             if (limb == null || item == null) return;
             var role = MedicalInvocation.Resolve();
-            if (role == InvocationRole.Replay) return;
+            if (!InvocationRules.StartsMinigame(role, MedicalInvocation.HealerIsLocalForLimbUse(role), needsHostCallback: true)) return;
 
             var body = limb.body;
             bool thermal = kit.HasThermalMode && limb.isVital && !limb.isHead &&

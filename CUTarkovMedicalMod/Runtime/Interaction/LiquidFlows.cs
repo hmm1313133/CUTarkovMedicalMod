@@ -56,15 +56,17 @@ internal static class LiquidFlows
     }
 
     /// <summary>
-    /// 注射器小游戏（AI-2）。与急救包同理，每个非重放角色都调用 StartMinigame（Together 自己决定是否在本机打开）；
-    /// 客户端施救者本地 Inject 的量由 Together 转发给主机，主机再 Inject 一次触发回调。
+    /// 注射器小游戏（AI-2）：只在施救者本机打开。客户端施救者本地 Inject 的量由 Together 转发给主机，
+    /// 主机收到后直接调用 Inject（SyringeMinigame_Update_MultiplayerPatch.Server_SyringeMinigameInjectShit），
+    /// 不依赖主机自己开过小游戏，所以与急救包不同，主机为客户端执行时不调用 StartMinigame。
     /// </summary>
     public static void Syringe(Limb limb, Item item, LiquidDef def)
     {
         try
         {
             if (limb == null || item == null) return;
-            if (MedicalInvocation.Resolve() == InvocationRole.Replay) return;
+            var role = MedicalInvocation.Resolve();
+            if (!InvocationRules.StartsMinigame(role, MedicalInvocation.HealerIsLocalForLimbUse(role), needsHostCallback: false)) return;
             var wat = item.GetComponent<WaterContainerItem>();
             if (wat == null) { Plugin.Log.LogWarning($"[{def.ItemId}] WaterContainerItem not found."); return; }
             var color = new Color(def.Color.R, def.Color.G, def.Color.B, def.Color.A);

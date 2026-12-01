@@ -37,6 +37,19 @@ public static class InvocationRules
     /// 主机上只有确认施救者是主机本人时才为 true；无法确认时按「不是本机」处理，
     /// 宁可漏一次音效，也不在主机屏幕上替别人开界面。
     /// </summary>
+    /// <summary>
+    /// 是否调用 MinigameBase.StartMinigame。默认与界面一致：只有施救者本机打开。
+    /// 例外 needsHostCallback：Together 在 StartMinigame 拦截之前先把小游戏回调按物品记下来，
+    /// 主机收到客户端的操作时调用的就是这份回调（BandageMinigame 的 OnUse）。这种小游戏主机也必须调用，
+    /// 主机屏幕不会因此打开（Together 的 Prefix 在记下回调后返回 false）。旁观重放永远不调用。
+    /// </summary>
+    public static bool StartsMinigame(InvocationRole role, bool healerLocal, bool needsHostCallback)
+    {
+        if (role == InvocationRole.Replay) return false;
+        if (needsHostCallback && role == InvocationRole.Authority) return true;
+        return healerLocal;
+    }
+
     public static bool HealerIsLocal(InvocationRole role, bool healerKnown, bool healerLocal) => role switch
     {
         InvocationRole.Solo => true,

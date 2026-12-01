@@ -101,6 +101,19 @@ internal static class R3Parity
             Check.Equal("multitool.alert.dismembered", mt.dismemberedKey);
         });
 
+        runner.Add("invocation: 小游戏只在施救者本机打开；只有需要主机回调的（急救包）主机也调用；重放从不调用", () =>
+        {
+            foreach (var hostCallback in new[] { false, true })
+            {
+                Check.True(InvocationRules.StartsMinigame(InvocationRole.Solo, true, hostCallback), "solo");
+                Check.True(InvocationRules.StartsMinigame(InvocationRole.HealerPredict, true, hostCallback), "healer client");
+                Check.True(InvocationRules.StartsMinigame(InvocationRole.Authority, true, hostCallback), "host heals");
+                Check.False(InvocationRules.StartsMinigame(InvocationRole.Replay, false, hostCallback), "replay");
+            }
+            Check.False(InvocationRules.StartsMinigame(InvocationRole.Authority, false, needsHostCallback: false), "host for a client: syringe");
+            Check.True(InvocationRules.StartsMinigame(InvocationRole.Authority, false, needsHostCallback: true), "host for a client: bandage");
+        });
+
         runner.Add("itemuse: 一个物品只属于一类使用定义", () =>
         {
             var seen = new System.Collections.Generic.HashSet<string>(System.StringComparer.OrdinalIgnoreCase);

@@ -43,6 +43,9 @@ TogetherCompat  唯一接触 Together 内部的地方
 | `Authority` | 本机是主机 | 改数值；施救者是主机本人时也可以开界面 |
 | `Replay` | 联机、本机不是主机、施救者不是本机 | 什么都不做 |
 
+例外（R4 复核后补充）：Together 需要主机侧回调的小游戏（目前只有绷带急救包），主机为客户端执行时也调用 `StartMinigame`，
+让 Together 记下回调；主机屏幕不会打开。判定在 `InvocationRules.StartsMinigame`。
+
 施救者识别：肢体用读 Together 的 `PlayerCamera_ApplyWoundItem_MultiplayerPatch.last_wounditem_user`；整体用在 `Body.UseItem` / `UseItemInHand` 的调用上下文里记录。两种都只在 TogetherCompat 里实现。
 
 ### 同步字段分类
@@ -407,8 +410,25 @@ CMS 与多功能工具的入口合并为 `SurgeryFlow.OpenMenu` / `OpenMenuFromB
 `MedicalUseAttribute`（含 `[MedicalUse]` / `[MedicalLiquid]` / `[MedicalEffect]`）。注册器不再扫描特性。
 噩梦状态栏改为每帧 `MoodleRegistry.AddMoodle`（只在本机玩家）；管视后处理的场景刷新移到 `EffectTunnelRefreshPatch`。
 
-**与第三节目录结构的差异**：器官、手术小游戏、掉落、噩梦、控制台生成等代码仍在 `Framework/`。它们直接读写原版字段，
-搬进 `Runtime/` 会违反「原版字段只在 FieldWrites 写」的断言，需要先拆分，不属于本次范围。`Framework/` 下已没有物品系统文件（测试检查）。
+**与计划不一致的两处，处理方式**：
+
+1. **小游戏在主机上也打开（第二节「施救者预测」）**：原来急救包和 AI-2 都在除重放外的所有角色调用 `StartMinigame`。
+   复核 Together 源码后，两者需要分开：
+   - 急救包必须例外：Together 在 StartMinigame Prefix 里、拦截之前把 `OnUse` 按物品同步 id 记下来，主机收到客户端的包扎消息时调用的就是这份回调
+     （`MinigameBase_StartMinigame_MultiplayerPatch.cs:46`、`BandageMinigame_DoBandageAction_MultiplayerPatch.cs:42`）。
+   - AI-2 不需要：主机收到客户端的注射量后直接 `Inject`，不依赖主机开过小游戏（`SyringeMinigame_Update_MultiplayerPatch.cs:95-98`）。
+     已改为只在施救者本机打开。
+   规则收进纯函数 `InvocationRules.StartsMinigame(role, healerLocal, needsHostCallback)`，第二节的角色表补一条：
+   「需要主机回调的小游戏，主机为客户端执行时也调用 StartMinigame（主机屏幕不会打开）」。测试保证全库只有急救包声明 `needsHostCallback: true`。
+
+2. **`Framework/` 没有清空（第三节目录结构）**：器官、手术小游戏、Dune 物种缩放、噩梦、掉落、控制台生成仍在 `Framework/`，
+   其中 11 个文件共 87 处直接写原版字段（手术小游戏 32、Dune 缩放 15、器官 11 等）。原样搬进 `Runtime/` 会违反「原版字段只在 FieldWrites 写」，
+   拆分又会改动手术与器官的手感数值，超出 R4「删除旧框架」的范围。处理：
+   - 现在：用测试冻结每个文件的直接写入次数，只能减少不能增加（`layer: Framework/ 里直接写原版字段的位置被冻结`），新代码必须走 `FieldWrites`。
+   - 之后单独做 **R5**：把这些写入逐个移到 `FieldWrites` 的命名方法里（数值不变，按文件迁移、每个文件一个提交），
+     完成后把文件移入 `Runtime/` 对应层并删除 `Framework/` 目录。建议顺序：LimbSurgery / OrganRepairSync（小、只在主机）→
+     OrganFunctionState → DuneDrugEffectPatch → OrganRepairMinigame / ProsthesisInstallMinigame（交互与数值混在一起，最后拆）。
+   `Framework/` 下已没有物品系统文件（测试检查）。
 
 **版本**：0.6.0。生产代码 92 个文件、16,868 行（起点 107 个、26,604 行）。测试 130 条全绿。
 

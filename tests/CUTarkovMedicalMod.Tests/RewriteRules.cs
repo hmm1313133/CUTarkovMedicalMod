@@ -73,6 +73,34 @@ internal static class RewriteRules
             }
         });
 
+        runner.Add("layer: Framework/ 里直接写原版字段的位置被冻结，只能减少不能增加（待 R5 拆分）", () =>
+        {
+            // 这些文件在 v0.6 仍直接写 Body / Limb 字段（见 REWRITE_PLAN_V0.6 第七节 R5）。
+            // 数字是当前写入处数；拆分时调低，新增写入必须走 Runtime/Simulation/FieldWrites。
+            var allowed = new System.Collections.Generic.Dictionary<string, int>(StringComparer.Ordinal)
+            {
+                ["Framework/OrganRepairMinigame.cs"] = 32,
+                ["Framework/DuneDrugEffectPatch.cs"] = 15,
+                ["Framework/OrganFunctionState.cs"] = 11,
+                ["Framework/OrganRepairSync.cs"] = 6,
+                ["Framework/LimbSurgery.cs"] = 6,
+                ["Framework/NightmareSystem.cs"] = 5,
+                ["Framework/ProsthesisInstallMinigame.cs"] = 4,
+                ["Framework/WoundDropFallback.cs"] = 2,
+                ["Framework/SkillEffectHelper.cs"] = 2,
+                ["Framework/GroundMedicalUsePatch.cs"] = 2,
+                ["Framework/InjectorBox.cs"] = 2, // Wearable.secondaryLimbs，不是 Body 字段
+            };
+            var assign = new Regex(@"\b(?:body|_body|__instance|limb|_limb)\.(\w+)\s*(?:[-+*/]?=)(?!=)");
+            foreach (var kv in src.All)
+            {
+                if (!kv.Key.StartsWith("Framework/", StringComparison.Ordinal)) continue;
+                int n = assign.Matches(SourceIndex.CodeOnly(kv.Value)).Count;
+                allowed.TryGetValue(kv.Key, out var max);
+                Check.True(n <= max, $"{kv.Key}: {n} direct field writes (allowed {max}); route new writes through FieldWrites");
+            }
+        });
+
         runner.Add("layer: 新框架状态参与存档且不被 CUCoreLib 自身同步覆盖", () =>
         {
             var s = src.Read("Runtime/Simulation/MedicalBodyState.cs");
@@ -142,13 +170,18 @@ internal static class RewriteRules
             }
         });
 
-        runner.Add("r3: 急救包在每个非重放角色都开小游戏（Together 需要主机记下 OnUse 回调），数值只在回调里改", () =>
+        runner.Add("r3: 小游戏的打开时机统一由 InvocationRules.StartsMinigame 决定，只有急救包声明需要主机回调", () =>
         {
             var s = SourceIndex.CodeOnly(src.Read("Runtime/Interaction/KitFlows.cs"));
             var bandage = Method(s, "public static void Bandage(");
-            Check.Contains(bandage, "InvocationRole.Replay) return;");
+            Check.Contains(bandage, "InvocationRules.StartsMinigame(role, MedicalInvocation.HealerIsLocalForLimbUse(role), needsHostCallback: true)");
             Check.Contains(bandage, "FieldWrites.BandageStep(limb, item, kit, normalAngle, thermal)");
-            Check.DoesNotContain(bandage, "AppliesSimulation", "the host must also start the minigame to capture OnUse");
+            var syringe = Method(SourceIndex.CodeOnly(src.Read("Runtime/Interaction/LiquidFlows.cs")), "public static void Syringe(");
+            Check.Contains(syringe, "needsHostCallback: false", "Together injects on the host without the host's minigame");
+            int exceptions = 0;
+            foreach (var kv in src.All)
+                exceptions += Regex.Matches(SourceIndex.CodeOnly(kv.Value), @"needsHostCallback:\s*true").Count;
+            Check.Equal(1, exceptions, "only the bandage kit needs the host-side callback");
             var splint = Method(s, "public static void Splint(");
             Check.Contains(splint, "if (simulate) FieldWrites.AttachSplint(limb, def);");
             Check.Contains(splint, "HealerIsLocalForLimbUse(role)", "only the healer hears the splint sound");
@@ -252,7 +285,7 @@ internal static class RewriteRules
                 var body = Method(flows, m);
                 Check.Contains(body, "if (!MedicalInvocation.AppliesSimulation(role)) return;", m);
             }
-            Check.Contains(Method(flows, "public static void Syringe("), "InvocationRole.Replay) return;");
+            Check.Contains(Method(flows, "public static void Syringe("), "InvocationRules.StartsMinigame(");
         });
 
         runner.Add("r4: 生成后的配置统一在 ConfigureSpawned，不再有各自的贴图 / 碰撞箱 / moodle 图标注入", () =>
