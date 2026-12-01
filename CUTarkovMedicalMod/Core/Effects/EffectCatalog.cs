@@ -30,6 +30,13 @@ public static class EffectCatalog
         Add(MorphineEffect.Build());
         Add(MuleEffect.Build());
         Add(R1eEffect.Build());
+        // R2 第二批。
+        Add(Sj9Effect.Build());
+        Add(ThreeBtgEffect.Build());
+        Add(Xtg12Effect.Build());
+        Add(BluebloodEffect.Build());
+        Add(Obdolbos2Effect.Build());
+        Add(AdrenalineEffect.Build());
     }
 
     public static IReadOnlyList<EffectSpec> All => _all;

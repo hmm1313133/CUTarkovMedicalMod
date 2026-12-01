@@ -219,20 +219,8 @@ public static class WorldContainerLootSpawner
         // 针剂
         if (OrganSupportItems.Matches(itemKey))
             OrganSupportItems.Configure(item, itemKey);
-        else if (Sj9ItemSystem.IsSj9Request(req))
-            Sj9ItemSystem.ConfigureSpawnedItem(item, req);
-        else if (BluebloodItemSystem.IsBluebloodRequest(req))
-            BluebloodItemSystem.ConfigureSpawnedItem(item, req);
-        else if (Xtg12ItemSystem.IsXtg12Request(req))
-            Xtg12ItemSystem.ConfigureSpawnedItem(item, req);
         else if (ObdolbosItemSystem.IsObdolbosRequest(req))
             ObdolbosItemSystem.ConfigureSpawnedItem(item, req);
-        else if (Obdolbos2ItemSystem.IsObdolbos2Request(req))
-            Obdolbos2ItemSystem.ConfigureSpawnedItem(item, req);
-        else if (AdrenalineItemSystem.IsAdrenalineRequest(req))
-            AdrenalineItemSystem.ConfigureSpawnedItem(item, req);
-        else if (ThreeBTGItemSystem.Is3BTGRequest(req))
-            ThreeBTGItemSystem.ConfigureSpawnedItem(item, req);
         else if (InjectorBoxItemSystem.IsInjectorBoxRequest(req))
             InjectorBoxItemSystem.ConfigureSpawnedItem(item, req);
         else if (AluSplintItemSystem.IsAluSplintRequest(req))

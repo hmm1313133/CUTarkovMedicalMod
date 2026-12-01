@@ -32,6 +32,12 @@ public sealed class EffectInstance
     /// <summary>已经打开过、执行过 OnOpen 的时间窗 id（每次注射清空）。</summary>
     public List<string> OpenedWindows = new();
 
+    /// <summary>本次效果实例累计注射次数（首次为 1，刷新递增；效果结束后移除，再注射重新从 1 开始）。</summary>
+    public int InjectionCount = 1;
+
+    /// <summary>LimbFieldLinearClear 的快照：key = "opKey|肢体下标"。</summary>
+    public Dictionary<string, float> Snapshots = new(StringComparer.Ordinal);
+
     /// <summary>耐力上限加成的峰值基准。</summary>
     public float StaminaBaseline;
 

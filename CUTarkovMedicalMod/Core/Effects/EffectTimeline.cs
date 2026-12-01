@@ -53,22 +53,32 @@ public static class EffectTimeline
     /// <summary>
     /// 当前应当生效的持续操作，带稳定的 key（"p:阶段:序号" / "w:窗口:序号"），
     /// 主机据此对比已生效集合，决定哪些操作需要进入、维持或撤销。
+    /// injectionCount ≥ 2 时排除 <see cref="EffectSpec.FirstInjectionOnlyOps"/> 里的操作。
     /// </summary>
-    public static List<KeyValuePair<string, OpSpec>> ActiveOps(EffectSpec spec, int phase, float elapsed)
+    public static List<KeyValuePair<string, OpSpec>> ActiveOps(EffectSpec spec, int phase, float elapsed, int injectionCount = 1)
     {
         var result = new List<KeyValuePair<string, OpSpec>>();
         var phaseId = PhaseId(spec, phase);
         if (phaseId == null) return result;
+        bool repeat = injectionCount >= 2 && spec.FirstInjectionOnlyOps.Count > 0;
 
         var current = spec.Phases[phase];
         for (int i = 0; i < current.Ops.Count; i++)
-            result.Add(new KeyValuePair<string, OpSpec>($"p:{current.Id}:{i}", current.Ops[i]));
+        {
+            var key = $"p:{current.Id}:{i}";
+            if (repeat && spec.FirstInjectionOnlyOps.Contains(key)) continue;
+            result.Add(new KeyValuePair<string, OpSpec>(key, current.Ops[i]));
+        }
 
         foreach (var w in spec.Windows)
         {
             if (!IsWindowOpen(w, phaseId, elapsed)) continue;
             for (int i = 0; i < w.Ops.Count; i++)
-                result.Add(new KeyValuePair<string, OpSpec>($"w:{w.Id}:{i}", w.Ops[i]));
+            {
+                var key = $"w:{w.Id}:{i}";
+                if (repeat && spec.FirstInjectionOnlyOps.Contains(key)) continue;
+                result.Add(new KeyValuePair<string, OpSpec>(key, w.Ops[i]));
+            }
         }
         return result;
     }
@@ -86,16 +96,21 @@ public static class EffectTimeline
 
     /// <summary>
     /// 当前应显示的名称与描述：最后一个定义了 Display 的打开窗口 &gt; 当前阶段的 Display &gt; 效果默认显示。
+    /// injectionCount ≥ 2 时窗口与默认显示优先用 RepeatDisplay。
     /// </summary>
-    public static DisplayVariant DisplayFor(EffectSpec spec, int phase, float elapsed)
+    public static DisplayVariant DisplayFor(EffectSpec spec, int phase, float elapsed, int injectionCount = 1)
     {
+        bool repeat = injectionCount >= 2;
         DisplayVariant? chosen = null;
         foreach (var w in OpenWindows(spec, phase, elapsed))
-            if (w.Display != null) chosen = w.Display;
+        {
+            var d = repeat && w.RepeatDisplay != null ? w.RepeatDisplay : w.Display;
+            if (d != null) chosen = d;
+        }
         if (chosen != null) return chosen;
         if (phase >= 0 && phase < spec.Phases.Count && spec.Phases[phase].Display != null)
             return spec.Phases[phase].Display!;
-        return spec.Display;
+        return repeat && spec.RepeatDisplay != null ? spec.RepeatDisplay : spec.Display;
     }
 
     /// <summary>当前阶段剩余秒数。</summary>

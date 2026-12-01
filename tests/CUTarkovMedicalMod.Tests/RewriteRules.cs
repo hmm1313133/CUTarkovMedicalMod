@@ -148,7 +148,11 @@ internal static class RewriteRules
                 var path = System.IO.Path.Combine(root, "CUTarkovMedicalMod", "Lang", lang);
                 var text = System.IO.File.ReadAllText(path);
                 foreach (var key in EffectKeys())
+                {
+                    // 肾上腺素 v0.5 的 buff 名称就是未翻译的原始 key，有意保留。
+                    if (key == "adrenaline") continue;
                     Check.Contains(text, "\"" + key + "\"", $"{lang} missing key");
+                }
             }
         });
     }
@@ -177,9 +181,11 @@ internal static class RewriteRules
         foreach (var spec in EffectCatalog.All)
         {
             Variant(spec.Display);
+            Variant(spec.RepeatDisplay);
             foreach (var p in spec.Phases) { Variant(p.Display); Actions(p.OnEnter); }
-            foreach (var w in spec.Windows) { Variant(w.Display); Actions(w.OnOpen); }
+            foreach (var w in spec.Windows) { Variant(w.Display); Variant(w.RepeatDisplay); Actions(w.OnOpen); }
             Actions(spec.OnFirstApply);
+            Actions(spec.OnRepeatApply);
             Actions(spec.OnApply);
             Actions(spec.OnRefresh);
             Actions(spec.OnComplete);

@@ -137,20 +137,8 @@ public static class MedcrateStimSpawner
 
     private static void ConfigureItem(string itemKey, MedicalGrantRequest req, Item item)
     {
-        if (Sj9ItemSystem.IsSj9Request(req))
-            Sj9ItemSystem.ConfigureSpawnedItem(item, req);
-        else if (BluebloodItemSystem.IsBluebloodRequest(req))
-            BluebloodItemSystem.ConfigureSpawnedItem(item, req);
-        else if (Xtg12ItemSystem.IsXtg12Request(req))
-            Xtg12ItemSystem.ConfigureSpawnedItem(item, req);
-        else if (ObdolbosItemSystem.IsObdolbosRequest(req))
+        if (ObdolbosItemSystem.IsObdolbosRequest(req))
             ObdolbosItemSystem.ConfigureSpawnedItem(item, req);
-        else if (Obdolbos2ItemSystem.IsObdolbos2Request(req))
-            Obdolbos2ItemSystem.ConfigureSpawnedItem(item, req);
-        else if (AdrenalineItemSystem.IsAdrenalineRequest(req))
-            AdrenalineItemSystem.ConfigureSpawnedItem(item, req);
-        else if (ThreeBTGItemSystem.Is3BTGRequest(req))
-            ThreeBTGItemSystem.ConfigureSpawnedItem(item, req);
         else
         {
             item.id = itemKey;

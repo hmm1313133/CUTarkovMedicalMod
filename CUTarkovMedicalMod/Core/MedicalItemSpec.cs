@@ -147,17 +147,17 @@ public static class MedicalItems
         Stim("sj1",          "sj1.png",            null);
         Stim("pnb",          "pnb.png",            null);
         Stim("obdolbos",     "obdolbos.png",       typeof(ObdolbosItemSystem),      effect: "obdolbos");
-        Stim("sj9",          "sj9.png",            typeof(Sj9ItemSystem),           effect: "sj9");
-        Stim("blueblood",    "blueblood.png",      typeof(BluebloodItemSystem),     effect: "blueblood");
-        Stim("xtg12",        "xtg12.png",          typeof(Xtg12ItemSystem),         effect: "xtg12");
+        Stim("sj9",          "sj9.png",            null);
+        Stim("blueblood",    "blueblood.png",      null);
+        Stim("xtg12",        "xtg12.png",          null);
         Stim("mildronate",   "Mildronate.png",     null);
         Stim("2a2btg",       "2a2btg.png",         null);
-        Stim("obdolbos2",    "obd2.png",           typeof(Obdolbos2ItemSystem),     effect: "obdolbos2");
+        Stim("obdolbos2",    "obd2.png",           null);
         Stim("r1e",          "r1e.png",            null);
         Stim("trimadol",     "trimadol.png",       null);
         Stim("p22",          "p22.png",            null);
-        Stim("3btg",         "3-(b-TG).png",       typeof(ThreeBTGItemSystem),      effect: "3btg");
-        Stim("adrenaline",   "adrenaline.png",     typeof(AdrenalineItemSystem));
+        Stim("3btg",         "3-(b-TG).png",       null);
+        Stim("adrenaline",   "adrenaline.png",     null);
 
         // 多剂量注射器 / 液体药品：由 LiquidRegistry 官方回调表达。
         Liquid("ai2",         "ai2.png",           typeof(AI2ItemSystem),        AI2ItemSystem.LiquidId,        100f, 7);

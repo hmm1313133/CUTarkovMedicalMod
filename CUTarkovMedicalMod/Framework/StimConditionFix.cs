@@ -14,15 +14,15 @@ public static class StimConditionFix
     private static readonly HashSet<string> ModStimKeys = new()
     {
         // v0.6 已迁移到新框架的针剂直接用物品 id。
-        "cu_morphine", "sj1", "propital", "sj6", Sj9ItemSystem.ItemKey, "etg_c",
+        "cu_morphine", "sj1", "propital", "sj6", "sj9", "etg_c",
         "mildronate", "pnb", ObdolbosItemSystem.ItemKey,
-        Obdolbos2ItemSystem.ItemKey, "sj12", BluebloodItemSystem.ItemKey,
-        "mule", "zagustin", Xtg12ItemSystem.ItemKey,
+        "obdolbos2", "sj12", "blueblood",
+        "mule", "zagustin", "xtg12",
         "2a2btg",
         "r1e",
         "trimadol",
-        ThreeBTGItemSystem.ItemKey,
-        AdrenalineItemSystem.ItemKey,
+        "3btg",
+        "adrenaline",
         "p22",
     };
 

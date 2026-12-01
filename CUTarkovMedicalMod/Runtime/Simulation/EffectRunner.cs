@@ -52,11 +52,14 @@ public sealed class EffectRunner : MonoBehaviour
             existing.Phase = 0;
             existing.Elapsed = 0f;
             existing.Completed = false;
+            existing.InjectionCount++;
             existing.Accumulators.Clear();
             existing.OpenedWindows.Clear();
             existing.LimbLast.Clear();
+            existing.Snapshots.Clear();
+            runner.RunActions(existing, spec.OnRepeatApply);
             runner.RunActions(existing, spec.OnApply);
-            FieldWrites.Log($"[EffectRunner] '{spec.Id}' refreshed on {body.name}.");
+            FieldWrites.Log($"[EffectRunner] '{spec.Id}' refreshed on {body.name} (injection #{existing.InjectionCount}).");
         }
         else
         {
@@ -168,7 +171,7 @@ public sealed class EffectRunner : MonoBehaviour
     /// <summary>对比「应生效」与「已生效」：进入新操作、撤销离开的操作。返回是否有变化。</summary>
     private bool Reconcile(EffectSpec spec, EffectInstance instance)
     {
-        var desired = EffectTimeline.ActiveOps(spec, instance.Phase, instance.Elapsed);
+        var desired = EffectTimeline.ActiveOps(spec, instance.Phase, instance.Elapsed, instance.InjectionCount);
         var desiredKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var d in desired) desiredKeys.Add(d.Key);
         bool changed = false;
@@ -227,6 +230,19 @@ public sealed class EffectRunner : MonoBehaviour
                 instance.LimbLast.Clear();
                 ForEachLimb(LimbFilter.All, (i, limb) => instance.LimbLast[i] = limb.muscleHealth);
                 return 0f;
+            case OpKind.ImmunityBonus:
+                Register(spec, key, op, instance);
+                return 0f;
+            case OpKind.ImmunityReduction:
+                ImmunityReductionManager.AddReduction(_body, op.A,
+                    Math.Max(0.1f, EffectTimeline.PhaseRemaining(spec, instance.Phase, instance.Elapsed)));
+                return 0f;
+            case OpKind.LimbFieldLinearClear:
+                ForEachLimb(op.Limbs, (i, limb) =>
+                {
+                    if (FieldWrites.TryGetLimb(limb, op.Field, out var v)) instance.Snapshots[key + "|" + i] = v;
+                });
+                return 0f;
             default:
                 // 管视、颤抖属于本机屏幕效果，由表现层根据复制来的状态处理；负重由公式汇总。
                 return 0f;
@@ -236,7 +252,7 @@ public sealed class EffectRunner : MonoBehaviour
     /// <summary>按定义顺序维持生效中的操作（例如先限制耐力上限，再加耐力恢复，与 v0.5 一致）。</summary>
     private void Maintain(EffectSpec spec, EffectInstance instance, float dt)
     {
-        foreach (var d in EffectTimeline.ActiveOps(spec, instance.Phase, instance.Elapsed))
+        foreach (var d in EffectTimeline.ActiveOps(spec, instance.Phase, instance.Elapsed, instance.InjectionCount))
         {
             if (!instance.Active.TryGetValue(d.Key, out var baseline)) continue;
             var op = d.Value;
@@ -365,6 +381,42 @@ public sealed class EffectRunner : MonoBehaviour
                     }
                 });
                 break;
+
+            case OpKind.LimbFieldRate:
+                ForEachLimb(op.Limbs, (_, limb) =>
+                {
+                    if (FieldWrites.TryGetLimb(limb, op.Field, out var before))
+                        FieldWrites.TrySetLimb(limb, op.Field, EffectTimeline.Clamp(before + op.A * dt, op.Min, op.Max));
+                });
+                break;
+
+            case OpKind.LimbFieldFloorTick:
+            {
+                if (Tick(instance, key, dt, op.Interval) == 0) break;
+                ForEachLimb(op.Limbs, (_, limb) =>
+                {
+                    if (FieldWrites.TryGetLimb(limb, op.Field, out var before) && before < op.A)
+                        FieldWrites.TrySetLimb(limb, op.Field, op.A);
+                });
+                break;
+            }
+
+            case OpKind.LimbFieldLinearClear:
+            {
+                int n = Tick(instance, key, dt, op.Interval);
+                if (n == 0) break;
+                ForEachLimb(op.Limbs, (i, limb) =>
+                {
+                    if (!instance.Snapshots.TryGetValue(key + "|" + i, out var snap)) return;
+                    if (!FieldWrites.TryGetLimb(limb, op.Field, out var cur)) return;
+                    FieldWrites.TrySetLimb(limb, op.Field, Math.Max(0f, cur - snap * op.A * n));
+                });
+                break;
+            }
+
+            case OpKind.ImmunityBonus:
+                if (!_registered.Contains(spec.Id + "|" + key)) Register(spec, key, op, instance);
+                break;
         }
     }
 
@@ -387,6 +439,8 @@ public sealed class EffectRunner : MonoBehaviour
         var remaining = Math.Max(0.1f, EffectTimeline.PhaseRemaining(spec, instance.Phase, instance.Elapsed));
         if (op.Kind == OpKind.StaminaCapBonus) StaminaCapBonusManager.AddBonus(_body, op.A, remaining, spec.Id);
         else if (op.Kind == OpKind.StaminaRecoveryBonus) StaminaBonusManager.AddBonus(_body, op.A, remaining, spec.Id);
+        else if (op.Kind == OpKind.ImmunityBonus)
+            ImmunityBonusManager.AddBonus(_body, op.A, op.Interval > 0f ? Math.Min(op.Interval, remaining) : remaining, spec.Id);
         _registered.Add(spec.Id + "|" + key);
     }
 
@@ -414,6 +468,22 @@ public sealed class EffectRunner : MonoBehaviour
             case OpKind.MuscleDamageReduction:
                 instance.LimbLast.Clear();
                 break;
+            case OpKind.ImmunityBonus:
+                ImmunityBonusManager.ClearBonus(_body, spec.Id);
+                _registered.Remove(spec.Id + "|" + key);
+                break;
+            case OpKind.ImmunityReduction:
+                // v0.5 Cleanup 调用 ClearReductions，清除该 Body 的所有免疫减幅（不区分来源）。
+                ImmunityReductionManager.ClearReductions(_body);
+                break;
+            case OpKind.LimbFieldLinearClear:
+            {
+                var prefix = key + "|";
+                List<string>? drop = null;
+                foreach (var k in instance.Snapshots.Keys) if (k.StartsWith(prefix, StringComparison.Ordinal)) (drop ??= new List<string>()).Add(k);
+                if (drop != null) foreach (var k in drop) instance.Snapshots.Remove(k);
+                break;
+            }
         }
     }
 
@@ -490,6 +560,19 @@ public sealed class EffectRunner : MonoBehaviour
                 RunActions(instance, a.Then);
                 break;
             }
+            case ActionKind.AddLimbsField:
+                ForEachLimb(a.Limbs, (_, limb) =>
+                {
+                    if (FieldWrites.TryGetLimb(limb, a.Field, out var lv))
+                        FieldWrites.TrySetLimb(limb, a.Field, EffectTimeline.Clamp(lv + a.Amount, a.Min, a.Max));
+                });
+                break;
+            case ActionKind.AddExp:
+                FieldWrites.AddExp(_body, a.Stat, a.Amount);
+                break;
+            case ActionKind.Vomit:
+                FieldWrites.Vomit(_body);
+                break;
             case ActionKind.InjectLiquid:
                 FieldWrites.InjectLiquid(_body, a.Key, a.Amount);
                 break;
@@ -519,6 +602,7 @@ public sealed class EffectRunner : MonoBehaviour
             var limb = limbs[i];
             if (limb == null || limb.dismembered) continue;
             if (filter == LimbFilter.VitalNonHead && !(limb.isVital && !limb.isHead)) continue;
+            if (filter == LimbFilter.HeadOrVital && !(limb.isHead || limb.isVital)) continue;
             action(i, limb);
         }
     }

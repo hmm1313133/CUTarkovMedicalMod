@@ -49,6 +49,24 @@ public enum OpKind
     BlockBleeding,
     /// <summary>每帧检测肢体 muscleHealth 下降，把降幅减少 A（例如 0.3 = 少掉 30%）。</summary>
     MuscleDamageReduction,
+
+    /// <summary>每帧对符合 Limbs 的每个肢体 Field += A × dt，再按 [Min, Max] 钳制（连续变化，不是整秒）。</summary>
+    LimbFieldRate,
+    /// <summary>每满 Interval 秒，把符合 Limbs 的每个肢体的 Field 抬到不低于 A。</summary>
+    LimbFieldFloorTick,
+    /// <summary>向免疫力多来源管理器登记 +A（取所有来源最大值）；Interval &gt; 0 时登记时长为 Interval 秒，否则为阶段剩余。</summary>
+    ImmunityBonus,
+    /// <summary>进入时登记免疫力减幅 A（时长为阶段剩余）；离开时清除该 Body 的所有减幅（与 v0.5 一致）。</summary>
+    ImmunityReduction,
+    /// <summary>本机屏幕颤抖：每帧覆盖为 A，离开时归零（表现层）。与 <see cref="Tremor"/> 只保证下限不同。</summary>
+    TremorOverride,
+    /// <summary>本机听觉增强：每帧在混音器 Volume 上加 A dB（表现层，只作用于本机玩家）。</summary>
+    HearingBoost,
+    /// <summary>
+    /// 进入时快照符合 Limbs 的每个肢体的 Field；之后每满 Interval 秒减去 快照 × A（下限 0）。
+    /// 用于「Duration 秒内线性清除初始值的 A×(Duration/Interval)」。
+    /// </summary>
+    LimbFieldLinearClear,
 }
 
 /// <summary>瞬时操作：注射、刷新、阶段进入、窗口打开或自然结束时执行一次。</summary>
@@ -76,6 +94,12 @@ public enum ActionKind
     StopAllBleeding,
     /// <summary>对符合 Limbs 的第一个肢体 Field += Amount；命中后执行 Then，未命中则什么都不做。</summary>
     AddFirstLimbField,
+    /// <summary>对符合 Limbs 的每个肢体 Field += Amount，再按 [Min, Max] 钳制。</summary>
+    AddLimbsField,
+    /// <summary>直接增加技能经验 Amount，不受经验倍率影响，可升级。</summary>
+    AddExp,
+    /// <summary>调用原版 Body.vomiter.Vomit()。</summary>
+    Vomit,
     /// <summary>调用原版液体 Key 的 onHealthUse(Amount, 第一个未断肢肢体)。</summary>
     InjectLiquid,
     /// <summary>记录当前体温，作为 TemperatureDrift 的基准。</summary>
@@ -92,6 +116,8 @@ public enum LimbFilter
     VitalNonHead,
     /// <summary>LimbByName("chest") → LimbByName("torso") → limbs[1]（与 v0.5 SJ9 一致）。</summary>
     Chest,
+    /// <summary>isHead || isVital（与 v0.5 Obdolbos2 一致）。</summary>
+    HeadOrVital,
 }
 
 /// <summary>与游戏 Skills.AddExp 的 stat 编号一致。</summary>
@@ -123,10 +149,17 @@ public static class BodyField
     public const string Consciousness = "consciousness";
     public const string Temperature = "temperature";
     public const string ClawHealth = "clawHealth";
+    public const string VenomCurrent = "venomCurrent";
+    public const string VenomTotal = "venomTotal";
+    public const string SepticShock = "septicShock";
+    public const string RadiationSickness = "radiationSickness";
+    public const string InternalBleeding = "internalBleeding";
+    public const string Hemothorax = "hemothorax";
 
     public const string LimbMuscleHealth = "muscleHealth";
     public const string LimbSkinHealth = "skinHealth";
     public const string LimbPain = "pain";
+    public const string LimbInfectionAmount = "infectionAmount";
 }
 
 public sealed class OpSpec
@@ -172,6 +205,17 @@ public sealed class OpSpec
     public static OpSpec CarryWeightBonus(float bonus) => new() { Kind = OpKind.CarryWeightBonus, A = bonus };
     public static OpSpec BlockBleeding() => new() { Kind = OpKind.BlockBleeding };
     public static OpSpec MuscleDamageReduction(float fraction) => new() { Kind = OpKind.MuscleDamageReduction, A = fraction };
+    public static OpSpec LimbFieldRate(LimbFilter limbs, string field, float perSecond, float min = float.NaN, float max = float.NaN) =>
+        new() { Kind = OpKind.LimbFieldRate, Limbs = limbs, Field = field, A = perSecond, Min = min, Max = max };
+    public static OpSpec LimbFieldFloorTick(LimbFilter limbs, string field, float floor, float interval = 1f) =>
+        new() { Kind = OpKind.LimbFieldFloorTick, Limbs = limbs, Field = field, A = floor, Interval = interval };
+    public static OpSpec ImmunityBonus(float amount, float registerSeconds = 0f) =>
+        new() { Kind = OpKind.ImmunityBonus, A = amount, Interval = registerSeconds };
+    public static OpSpec ImmunityReduction(float amount) => new() { Kind = OpKind.ImmunityReduction, A = amount };
+    public static OpSpec TremorOverride(float intensity) => new() { Kind = OpKind.TremorOverride, A = intensity };
+    public static OpSpec HearingBoost(float db) => new() { Kind = OpKind.HearingBoost, A = db };
+    public static OpSpec LimbFieldLinearClear(LimbFilter limbs, string field, float fractionPerTick, float interval = 1f) =>
+        new() { Kind = OpKind.LimbFieldLinearClear, Limbs = limbs, Field = field, A = fractionPerTick, Interval = interval };
 }
 
 public sealed class ActionSpec
@@ -204,6 +248,10 @@ public sealed class ActionSpec
     public static ActionSpec StopAllBleeding() => new() { Kind = ActionKind.StopAllBleeding };
     public static ActionSpec AddFirstLimbField(LimbFilter limbs, string field, float amount, params ActionSpec[] then) =>
         new() { Kind = ActionKind.AddFirstLimbField, Limbs = limbs, Field = field, Amount = amount, Then = new List<ActionSpec>(then) };
+    public static ActionSpec AddLimbsField(LimbFilter limbs, string field, float amount, float min = float.NaN, float max = float.NaN) =>
+        new() { Kind = ActionKind.AddLimbsField, Limbs = limbs, Field = field, Amount = amount, Min = min, Max = max };
+    public static ActionSpec AddExp(int stat, float amount) => new() { Kind = ActionKind.AddExp, Stat = stat, Amount = amount };
+    public static ActionSpec Vomit() => new() { Kind = ActionKind.Vomit };
     public static ActionSpec InjectLiquid(string liquidId, float amount) => new() { Kind = ActionKind.InjectLiquid, Key = liquidId, Amount = amount };
     public static ActionSpec RecordTemperatureBaseline() => new() { Kind = ActionKind.RecordTemperatureBaseline };
     public static ActionSpec Chance(float probability, params ActionSpec[] then) =>
@@ -246,6 +294,8 @@ public sealed class WindowSpec
     public List<ActionSpec> OnOpen = new();
     /// <summary>窗口打开时的显示（优先于阶段显示）；为 null 时不改变。</summary>
     public DisplayVariant? Display;
+    /// <summary>注射次数 ≥ 2 时窗口打开时的显示；为 null 时用 Display。</summary>
+    public DisplayVariant? RepeatDisplay;
 }
 
 /// <summary>一个持续型医疗效果的完整定义。</summary>
@@ -262,6 +312,18 @@ public sealed class EffectSpec
 
     /// <summary>效果不存在时注射才执行，先于 OnApply（v0.5 的「首次」：效果结束后再注射也算首次）。</summary>
     public List<ActionSpec> OnFirstApply = new();
+
+    /// <summary>效果仍在进行时再次注射才执行（在 OnRefresh 之后、OnApply 之前）。</summary>
+    public List<ActionSpec> OnRepeatApply = new();
+
+    /// <summary>
+    /// 只在第一针（InjectionCount == 1）生效的持续操作 key 前缀；第二针起这些操作被永久移除（与 v0.5 Obdolbos2 一致）。
+    /// 例如 "p:buff:2" 或 "w:x:0"。
+    /// </summary>
+    public HashSet<string> FirstInjectionOnlyOps = new(StringComparer.Ordinal);
+
+    /// <summary>注射次数 ≥ 2 时改用的默认显示（窗口 / 阶段的 AltDisplay 同理）。</summary>
+    public DisplayVariant? RepeatDisplay;
 
     /// <summary>每次注射都执行（首次与再次注射）。</summary>
     public List<ActionSpec> OnApply = new();

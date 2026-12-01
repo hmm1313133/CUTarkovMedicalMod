@@ -120,14 +120,6 @@ public static class ConsoleSpawnPatch
             OrganSupportItems.Configure(item, request.ItemKey);
         else if (ObdolbosItemSystem.IsObdolbosRequest(request))
             ObdolbosItemSystem.ConfigureSpawnedItem(item, request);
-        else if (Sj9ItemSystem.IsSj9Request(request))
-            Sj9ItemSystem.ConfigureSpawnedItem(item, request);
-        else if (BluebloodItemSystem.IsBluebloodRequest(request))
-            BluebloodItemSystem.ConfigureSpawnedItem(item, request);
-        else if (Xtg12ItemSystem.IsXtg12Request(request))
-            Xtg12ItemSystem.ConfigureSpawnedItem(item, request);
-        else if (Obdolbos2ItemSystem.IsObdolbos2Request(request))
-            Obdolbos2ItemSystem.ConfigureSpawnedItem(item, request);
         else if (AI2ItemSystem.IsAi2Request(request))
             AI2ItemSystem.ConfigureSpawnedItem(item, request);
         else if (GoldenStarItemSystem.IsGoldenStarRequest(request))
@@ -150,10 +142,6 @@ public static class ConsoleSpawnPatch
             MultiToolItemSystem.ConfigureSpawnedItem(item, request);
         else if (CmsKitItemSystem.IsCmsRequest(request))
             CmsKitItemSystem.ConfigureSpawnedItem(item, request);
-        else if (ThreeBTGItemSystem.Is3BTGRequest(request))
-            ThreeBTGItemSystem.ConfigureSpawnedItem(item, request);
-        else if (AdrenalineItemSystem.IsAdrenalineRequest(request))
-            AdrenalineItemSystem.ConfigureSpawnedItem(item, request);
         else if (H2O2ItemSystem.IsH2O2Request(request))
             H2O2ItemSystem.ConfigureSpawnedItem(item, request);
         else if (MultivitaminItemSystem.IsMultivitaminRequest(request))

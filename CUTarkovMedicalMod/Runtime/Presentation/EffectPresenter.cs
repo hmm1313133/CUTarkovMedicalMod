@@ -45,7 +45,7 @@ internal static class EffectPresenter
             if (state == null || !state.Effects.TryGetValue(spec.Id, out var inst)) return null;
             if (inst.Completed && inst.Notes.Count == 0) return null;
 
-            var display = EffectTimeline.DisplayFor(spec, inst.Phase, inst.Elapsed);
+            var display = EffectTimeline.DisplayFor(spec, inst.Phase, inst.Elapsed, inst.InjectionCount);
             var remaining = EffectTimeline.CountdownRemaining(spec, inst.Phase, inst.Elapsed);
             if (remaining <= 0f && inst.Notes.Count == 0) return null;
 
@@ -93,13 +93,13 @@ internal static class EffectPresenter
         var state = body != null ? StateReplicator.StateFor(body) : null;
 
         bool tunnel = false;
-        float tunnelMin = 1f, tunnelMax = 1f, tremor = 0f;
+        float tunnelMin = 1f, tunnelMax = 1f, tremor = 0f, tremorOverride = 0f, hearing = 0f;
         if (state != null)
         {
             foreach (var inst in state.Effects.Values)
             {
                 if (inst.Completed || !EffectCatalog.TryGet(inst.Id, out var spec)) continue;
-                foreach (var op in EffectTimeline.ActiveOps(spec, inst.Phase, inst.Elapsed))
+                foreach (var op in EffectTimeline.ActiveOps(spec, inst.Phase, inst.Elapsed, inst.InjectionCount))
                 {
                     switch (op.Value.Kind)
                     {
@@ -111,14 +111,40 @@ internal static class EffectPresenter
                         case OpKind.Tremor:
                             tremor = Mathf.Max(tremor, op.Value.A);
                             break;
+                        case OpKind.TremorOverride:
+                            tremorOverride = Mathf.Max(tremorOverride, op.Value.A);
+                            break;
+                        case OpKind.HearingBoost:
+                            hearing = Mathf.Max(hearing, op.Value.A);
+                            break;
                     }
                 }
             }
         }
 
-        if (tremor > 0f && body != null) FieldWrites.MaintainTremor(body, tremor);
+        if (body != null)
+        {
+            if (tremorOverride > 0f)
+            {
+                FieldWrites.SetTremor(body, tremorOverride);
+                _tremorOverrideOwned = true;
+            }
+            else if (_tremorOverrideOwned)
+            {
+                // v0.5：覆盖型颤抖结束时把 miscShakeIntensity 清零。
+                FieldWrites.SetTremor(body, 0f);
+                _tremorOverrideOwned = false;
+            }
+            if (tremor > 0f) FieldWrites.MaintainTremor(body, tremor);
+        }
+        HearingBoostDb = hearing;
         ApplyTunnel(body, tunnel, tunnelMin, tunnelMax);
     }
+
+    /// <summary>当前本机听觉增强（dB），由 <see cref="EffectHearingPatch"/> 在原版写入混音器之后叠加。</summary>
+    public static float HearingBoostDb { get; private set; }
+
+    private static bool _tremorOverrideOwned;
 
     /// <summary>
     /// 只在本层确实开启过管视时才负责关闭，避免和尚未迁移的旧效果（它们直接控制同一个遮罩）互相覆盖。

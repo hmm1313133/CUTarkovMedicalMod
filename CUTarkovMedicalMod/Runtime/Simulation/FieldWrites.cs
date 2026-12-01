@@ -35,6 +35,12 @@ internal static class FieldWrites
             case BodyField.Consciousness: value = body.consciousness; return true;
             case BodyField.Temperature: value = body.temperature; return true;
             case BodyField.ClawHealth: value = body.clawHealth; return true;
+            case BodyField.VenomCurrent: value = body.venomCurrent; return true;
+            case BodyField.VenomTotal: value = body.venomTotal; return true;
+            case BodyField.SepticShock: value = body.septicShock; return true;
+            case BodyField.RadiationSickness: value = body.radiationSickness; return true;
+            case BodyField.InternalBleeding: value = body.internalBleeding; return true;
+            case BodyField.Hemothorax: value = body.hemothorax; return true;
             default: value = 0f; return Unknown(field);
         }
     }
@@ -60,6 +66,12 @@ internal static class FieldWrites
             case BodyField.Consciousness: body.consciousness = value; return true;
             case BodyField.Temperature: body.temperature = value; return true;
             case BodyField.ClawHealth: body.clawHealth = value; return true;
+            case BodyField.VenomCurrent: body.venomCurrent = value; return true;
+            case BodyField.VenomTotal: body.venomTotal = value; return true;
+            case BodyField.SepticShock: body.septicShock = value; return true;
+            case BodyField.RadiationSickness: body.radiationSickness = value; return true;
+            case BodyField.InternalBleeding: body.internalBleeding = value; return true;
+            case BodyField.Hemothorax: body.hemothorax = value; return true;
             default: return Unknown(field);
         }
     }
@@ -80,6 +92,7 @@ internal static class FieldWrites
             case BodyField.LimbMuscleHealth: value = limb.muscleHealth; return true;
             case BodyField.LimbSkinHealth: value = limb.skinHealth; return true;
             case BodyField.LimbPain: value = limb.pain; return true;
+            case BodyField.LimbInfectionAmount: value = limb.infectionAmount; return true;
             default: value = 0f; return Unknown(field);
         }
     }
@@ -91,6 +104,7 @@ internal static class FieldWrites
             case BodyField.LimbMuscleHealth: limb.muscleHealth = value; return true;
             case BodyField.LimbSkinHealth: limb.skinHealth = value; return true;
             case BodyField.LimbPain: limb.pain = value; return true;
+            case BodyField.LimbInfectionAmount: limb.infectionAmount = value; return true;
             default: return Unknown(field);
         }
     }
@@ -116,6 +130,13 @@ internal static class FieldWrites
     /// <summary>技能经验（"skills"）。沿用 v0.5 的升降级逻辑。</summary>
     public static void ReduceExp(Body body, int stat, float amount) =>
         SkillEffectHelper.ReduceExpDirect(body, stat, amount);
+
+    /// <summary>技能经验（"skills"）直接增加，不受经验倍率影响，可升级（v0.5 AddExpDirect）。</summary>
+    public static void AddExp(Body body, int stat, float amount) =>
+        SkillEffectHelper.AddExpDirect(body, stat, amount);
+
+    /// <summary>调用原版呕吐（由原版自己处理饱食、水分等后果）。</summary>
+    public static void Vomit(Body body) => body.vomiter?.Vomit();
 
     /// <summary>所有未断肢：bleedAmount = 0、blockedBleeding = true；internalBleeding = hemothorax = 0。</summary>
     public static void StopAllBleeding(Body body)
@@ -200,6 +221,9 @@ internal static class FieldWrites
         if (intensity <= 0f) return;
         if (body.miscShakeIntensity < intensity) body.miscShakeIntensity = intensity;
     }
+
+    /// <summary>颤抖（"miscShakeIntensity"）直接覆盖（v0.5 3-(b-TG) / xTG-12 写法）。</summary>
+    public static void SetTremor(Body body, float intensity) => body.miscShakeIntensity = intensity;
 
     public static void Log(string message) => Plugin.Log.LogInfo(message);
 
