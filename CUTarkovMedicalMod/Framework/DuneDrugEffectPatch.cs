@@ -18,15 +18,7 @@ internal static class DuneDrugScaling
     internal const float PositiveScale = 0.8f;   // 正面 −20%
     internal const float NegativeScale = 1.1f;   // 负面 +10%
 
-    internal sealed class Snapshot
-    {
-        internal float Energy, Stamina, Happiness, Immunity, Hunger, Thirst, Blood, Adrenaline;
-        internal float Sickness, Radiation, InternalBleeding;
-        internal float[] Muscle = Array.Empty<float>();
-        internal float[] Skin = Array.Empty<float>();
-        internal float[] Bleed = Array.Empty<float>();
-        internal float[] Pain = Array.Empty<float>();
-    }
+    internal sealed class Snapshot : Runtime.Simulation.DuneSnapshot { }
 
     internal static bool IsDune(Body body) => body != null && body.charType == DuneCharType;
 
@@ -85,30 +77,7 @@ internal static class DuneDrugScaling
     internal static void Apply(Body body, Snapshot state)
     {
         if (body == null || state == null) return;
-
-        body.energy = Fix(state.Energy, body.energy, 1f);
-        body.stamina = Fix(state.Stamina, body.stamina, 1f);
-        body.happiness = Fix(state.Happiness, body.happiness, 1f);
-        body.immunity = Fix(state.Immunity, body.immunity, 1f);
-        body.hunger = Fix(state.Hunger, body.hunger, 1f);
-        body.thirst = Fix(state.Thirst, body.thirst, 1f);
-        body.bloodVolume = Fix(state.Blood, body.bloodVolume, 1f);
-        body.adrenaline = Fix(state.Adrenaline, body.adrenaline, 1f);
-        body.sicknessAmount = Fix(state.Sickness, body.sicknessAmount, -1f);
-        body.radiationSickness = Fix(state.Radiation, body.radiationSickness, -1f);
-        body.internalBleeding = Fix(state.InternalBleeding, body.internalBleeding, -1f);
-
-        var limbs = body.limbs;
-        if (limbs == null) return;
-        for (int i = 0; i < limbs.Length && i < state.Muscle.Length; i++)
-        {
-            var limb = limbs[i];
-            if (limb == null) continue;
-            limb.muscleHealth = Fix(state.Muscle[i], limb.muscleHealth, 1f);
-            limb.skinHealth = Fix(state.Skin[i], limb.skinHealth, 1f);
-            limb.bleedAmount = Fix(state.Bleed[i], limb.bleedAmount, -1f);
-            limb.pain = Fix(state.Pain[i], limb.pain, -1f);
-        }
+        Runtime.Simulation.FieldWrites.ApplyDuneScaling(body, state, Fix);
     }
 }
 

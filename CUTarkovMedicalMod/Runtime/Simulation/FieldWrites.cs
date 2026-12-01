@@ -325,6 +325,55 @@ internal static class FieldWrites
         ConsumeCondition(item, H2O2Dose.ConditionCost, H2O2Dose.ConditionSnapBelow);
     }
 
+    // ---- Dune 物种针剂缩放（v0.5 DuneDrugScaling：正面 ×0.8、负面 ×1.1，数值不变）----
+
+    /// <summary>
+    /// 用针剂前后的快照把差值按好坏方向缩放后写回。字段：energy、stamina、happiness、immunity、hunger、thirst、
+    /// bloodVolume、adrenaline、sicknessAmount、radiationSickness、internalBleeding；每个肢体 muscleHealth、skinHealth、bleedAmount、pain。
+    /// goodSign：越大越好填 +1，反之 −1。
+    /// </summary>
+    public static void ApplyDuneScaling(Body body, DuneSnapshot before, Func<float, float, float, float> fix)
+    {
+        body.energy = fix(before.Energy, body.energy, 1f);
+        body.stamina = fix(before.Stamina, body.stamina, 1f);
+        body.happiness = fix(before.Happiness, body.happiness, 1f);
+        body.immunity = fix(before.Immunity, body.immunity, 1f);
+        body.hunger = fix(before.Hunger, body.hunger, 1f);
+        body.thirst = fix(before.Thirst, body.thirst, 1f);
+        body.bloodVolume = fix(before.Blood, body.bloodVolume, 1f);
+        body.adrenaline = fix(before.Adrenaline, body.adrenaline, 1f);
+        body.sicknessAmount = fix(before.Sickness, body.sicknessAmount, -1f);
+        body.radiationSickness = fix(before.Radiation, body.radiationSickness, -1f);
+        body.internalBleeding = fix(before.InternalBleeding, body.internalBleeding, -1f);
+
+        var limbs = body.limbs;
+        if (limbs == null) return;
+        for (int i = 0; i < limbs.Length && i < before.Muscle.Length; i++)
+        {
+            var limb = limbs[i];
+            if (limb == null) continue;
+            limb.muscleHealth = fix(before.Muscle[i], limb.muscleHealth, 1f);
+            limb.skinHealth = fix(before.Skin[i], limb.skinHealth, 1f);
+            limb.bleedAmount = fix(before.Bleed[i], limb.bleedAmount, -1f);
+            limb.pain = fix(before.Pain[i], limb.pain, -1f);
+        }
+    }
+
+    // ---- 噩梦（本机玩家；specialCrying / eyePanicTime 不在 HealthSync，happiness / consciousness 在）----
+
+    /// <summary>"happiness" += amount（不钳制，与 v0.5 噩梦一致）。</summary>
+    public static void AddHappiness(Body body, float amount) => body.happiness += amount;
+
+    /// <summary>噩梦惊醒：consciousness 不低于 minConsciousness；eyePanicTime = panicSeconds。</summary>
+    public static void NightmareWake(Body body, float minConsciousness, float panicSeconds)
+    {
+        body.consciousness = Mathf.Max(body.consciousness, minConsciousness);
+        body.eyePanicTime = panicSeconds;
+    }
+
+    /// <summary>"specialCrying"：噩梦后的流泪表情。</summary>
+    public static void SetCrying(Body body, bool crying) => body.specialCrying = crying;
+
     /// <summary>"splinted"。</summary>
     public static void SetSplinted(Limb limb, bool value) => limb.splinted = value;
 

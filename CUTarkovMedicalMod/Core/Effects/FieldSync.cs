@@ -19,7 +19,7 @@ public static class FieldSync
         "strokeAmount", "traumaAmount", "hearingLoss", "weightOffset", "fibrillationProgress",
         "brainGrowSickness", "consciousness", "internalBleeding", "hemothorax", "energy",
         "septicShock", "radiationSickness", "venomCurrent", "venomTotal", "bloodOxygen", "heartRate", "mindWipe",
-        "clawHealth", "dirtyness",
+        "clawHealth", "dirtyness", "adrenaline",
         // Limb（CharacterLimbHealthState.Apply）
         "muscleHealth", "skinHealth", "pain", "bleedAmount", "infectionAmount",
         "boneHealTimer", "dislocationTimer", "disinfectionTime", "bandageSlowAmount", "splinted",
@@ -31,6 +31,7 @@ public static class FieldSync
     public static readonly HashSet<string> NotHealthSynced = new(StringComparer.Ordinal)
     {
         "miscShakeIntensity", "fibrillationForced", "blockedBleeding",
+        "specialCrying", "eyePanicTime",
         // Limb
         "skinHealAmount",
     };

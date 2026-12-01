@@ -73,32 +73,54 @@ internal static class RewriteRules
             }
         });
 
-        runner.Add("layer: Framework/ 里直接写原版字段的位置被冻结，只能减少不能增加（待 R5 拆分）", () =>
+        runner.Add("layer: Framework/ 里直接写原版字段的位置被冻结，只能减少不能增加（R5b 待拆分）", () =>
         {
-            // 这些文件在 v0.6 仍直接写 Body / Limb 字段（见 REWRITE_PLAN_V0.6 第七节 R5）。
-            // 数字是当前写入处数；拆分时调低，新增写入必须走 Runtime/Simulation/FieldWrites。
+            // R5a（2026-12-01）已把 Dune 缩放、噩梦的写入移进 FieldWrites，删除无调用方的颤抖辅助方法。
+            // 剩下的都在手术链路里（R5b，等手术修复的实机日志后再拆）。数字只能调低。
             var allowed = new System.Collections.Generic.Dictionary<string, int>(StringComparer.Ordinal)
             {
                 ["Framework/OrganRepairMinigame.cs"] = 32,
-                ["Framework/DuneDrugEffectPatch.cs"] = 15,
                 ["Framework/OrganFunctionState.cs"] = 11,
                 ["Framework/OrganRepairSync.cs"] = 6,
                 ["Framework/LimbSurgery.cs"] = 6,
-                ["Framework/NightmareSystem.cs"] = 5,
                 ["Framework/ProsthesisInstallMinigame.cs"] = 4,
-                ["Framework/WoundDropFallback.cs"] = 2,
-                ["Framework/SkillEffectHelper.cs"] = 2,
-                ["Framework/GroundMedicalUsePatch.cs"] = 2,
-                ["Framework/InjectorBox.cs"] = 2, // Wearable.secondaryLimbs，不是 Body 字段
             };
             var assign = new Regex(@"\b(?:body|_body|__instance|limb|_limb)\.(\w+)\s*(?:[-+*/]?=)(?!=)");
+            // __instance 只在补丁目标是 Body / Limb 时才算原版身体字段；PlayerCamera、Wearable 等是界面状态。
+            var uiPatch = new Regex(@"\((?:PlayerCamera|WoundView|Wearable|Container|Talker|MoodleManager)\s+__instance");
             foreach (var kv in src.All)
             {
                 if (!kv.Key.StartsWith("Framework/", StringComparison.Ordinal)) continue;
-                int n = assign.Matches(SourceIndex.CodeOnly(kv.Value)).Count;
+                var code = SourceIndex.CodeOnly(kv.Value);
+                int n = 0;
+                foreach (Match m in assign.Matches(code))
+                    if (!m.Value.StartsWith("__instance", StringComparison.Ordinal) || !uiPatch.IsMatch(code)) n++;
                 allowed.TryGetValue(kv.Key, out var max);
                 Check.True(n <= max, $"{kv.Key}: {n} direct field writes (allowed {max}); route new writes through FieldWrites");
             }
+        });
+
+        runner.Add("r5a: Dune 缩放与噩梦的原版字段写入走 FieldWrites，数值与顺序不变", () =>
+        {
+            var dune = SourceIndex.CodeOnly(src.Read("Framework/DuneDrugEffectPatch.cs"));
+            Check.Contains(dune, "FieldWrites.ApplyDuneScaling(body, state, Fix)");
+            Check.Contains(dune, "PositiveScale = 0.8f");
+            Check.Contains(dune, "NegativeScale = 1.1f");
+            var fw = SourceIndex.CodeOnly(src.Read("Runtime/Simulation/FieldWrites.cs"));
+            var scaling = Method(fw, "public static void ApplyDuneScaling(");
+            foreach (var f in new[] { "energy", "stamina", "happiness", "immunity", "hunger", "thirst", "bloodVolume",
+                                      "adrenaline", "sicknessAmount", "radiationSickness", "internalBleeding" })
+                Check.Contains(scaling, "body." + f + " = fix(", "Dune field " + f);
+            foreach (var f in new[] { "muscleHealth", "skinHealth", "bleedAmount", "pain" })
+                Check.Contains(scaling, "limb." + f + " = fix(", "Dune limb field " + f);
+            var night = SourceIndex.CodeOnly(src.Read("Framework/NightmareSystem.cs"));
+            var trigger = Method(night, "internal static void TriggerNightmare(");
+            Check.True(trigger.IndexOf("AddHappiness(_body, -HappinessDebuff)", StringComparison.Ordinal) <
+                       trigger.IndexOf("_body.WakeUp()", StringComparison.Ordinal),
+                "happiness is reduced before WakeUp, whose postfix reads totalHappiness");
+            Check.Contains(trigger, "NightmareWake(_body, 60f, PanicDuration)");
+            Check.DoesNotContain(SourceIndex.CodeOnly(src.Read("Framework/SkillEffectHelper.cs")), "miscShakeIntensity",
+                "tremor is written only by FieldWrites (presentation layer)");
         });
 
         runner.Add("layer: 新框架状态参与存档且不被 CUCoreLib 自身同步覆盖", () =>

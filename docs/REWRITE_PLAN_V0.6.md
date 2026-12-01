@@ -477,6 +477,22 @@ CMS 与多功能工具的入口合并为 `SurgeryFlow.OpenMenu` / `OpenMenuFromB
 5. 悬停查看原版药物、本 mod 针剂、布洛芬等液体药品：描述末尾有黄色的「器官负担」段；切换语言后仍在且不重复。
 6. 世界里的针剂与原版注射器大小相近；其他物品大小不变。
 
+### R5a：手术链路以外的直接写字段（完成）
+
+R5 拆成两半：与手术修复无关的 R5a 先做，R5b（手术与器官链路）等手术修复的实机日志确认后再做，免得两批改动混在一起难以排查。
+
+- **Dune 物种针剂缩放**（15 处）：写入移到 `FieldWrites.ApplyDuneScaling`，快照类型移到 `Runtime/Simulation/DuneSnapshot`；
+  缩放公式（正面 ×0.8、负面 ×1.1）与字段清单不变，测试逐个字段核对。
+- **噩梦**（5 处）：移到 `FieldWrites.AddHappiness` / `NightmareWake` / `SetCrying`。心情仍在 `WakeUp` 之前扣：
+  `WakeUp` 的 Postfix（`NightmareWakeUpPatch`）会读 `totalHappiness`，顺序变了会影响二次触发判定。
+  `specialCrying`、`eyePanicTime` 不在 HealthSync 里，登记为不同步字段（噩梦只作用于本机玩家）。
+- **颤抖辅助方法**（2 处）：`SkillEffectHelper.AddStimulantTremor` / `MaintainStimulantTremor` 没有调用方，删除；颤抖只由表现层通过 `FieldWrites` 写。
+- **界面状态**（6 处）：`WoundDropFallback`、`GroundMedicalUsePatch` 写的是 `PlayerCamera` 的拖拽状态，`InjectorBox` 写的是 `Wearable` 的副贴图，
+  不是原版身体字段。冻结断言改为只统计补丁目标是 Body / Limb 的 `__instance`。
+- `adrenaline` 补登记为 HealthSync 字段（`CharacterHealthStateSyncPacket.cs:499`）。
+
+冻结清单剩 5 个文件、59 处，全部在手术链路（R5b）。行为不变，不需要额外的实机验证；下一轮日志里 Dune 角色用针剂、做噩梦各试一次即可。
+
 ## 六、风险
 
 | 风险 | 应对 |

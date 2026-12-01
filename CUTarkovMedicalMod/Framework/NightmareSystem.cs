@@ -150,12 +150,12 @@ public class NightmareSystem : MonoBehaviour
             if (!_cryingPhase && _nightmareTimer <= CryDuration)
             {
                 _cryingPhase = true;
-                _body.specialCrying = true;
+                Runtime.Simulation.FieldWrites.SetCrying(_body, true);
             }
             if (_nightmareTimer <= 0f)
             {
                 _nightmareActive = false;
-                _body.specialCrying = false;
+                Runtime.Simulation.FieldWrites.SetCrying(_body, false);
                 _exclaimActive = false;
             }
             return;
@@ -209,8 +209,9 @@ public class NightmareSystem : MonoBehaviour
         NoSleepCooldownRemaining = NoSleepCooldown;
         LastNightmareTime = Time.time; // 抑制原生醒来文本
 
-        // 醒来 -5 心情
-        _body.happiness -= HappinessDebuff;
+
+        // 醒来 -5 心情（在 WakeUp 之前扣，与 v0.5 顺序一致：WakeUp 的 Postfix 会读 totalHappiness）
+        Runtime.Simulation.FieldWrites.AddHappiness(_body, -HappinessDebuff);
 
         // 醒来后 10 秒说一句惊呼
         _exclaimPending = true;
@@ -218,11 +219,9 @@ public class NightmareSystem : MonoBehaviour
 
         // 唤醒玩家（清除 sleeping/forcedSleepQuality/usingSleepingBag）
         _body.WakeUp();
-        // 恢复意识，让玩家能操作（get_conscious 要求 consciousness > 30）
-        _body.consciousness = Mathf.Max(_body.consciousness, 60f);
-
-        // 惊恐表情 20 秒（FacialExpression 检测 eyePanicTime > 0 显示惊恐，每帧递减）
-        _body.eyePanicTime = PanicDuration;
+        // 恢复意识让玩家能操作（get_conscious 要求 consciousness > 30）；
+        // 惊恐表情 20 秒（FacialExpression 检测 eyePanicTime > 0 显示惊恐，每帧递减）。
+        Runtime.Simulation.FieldWrites.NightmareWake(_body, 60f, PanicDuration);
 
         // 说"关于噩梦的话"（force=true 确保低心情时也显示）。
         // 原生醒来文本已被 SayWakeUp patch 抑制，直接立即说话即可。
