@@ -116,31 +116,9 @@ public static class ConsoleSpawnPatch
 
     public static void ConfigureCustomItem(Item item, MedicalGrantRequest request)
     {
-        if (OrganSupportItems.Matches(request.ItemKey))
-            OrganSupportItems.Configure(item, request.ItemKey);
-        else if (AI2ItemSystem.IsAi2Request(request))
-            AI2ItemSystem.ConfigureSpawnedItem(item, request);
-        else if (GoldenStarItemSystem.IsGoldenStarRequest(request))
-            GoldenStarItemSystem.ConfigureSpawnedItem(item, request);
-        else if (VaselineItemSystem.IsVaselineRequest(request))
-            VaselineItemSystem.ConfigureSpawnedItem(item, request);
-        else if (LibatineItemSystem.IsLibatineRequest(request))
-            LibatineItemSystem.ConfigureSpawnedItem(item, request);
-        else if (IbuprofenItemSystem.IsIbuprofenRequest(request))
-            IbuprofenItemSystem.ConfigureSpawnedItem(item, request);
-        else if (H2O2ItemSystem.IsH2O2Request(request))
-            H2O2ItemSystem.ConfigureSpawnedItem(item, request);
-        else if (MultivitaminItemSystem.IsMultivitaminRequest(request))
-            MultivitaminItemSystem.ConfigureSpawnedItem(item, request);
-        else if (AquapepsItemSystem.IsAquapepsRequest(request))
-            AquapepsItemSystem.ConfigureSpawnedItem(item, request);
-        else if (ExternalItemConfigurer != null && ExternalItemConfigurer(item, request))
+        if (!IsCustomMedicalItem(request.ItemKey) && ExternalItemConfigurer != null && ExternalItemConfigurer(item, request))
             return; // handled by external mod (e.g. weapon mod)
-        else
-        {
-            item.id = request.ItemKey;
-            item.SetCondition(1f);
-        }
+        ConfigureSpawned.Apply(item, request.ItemKey);
     }
 }
 

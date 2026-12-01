@@ -10,14 +10,8 @@ namespace CUTarkovMedicalMod.Framework;
 [HarmonyPatch(typeof(WaterContainerItem), "AddLiquid")]
 public static class LiquidContainerRestrictPatch
 {
-    private static readonly Dictionary<string, string> LiquidToItem = new()
-    {
-        { "ai2_liquid",       "ai2" },
-        { "goldenstar_liquid", "goldenstar" },
-        { "vaseline_liquid",   "vaseline" },
-        { "libatine_liquid",   "libatine" },
-        { "ibuprofen_liquid",  "ibuprofen" },
-    };
+    private static readonly Dictionary<string, string> LiquidToItem =
+        System.Linq.Enumerable.ToDictionary(Core.Effects.TopicalDefs.Liquids, l => l.LiquidId, l => l.ItemId);
 
     /// <summary>
     /// 返回 true 继续原版逻辑，返回 false 跳过（且 __result=0 表示没有液体被添加）。

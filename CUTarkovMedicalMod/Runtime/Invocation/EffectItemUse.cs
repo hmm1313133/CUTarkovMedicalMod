@@ -1,5 +1,5 @@
 using CUTarkovMedicalMod.Core.Effects;
-using CUTarkovMedicalMod.Framework;
+using CUTarkovMedicalMod.Runtime.Presentation;
 using CUTarkovMedicalMod.Runtime.Simulation;
 using UnityEngine;
 
@@ -38,12 +38,19 @@ internal static class EffectItemUse
         }
 
         // 本机反馈：只有施救者是本机时播放，主机不会替客户端的操作出声。
-        if (MedicalInvocation.HealerIsLocalForBodyUse(role)) InjectorSound.Play();
+        if (MedicalInvocation.HealerIsLocalForBodyUse(role)) UseSounds.Play(spec.UseSound, item.transform.position);
 
         if (!MedicalInvocation.AppliesSimulation(role)) return;
 
         EffectRunner.Apply(body, spec);
         Plugin.Log.LogInfo($"[EffectItemUse] '{spec.Id}' used on {body.name} (role={role}).");
+
+        // 多次使用的物品只扣耐久，耗尽时由原版 destroyAtZeroCondition 销毁（v0.5 复合维生素）。
+        if (spec.ConditionCost > 0f)
+        {
+            FieldWrites.ConsumeCondition(item, spec.ConditionCost);
+            return;
+        }
 
         // 与 v0.5 一致：只有执行数值的一端消耗物品，联机时物品删除由 Together 同步。
         try { body.DropItem(item); }

@@ -25,8 +25,13 @@ internal static class SourceRules
             Check.Contains(s, "env.ver == CurrentVersion ? env : null", "old envelopes must be dropped");
         });
 
-        runner.Add("status: 效果状态非客户端权威", () =>
-            Check.Contains(src.Read("Core/MedicalEffectStatus.cs"), "ClientAuthoritative = false"));
+        runner.Add("status: 效果状态由主机广播，旧的客户端重建状态已删除", () =>
+        {
+            // v0.6：MedicalEffectStatus（ClientAuthoritative=false，客户端重建控制器）已删除，
+            // 状态在 MedicalBodyState 里，由 StateReplicator 从主机广播（见 RewriteRules 的 layer 断言）。
+            Check.False(src.Exists("Core/MedicalEffectStatus.cs"), "legacy status removed");
+            Check.Contains(src.Read("Runtime/Simulation/MedicalBodyState.cs"), "ClientAuthoritative = true");
+        });
 
         runner.Add("harmony: PatchAllIsolated 仍保留", () =>
             Check.Contains(src.Read("Plugin.cs"), "PatchAllIsolated"));
@@ -174,30 +179,32 @@ internal static class SourceRules
         // ---------------------------------------------------------------- buff 显示归属（联机实机回归）
         runner.Add("buff: 右下角只渲染本地玩家的 buff（客机 buff 不串到主机）", () =>
         {
-            var s = src.Read("Framework/StimBuffIndicator.cs");
-            Check.Contains(s, "foreach (var buff in EntriesFor(PlayerCamera.main?.body))");
-            Check.Contains(s, "BodyBuffs.TryGetValue(localBody, out var perBody)");
-            Check.DoesNotContain(s, "if (LocalBuffs.Count == 0) return;", "old global render path");
+            // v0.6：buff 由 MoodleRegistry.RegisterBody 生成，CUCoreLib 只为本机显示的 Body 调用；
+            // 数据来自复制状态，不再有按 Body 分桶的静态表。
+            var s = SourceIndex.CodeOnly(src.Read("Runtime/Presentation/EffectPresenter.cs"));
+            Check.Contains(s, "MoodleRegistry.RegisterBody<MedicalBodyState>(");
+            Check.Contains(s, "if (spec.Hidden) continue;", "items without a v0.5 buff stay hidden");
+            var nightmare = SourceIndex.CodeOnly(src.Read("Framework/NightmareSystem.cs"));
+            Check.Contains(nightmare, "MoodleRegistry.AddMoodle(", "nightmare buff on the local player only");
         });
 
-        runner.Add("buff: 控制器与 useAction 都注入所属 Body 上下文", () =>
+        runner.Add("buff: 旧的 buff 静态表、Body 上下文注入与客户端控制器重建已删除", () =>
         {
-            var s = src.Read("Framework/MedicalEffectContextPatch.cs");
-            Check.Contains(s, "internal static class MedicalEffectContextPatch");
-            Check.Contains(s, "internal static class MedicalUseContextPatch");
-            Check.Contains(s, "GetComponentInParent<Body>()");
-            Check.Contains(s, "BodyFromArgs(__args)");
-            Check.Contains(s, "MedicalAuthorityService.ContextBody =");
-        });
-
-        runner.Add("buff: ContextBody 不再恒 null（存在赋值点）", () =>
-        {
-            bool assigned = false;
-            foreach (var kv in src.All)
-                if (SourceIndex.CodeOnly(kv.Value).Contains(
-                        "MedicalAuthorityService.ContextBody =", StringComparison.Ordinal))
-                    assigned = true;
-            Check.True(assigned, "ContextBody must be set by the context patches");
+            foreach (var f in new[]
+                     {
+                         "Framework/StimBuffIndicator.cs", "Framework/MedicalEffectContextPatch.cs",
+                         "Framework/MedicalAuthorityService.cs", "Core/MedicalEffectBridge.cs", "Core/MedicalEffects.cs",
+                         "Core/MedicalEffectStatus.cs", "Core/MedicalStateSerializer.cs", "Core/MedicalMoodles.cs",
+                         "Core/MedicalBootstrap.cs", "Core/MedicalUseAttribute.cs",
+                     })
+                Check.False(src.Exists(f), f + " deleted");
+            var all = string.Join("\n", src.All.Select(kv => SourceIndex.CodeOnly(kv.Value)));
+            foreach (var sym in new[]
+                     {
+                         "StimBuffIndicator", "ContextBody", "MedicalAuthorityService", "MedicalEffectBridge",
+                         "IMedicalEffectController", "[MedicalEffect(", "[MedicalUse(", "[MedicalLiquid(", "MedicalStateSerializer",
+                     })
+                Check.DoesNotContain(all, sym, $"legacy symbol '{sym}'");
         });
 
         // ---------------------------------------------------------------- 器官手术 / 部署可观测性（修订记录 E）
@@ -225,8 +232,14 @@ internal static class SourceRules
             Check.Contains(repair, "cannot resume suture:");
         });
 
-        runner.Add("diagnostics: 启动日志能确认关键补丁类是否随 DLL 部署", () =>
-            Check.Contains(src.Read("Core/MedicalDiagnostics.cs"), "context patches:"));
+        runner.Add("diagnostics: 启动报告列出已迁移效果与 Together 兼容状态", () =>
+        {
+            // v0.6：上下文补丁已删除，改为确认新框架的效果目录与 Together 解析结果。
+            var d = src.Read("Core/MedicalDiagnostics.cs");
+            Check.Contains(d, "v0.6 effects:");
+            Check.Contains(d, "TogetherCompat.DescribeForReport()");
+            Check.DoesNotContain(SourceIndex.CodeOnly(d), "ContextPatch");
+        });
 
         runner.Add("radial: 拖放异常日志保留完整堆栈", () =>
             Check.Contains(src.Read("Framework/GroundMedicalUsePatch.cs"),

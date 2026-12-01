@@ -25,36 +25,25 @@ public static class MedicalRegistrar
         public readonly List<string> Warnings = new();
     }
 
-    private sealed class UseBinding
-    {
-        public MethodInfo? Use;
-        public MethodInfo? Limb;
-    }
-
     public static Result RegisterAll(MedicalConfig config)
     {
         var result = new Result();
-        var asm = typeof(MedicalRegistrar).Assembly;
-        var uses = DiscoverUseBindings(asm, result);
-        var liquids = DiscoverLiquidBuilders(asm, result);
 
         using (ItemRegistry.BeginOwnerRegistration(Plugin.ModGuid))
         using (LiquidRegistry.BeginOwnerRegistration(Plugin.ModGuid))
         using (LocaleRegistry.BeginOwnerRegistration(Plugin.ModGuid))
         {
-            foreach (var kv in liquids)
+            foreach (var def in Effects.TopicalDefs.Liquids)
             {
                 try
                 {
-                    var info = kv.Value.Invoke(null, null) as CustomLiquidInfo;
-                    if (info == null) { result.Warnings.Add($"liquid builder '{kv.Key}' returned null"); continue; }
-                    LiquidRegistry.Register(kv.Key, info);
+                    LiquidRegistry.Register(def.LiquidId, Runtime.Simulation.LiquidHooks.Build(def));
                     result.Liquids++;
                 }
                 catch (Exception ex)
                 {
-                    result.Warnings.Add($"liquid '{kv.Key}': {ex.Message}");
-                    Plugin.Log?.LogError($"[MedicalRegistrar] liquid '{kv.Key}' failed: {ex}");
+                    result.Warnings.Add($"liquid '{def.LiquidId}': {ex.Message}");
+                    Plugin.Log?.LogError($"[MedicalRegistrar] liquid '{def.LiquidId}' failed: {ex}");
                 }
             }
 
@@ -63,7 +52,7 @@ public static class MedicalRegistrar
                 if (spec.OrganItem) continue; // OrganSupportItems 走官方 ItemRegistry 自行注册
                 try
                 {
-                    var info = BuildInfo(spec, uses, result);
+                    var info = BuildInfo(spec, result);
                     var icon = MedicalAssets.GetIcon(spec.IconFile);
                     info.Icon = icon;
                     info.DropPool = config.WorldLootEnabled.Value ? spec.Pools : DropPool.None;
@@ -98,7 +87,7 @@ public static class MedicalRegistrar
         using (RecipeRegistry.BeginOwnerRegistration(Plugin.ModGuid))
         {
             RunRecipe(result, "aquapeps", () => AquapepsRecipePatch.Register());
-            RunRecipe(result, "injectorbox", () => InjectorBoxItemSystem.RegisterRecipe());
+            RunRecipe(result, "injectorbox", () => InjectorBox.RegisterRecipe());
         }
 
         // 器官支持/手术物品（4 个）沿用官方 ItemRegistry；其内部已改为从 MedicalItems 派生。
@@ -122,8 +111,7 @@ public static class MedicalRegistrar
         }
     }
 
-    private static CustomItemInfo BuildInfo(MedicalItemSpec spec,
-        Dictionary<string, UseBinding> uses, Result result)
+    private static CustomItemInfo BuildInfo(MedicalItemSpec spec, Result result)
     {
         var info = new CustomItemInfo
         {
@@ -141,15 +129,11 @@ public static class MedicalRegistrar
         };
         info.SetTags();
 
-        // 可用标志由**实际绑定的使用入口**决定，而不是从 Use 枚举猜：
-        // AI-2 / 金星 / 凡士林 / 急救包 / 夹板只有 [MedicalUse(..., onLimb:true)]，
-        // 旧版 ConfigureSpawnedItem 也是把它们设成 usable=false, usableOnLimb=true。
-        // CMS / Surv12 同时有 Body+Limb 两个入口，因此两者都为 true。
-        // v0.6：已迁移的物品由 ItemUseTable 统一提供回调，不再需要 [MedicalUse]。
-        var binding = uses.TryGetValue(spec.Id, out var b) ? b : null;
+        // 可用标志由实际绑定的使用回调决定（ItemUseTable）：只有肢体回调的物品（急救包、夹板、外用药、AI-2）
+        // usable=false、usableOnLimb=true，与 v0.5 一致；CMS / 多功能工具两者都为 true。
         bool tableItem = Runtime.Invocation.ItemUseTable.TryResolve(spec.Id, out var tableUse, out var tableLimb);
-        info.usable = tableItem ? tableUse != null : binding?.Use != null;
-        info.usableOnLimb = tableItem ? tableLimb != null : binding?.Limb != null;
+        info.usable = tableUse != null;
+        info.usableOnLimb = tableLimb != null;
         info.usableWithLMB = false;
         info.destroyAtZeroCondition = spec.Use != MedicalUseKind.Container;
         info.wearable = spec.Wearable;
@@ -176,71 +160,19 @@ public static class MedicalRegistrar
         {
             info.Container = new ContainerProperties
             {
-                Capacity = InjectorBoxItemSystem.ContainerMaxWeight,
-                MaxWeightPerItem = InjectorBoxItemSystem.ContainerMaxWeightPerItem,
+                Capacity = Effects.InjectorBoxDef.ContainerMaxWeight,
+                MaxWeightPerItem = Effects.InjectorBoxDef.ContainerMaxWeightPerItem,
                 EncumbranceReduction = 0f,
                 TagRestriction = new[] { "stim" },
             };
         }
 
-        if (tableItem)
-        {
-            if (tableUse != null) info.useAction = tableUse;
-            if (tableLimb != null) info.useLimbAction = tableLimb;
-        }
-        else if (binding != null)
-        {
-            if (binding.Use != null)
-            {
-                try { info.useAction = (ItemInfo.Use)Delegate.CreateDelegate(typeof(ItemInfo.Use), binding.Use); }
-                catch (Exception ex) { result.Warnings.Add($"useAction '{spec.Id}': {ex.Message}"); }
-            }
-            if (binding.Limb != null)
-            {
-                try { info.useLimbAction = (ItemInfo.UseLimb)Delegate.CreateDelegate(typeof(ItemInfo.UseLimb), binding.Limb); }
-                catch (Exception ex) { result.Warnings.Add($"useLimbAction '{spec.Id}': {ex.Message}"); }
-            }
-        }
-        else if (spec.Use is not (MedicalUseKind.None or MedicalUseKind.Container or MedicalUseKind.Splint))
-        {
-            result.Warnings.Add($"no [MedicalUse] binding for '{spec.Id}'");
-        }
+        if (tableUse != null) info.useAction = tableUse;
+        if (tableLimb != null) info.useLimbAction = tableLimb;
+        if (!tableItem && spec.Use is not (MedicalUseKind.None or MedicalUseKind.Container))
+            result.Warnings.Add($"no use callback for '{spec.Id}' in ItemUseTable");
 
         return info;
     }
 
-    private static Dictionary<string, UseBinding> DiscoverUseBindings(Assembly asm, Result result)
-    {
-        var map = new Dictionary<string, UseBinding>(StringComparer.OrdinalIgnoreCase);
-        foreach (var t in SafeTypes(asm))
-        foreach (var m in t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-        {
-            var attr = m.GetCustomAttribute<MedicalUseAttribute>();
-            if (attr == null) continue;
-            if (!map.TryGetValue(attr.Id, out var b)) { b = new UseBinding(); map[attr.Id] = b; }
-            if (attr.OnLimb) b.Limb = m; else b.Use = m;
-        }
-        return map;
-    }
-
-    private static Dictionary<string, MethodInfo> DiscoverLiquidBuilders(Assembly asm, Result result)
-    {
-        var map = new Dictionary<string, MethodInfo>(StringComparer.OrdinalIgnoreCase);
-        foreach (var t in SafeTypes(asm))
-        foreach (var m in t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-        {
-            var attr = m.GetCustomAttribute<MedicalLiquidAttribute>();
-            if (attr == null) continue;
-            map[attr.Id] = m;
-        }
-        return map;
-    }
-
-    private static IEnumerable<Type> SafeTypes(Assembly asm)
-    {
-        Type[] types;
-        try { types = asm.GetTypes(); }
-        catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t != null).ToArray()!; }
-        return types.Where(t => t != null);
-    }
 }

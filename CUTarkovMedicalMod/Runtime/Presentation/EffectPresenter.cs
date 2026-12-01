@@ -34,6 +34,7 @@ internal static class EffectPresenter
         _registered = true;
         foreach (var spec in EffectCatalog.All)
         {
+            if (spec.Hidden) continue;
             var captured = spec;
             if (!spec.Stacking)
             {
@@ -227,5 +228,15 @@ internal static class EffectStimulatedFlagPatch
             EffectPresenter.ApplyStimulatedFlag(__instance);
         }
         catch (Exception ex) { Plugin.Log.LogDebug($"[EffectPresenter] periodic hook failed: {ex.Message}"); }
+    }
+}
+
+/// <summary>新游戏 / 场景加载时刷新管视后处理（v0.5 挂在 StimBuffIndicator 的同一个补丁里）。</summary>
+[HarmonyPatch(typeof(MoodleManager), nameof(MoodleManager.Awake))]
+internal static class EffectTunnelRefreshPatch
+{
+    private static void Postfix()
+    {
+        if (TunnelVisionOverlay.Instance != null) TunnelVisionOverlay.Instance.RefreshVolume();
     }
 }

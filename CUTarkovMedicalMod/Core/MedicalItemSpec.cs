@@ -60,10 +60,6 @@ public sealed class MedicalItemSpec
     public int Value { get; init; } = 10;
     public int Recognition { get; init; } = 8;
     public MedicalUseKind Use { get; init; }
-    /// <summary>旧框架的 [MedicalEffect] 控制器 id；已迁到 EffectCatalog 的物品为 null。</summary>
-    public string? EffectId { get; init; }
-    /// <summary>旧框架的物品系统类型；已迁到 EffectCatalog 的物品为 null。</summary>
-    public Type? SystemType { get; init; }
     public DropPool Pools { get; init; } = DropPool.None;
     public float SpawnFrequency { get; init; } = 1f;
     public string? RecipeId { get; init; }
@@ -136,51 +132,51 @@ public static class MedicalItems
     {
         // 一次性兴奋剂（21 种）与药品共用 syringe 预制体；capacity=0 由
         // CustomItemInfo.Syringe 表达，不再用 defaultContents 骗 ChooseTemplateId。
-        // v0.6：type 为 null、没有 effect 的针剂已迁到 Core/Effects（StimEffects.cs / Sj6Effect.cs）。
-        Stim("etg_c",        "etg.png",            null);
-        Stim("zagustin",     "zagustin.png",       null);
-        Stim("cu_morphine",  "morphine.png",       null);
-        Stim("sj12",         "sj12.png",           null);
-        Stim("mule",         "mule.png",           null);
-        Stim("propital",     "propital.png",       null);
-        Stim("sj6",          "sj6.png",            null);
-        Stim("sj1",          "sj1.png",            null);
-        Stim("pnb",          "pnb.png",            null);
-        Stim("obdolbos",     "obdolbos.png",       null);
-        Stim("sj9",          "sj9.png",            null);
-        Stim("blueblood",    "blueblood.png",      null);
-        Stim("xtg12",        "xtg12.png",          null);
-        Stim("mildronate",   "Mildronate.png",     null);
-        Stim("2a2btg",       "2a2btg.png",         null);
-        Stim("obdolbos2",    "obd2.png",           null);
-        Stim("r1e",          "r1e.png",            null);
-        Stim("trimadol",     "trimadol.png",       null);
-        Stim("p22",          "p22.png",            null);
-        Stim("3btg",         "3-(b-TG).png",       null);
-        Stim("adrenaline",   "adrenaline.png",     null);
+        // v0.6：效果定义在 Core/Effects，使用回调由 Runtime/Invocation/ItemUseTable 统一提供。
+        Stim("etg_c",        "etg.png");
+        Stim("zagustin",     "zagustin.png");
+        Stim("cu_morphine",  "morphine.png");
+        Stim("sj12",         "sj12.png");
+        Stim("mule",         "mule.png");
+        Stim("propital",     "propital.png");
+        Stim("sj6",          "sj6.png");
+        Stim("sj1",          "sj1.png");
+        Stim("pnb",          "pnb.png");
+        Stim("obdolbos",     "obdolbos.png");
+        Stim("sj9",          "sj9.png");
+        Stim("blueblood",    "blueblood.png");
+        Stim("xtg12",        "xtg12.png");
+        Stim("mildronate",   "Mildronate.png");
+        Stim("2a2btg",       "2a2btg.png");
+        Stim("obdolbos2",    "obd2.png");
+        Stim("r1e",          "r1e.png");
+        Stim("trimadol",     "trimadol.png");
+        Stim("p22",          "p22.png");
+        Stim("3btg",         "3-(b-TG).png");
+        Stim("adrenaline",   "adrenaline.png");
 
         // 多剂量注射器 / 液体药品：由 LiquidRegistry 官方回调表达。
-        Liquid("ai2",         "ai2.png",           typeof(AI2ItemSystem),        AI2ItemSystem.LiquidId,        100f, 7);
-        Liquid("goldenstar",  "goldenstar.png",    typeof(GoldenStarItemSystem), GoldenStarItemSystem.LiquidId, 10f, 8, effect: "goldenstar");
-        Liquid("vaseline",    "vaseline.png",      typeof(VaselineItemSystem),   VaselineItemSystem.LiquidId,   10f, 10);
-        Liquid("ibuprofen",   "ibuprofen.png",     typeof(IbuprofenItemSystem),  IbuprofenItemSystem.LiquidId,  10f, 8, effect: "ibuprofen");
-        Liquid("libatine",    "libatine.png",      typeof(LibatineItemSystem),   LibatineItemSystem.LiquidId,    2f, 7, effect: "libatine");
+        Liquid("ai2",         "ai2.png",           "ai2_liquid",        100f, 7);
+        Liquid("goldenstar",  "goldenstar.png",    "goldenstar_liquid", 10f, 8);
+        Liquid("vaseline",    "vaseline.png",      "vaseline_liquid",   10f, 10);
+        Liquid("ibuprofen",   "ibuprofen.png",     "ibuprofen_liquid",  10f, 8);
+        Liquid("libatine",    "libatine.png",      "libatine_liquid",    2f, 7);
 
         // 绷带 / 急救包 / 手术工具 / 药品（bruisekit 系）。
-        Kit("grizzlykit",  "grizzlykit_icon.png", null, 3.25f, MedicalUseKind.Minigame, 5, 20);
-        Kit("afak",        "afak_icon.png",       null,    2.5f,  MedicalUseKind.Minigame, 5, 18);
-        Kit("ifak",        "ifak_icon.png",       null,    2.5f,  MedicalUseKind.Minigame, 5, 16);
-        Kit("salewa",      "salewa_icon.png",     null,  1.25f, MedicalUseKind.Minigame, 5, 14);
-        Kit("cms",         "cms.png",             null,     2.5f,  MedicalUseKind.Minigame, 6, 30);
-        Kit("multitool",   "multitool.png",       null,  3.5f,  MedicalUseKind.Minigame, 6, 40);
-        Kit("h2o2",        "h2o2.png",            typeof(H2O2ItemSystem),       1.04f, MedicalUseKind.ApplyToLimb, 8, 8);
-        Kit("multivitamin","multivitamin.png",    typeof(MultivitaminItemSystem),1f,   MedicalUseKind.Instant, 8, 10);
-        Kit("aquapeps",    "aquapeps.png",        typeof(AquapepsItemSystem),   2.5f,  MedicalUseKind.None, 4, 8, recipe: "aquapeps_water");
-        Kit("injectorbox", "injectorbox.png",     typeof(InjectorBoxItemSystem),1f,   MedicalUseKind.Container, 10, 24, recipe: "injectorbox");
+        Kit("grizzlykit",  "grizzlykit_icon.png", 3.25f, MedicalUseKind.Minigame, 5, 20);
+        Kit("afak",        "afak_icon.png",       2.5f,  MedicalUseKind.Minigame, 5, 18);
+        Kit("ifak",        "ifak_icon.png",       2.5f,  MedicalUseKind.Minigame, 5, 16);
+        Kit("salewa",      "salewa_icon.png",     1.25f, MedicalUseKind.Minigame, 5, 14);
+        Kit("cms",         "cms.png",             2.5f,  MedicalUseKind.Minigame, 6, 30);
+        Kit("multitool",   "multitool.png",       3.5f,  MedicalUseKind.Minigame, 6, 40);
+        Kit("h2o2",        "h2o2.png",            1.04f, MedicalUseKind.ApplyToLimb, 8, 8);
+        Kit("multivitamin","multivitamin.png",    1f,   MedicalUseKind.Instant, 8, 10);
+        Kit("aquapeps",    "aquapeps.png",        2.5f,  MedicalUseKind.None, 4, 8, recipe: "aquapeps_water");
+        Kit("injectorbox", "injectorbox.png",     1f,   MedicalUseKind.Container, 10, 24, recipe: "injectorbox");
 
         // 夹板。
-        Splint("alusplint", "AluSplint.png", null, 4, 10);
-        Splint("tigzresq",  "Tigzresq.png",  null,  5, 14);
+        Splint("alusplint", "AluSplint.png", 4, 10);
+        Splint("tigzresq",  "Tigzresq.png",  5, 14);
 
         // 器官支持/手术物品（由 OrganSupportItems 走官方 ItemRegistry 注册）。
         Organ("hepatic_support", false);
@@ -199,24 +195,24 @@ public static class MedicalItems
         _byId[spec.Id] = spec;
     }
 
-    private static MedicalItemSpec Stim(string id, string icon, Type? type, string? effect = null) => New(
-        id, MedicalPrefab.Syringe, 0f, null, icon, 2.5f, type, MedicalUseKind.Instant,
-        effect, tags: Tags("drug,medicine,medical,stim,combine,craft"),
+    private static MedicalItemSpec Stim(string id, string icon) => New(
+        id, MedicalPrefab.Syringe, 0f, null, icon, 2.5f, MedicalUseKind.Instant,
+        tags: Tags("drug,medicine,medical,stim,combine,craft"),
         value: 16, recognition: 13, pools: DropPool.MedicalCrate | DropPool.DropCapsule | DropPool.CapsuleContainer,
         spawn: 0.35f);
 
-    private static MedicalItemSpec Liquid(string id, string icon, Type type, string liquidId,
-        float capacity, int recognition, string? effect = null, MedicalPrefab prefab = MedicalPrefab.Bruisekit) => New(
-        id, prefab, capacity, liquidId, icon, 2.5f, type,
+    private static MedicalItemSpec Liquid(string id, string icon, string liquidId,
+        float capacity, int recognition, MedicalPrefab prefab = MedicalPrefab.Bruisekit) => New(
+        id, prefab, capacity, liquidId, icon, 2.5f,
         prefab == MedicalPrefab.Syringe ? MedicalUseKind.Inject : MedicalUseKind.Drink,
-        effect, tags: Tags("drug,medicine,medical,combine,craft"),
+        tags: Tags("drug,medicine,medical,combine,craft"),
         value: 12, recognition: recognition, pools: DropPool.MedicalCrate | DropPool.FoodCrate,
         spawn: 0.5f);
 
-    private static MedicalItemSpec Kit(string id, string icon, Type? type, float iconScale,
-        MedicalUseKind use, int recognition, int value, string? effect = null, string? recipe = null) => New(
-        id, MedicalPrefab.Bruisekit, 0f, null, icon, iconScale, type, use,
-        effect, tags: Tags(use == MedicalUseKind.Minigame
+    private static MedicalItemSpec Kit(string id, string icon, float iconScale,
+        MedicalUseKind use, int recognition, int value, string? recipe = null) => New(
+        id, MedicalPrefab.Bruisekit, 0f, null, icon, iconScale, use,
+        tags: Tags(use == MedicalUseKind.Minigame
             ? "medicine,medical,surgery,combine,craft"
             : "drug,medicine,medical,combine,craft"),
         value: value, recognition: recognition,
@@ -225,9 +221,9 @@ public static class MedicalItems
         wearable: use == MedicalUseKind.Container,
         containerId: use == MedicalUseKind.Container ? id : null);
 
-    private static MedicalItemSpec Splint(string id, string icon, Type? type, int recognition, int value) => New(
-        id, MedicalPrefab.Splint, 0f, null, icon, 2.5f, type, MedicalUseKind.Splint,
-        null, tags: Tags("medicine,medical,splint,combine,craft"),
+    private static MedicalItemSpec Splint(string id, string icon, int recognition, int value) => New(
+        id, MedicalPrefab.Splint, 0f, null, icon, 2.5f, MedicalUseKind.Splint,
+        tags: Tags("medicine,medical,splint,combine,craft"),
         value: value, recognition: recognition, pools: DropPool.MedicalCrate, spawn: 0.4f);
 
     private static void Organ(string id, bool surgery)
@@ -247,8 +243,8 @@ public static class MedicalItems
     }
 
     private static MedicalItemSpec New(string id, MedicalPrefab prefab, float capacity,
-        string? liquidId, string icon, float iconScale, Type? type, MedicalUseKind use,
-        string? effect, string[] tags, int value, int recognition, DropPool pools,
+        string? liquidId, string icon, float iconScale, MedicalUseKind use,
+        string[] tags, int value, int recognition, DropPool pools,
         float spawn, string? recipe = null, bool wearable = false, string? containerId = null)
     {
         var spec = new MedicalItemSpec
@@ -261,8 +257,6 @@ public static class MedicalItems
             IconScale = iconScale,
             Tags = tags,
             Use = use,
-            EffectId = effect,
-            SystemType = type,
             Pools = pools,
             SpawnFrequency = spawn,
             RecipeId = recipe,

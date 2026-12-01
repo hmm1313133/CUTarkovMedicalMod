@@ -287,6 +287,44 @@ internal static class FieldWrites
         splint.item = ItemUseDefs.NoReturnSplintMarker;
     }
 
+    // ---- 液体药品与外用药的命名钩子（数值见 Core/Effects/TopicalDefs.cs，与 v0.5 回调逐项一致）----
+
+    /// <summary>
+    /// AI-2 一次注射回调（v0.5 onHealthUse，p = ml × 0.1）："radiationSickness"、"internalBleeding"、"sicknessAmount"、
+    /// 阿片、免疫减幅（每次回调一条，各自 300 秒）、原版 Eat / Drink 各 −p。
+    /// </summary>
+    public static void Ai2Injected(Body body, float ml)
+    {
+        var p = ml * Ai2Dose.PerMl;
+        body.radiationSickness = Mathf.Max(0f, body.radiationSickness - Ai2Dose.RadiationReduce * p);
+        AddOpiate(body, Ai2Dose.Opiate * p);
+        body.internalBleeding = Mathf.Max(0f, body.internalBleeding - Ai2Dose.InternalBleedReduce * p);
+        body.sicknessAmount += Ai2Dose.Sickness * p;
+        ImmunityReductionManager.AddReduction(body, Ai2Dose.ImmunityReduce * p, Ai2Dose.ImmunityReduceSeconds);
+        body.Eat(-Ai2Dose.FoodWaterCost * p, 0f);
+        body.Drink(-Ai2Dose.FoodWaterCost * p);
+    }
+
+    /// <summary>凡士林一次涂抹（v0.5 onHealthUse，与毫升数无关）："dirtyness"、肢体 "skinHealth"、手臂时 "clawHealth"。</summary>
+    public static void VaselineApplied(Limb limb)
+    {
+        var body = limb.body;
+        if (body == null) return;
+        body.dirtyness = Mathf.Max(0f, body.dirtyness - VaselineDose.DirtReduce);
+        limb.skinHealth = Mathf.Min(100f, limb.skinHealth + VaselineDose.SkinHeal);
+        if (limb.isArm) body.clawHealth = Mathf.Min(100f, body.clawHealth + VaselineDose.ClawHealOnArm);
+    }
+
+    /// <summary>双氧水一次使用（v0.5 H2O2UseLimbAction）：消毒 480 秒、疼痛按表皮完整度增加、耐久 −1/5。耐久为 0 时不生效。</summary>
+    public static void H2O2Applied(Limb limb, Item item)
+    {
+        if (item.condition <= 0f) return;
+        limb.SetDisinfect(H2O2Dose.DisinfectSeconds);
+        var integrity = Mathf.Clamp01(limb.skinHealth / 100f);
+        limb.pain = Mathf.Min(100f, limb.pain + Mathf.Lerp(H2O2Dose.PainAtNoSkin, H2O2Dose.PainAtFullSkin, integrity));
+        ConsumeCondition(item, H2O2Dose.ConditionCost, H2O2Dose.ConditionSnapBelow);
+    }
+
     /// <summary>"splinted"。</summary>
     public static void SetSplinted(Limb limb, bool value) => limb.splinted = value;
 

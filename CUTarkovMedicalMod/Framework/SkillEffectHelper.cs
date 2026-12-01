@@ -274,7 +274,7 @@ public static class SkillEffectHelper
     {
         if (body == null || intensity <= 0f) return;
         // 多人模式下只对本地玩家操作屏幕震动
-        if (!MedicalAuthorityService.IsAuthority && body != PlayerCamera.main?.body) return;
+        if (!Core.MedicalExecution.IsAuthority && body != PlayerCamera.main?.body) return;
         try
         {
             body.miscShakeIntensity += intensity;
@@ -292,7 +292,7 @@ public static class SkillEffectHelper
     {
         if (body == null || targetIntensity <= 0f) return;
         // 多人模式下只对本地玩家操作屏幕震动
-        if (!MedicalAuthorityService.IsAuthority && body != PlayerCamera.main?.body) return;
+        if (!Core.MedicalExecution.IsAuthority && body != PlayerCamera.main?.body) return;
         try
         {
             if (body.miscShakeIntensity < targetIntensity)

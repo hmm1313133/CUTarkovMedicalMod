@@ -16,7 +16,7 @@ public sealed class Plugin : BaseUnityPlugin
 {
     public const string ModGuid = "com.yourname.cu.tarkovmedicalmod";
     public const string ModName = "Casualties: Unknown - Tarkov-Style Medical Mod";
-    public const string ModVersion = "0.5.0";
+    public const string ModVersion = "0.6.0";
 
     internal static ManualLogSource Log = null!;
     internal static Plugin Instance = null!;
@@ -46,7 +46,6 @@ public sealed class Plugin : BaseUnityPlugin
         MedicalRegistrar.Result? registration = null;
         Run("registration", () => registration = MedicalRegistrar.RegisterAll(Settings));
 
-        Run("effect self-check", () => MedicalEffects.SelfCheck());
         Run("consistency checks", () => MedicalDiagnostics.Validate());
 
         // v0.6：Together 反射解析必须在打补丁前完成（部分补丁的 TargetMethod 依赖它）。
@@ -66,7 +65,6 @@ public sealed class Plugin : BaseUnityPlugin
             ProsthesisInstallSync.Install();
             LimbProcedureSync.Install();
         });
-        Run("multiplayer sync", () => MedicalAuthorityService.Install());
         Run("nightmare system", () =>
         {
             gameObject.AddComponent<NightmareSystem>();

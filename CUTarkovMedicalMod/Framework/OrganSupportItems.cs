@@ -72,7 +72,7 @@ internal static class OrganSupportItems
 
     private static void Use(Body body, Item item)
     {
-        if (body == null || item == null || item.condition <= 0f || !MedicalAuthorityService.IsAuthority ||
+        if (body == null || item == null || item.condition <= 0f || !Core.MedicalExecution.IsAuthority ||
             !KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         // 手术包不再支持直接使用：衰竭修复只能走 CMS 手术小游戏。

@@ -231,6 +231,54 @@ internal static class RewriteRules
             }
         });
 
+        // ---------------------------------------------------------------- R4：收尾
+        runner.Add("r4: 所有物品系统文件已删除，使用回调只来自 ItemUseTable", () =>
+        {
+            foreach (var kv in src.All)
+                Check.False(kv.Key.StartsWith("Framework/", StringComparison.Ordinal) && kv.Key.EndsWith("ItemSystem.cs", StringComparison.Ordinal),
+                    "item system file left: " + kv.Key);
+            var reg = SourceIndex.CodeOnly(src.Read("Core/MedicalRegistrar.cs"));
+            Check.DoesNotContain(reg, "GetCustomAttribute", "no attribute scanning");
+            Check.Contains(reg, "LiquidHooks.Build(def)", "liquids are built from TopicalDefs");
+        });
+
+        runner.Add("r4: 液体回调只在修改数值的一端生效，喝 / 涂抹只在该端扣液体", () =>
+        {
+            var hooks = SourceIndex.CodeOnly(src.Read("Runtime/Simulation/LiquidHooks.cs"));
+            Check.Contains(hooks, "if (!MedicalInvocation.AppliesSimulation(MedicalInvocation.Resolve())) return;");
+            var flows = SourceIndex.CodeOnly(src.Read("Runtime/Interaction/LiquidFlows.cs"));
+            foreach (var m in new[] { "public static void Drink(", "public static void ApplyToLimb(" })
+            {
+                var body = Method(flows, m);
+                Check.Contains(body, "if (!MedicalInvocation.AppliesSimulation(role)) return;", m);
+            }
+            Check.Contains(Method(flows, "public static void Syringe("), "InvocationRole.Replay) return;");
+        });
+
+        runner.Add("r4: 生成后的配置统一在 ConfigureSpawned，不再有各自的贴图 / 碰撞箱 / moodle 图标注入", () =>
+        {
+            foreach (var f in new[] { "Framework/ConsoleSpawnPatch.cs", "Framework/WorldContainerLootSpawner.cs" })
+                Check.Contains(SourceIndex.CodeOnly(src.Read(f)), "ConfigureSpawned.Apply(", f);
+            var all = string.Join("\n", src.All.Select(kv => SourceIndex.CodeOnly(kv.Value)));
+            Check.DoesNotContain(all, "ConfigureSpawnedItem", "legacy per-item configurers");
+            Check.DoesNotContain(all, "InjectMoodleIcon", "legacy moodle icon injection");
+            Check.DoesNotContain(all, "ResizeColliderToSprite", "colliders come from CUCoreLib");
+        });
+
+        runner.Add("r4: 同局断线重连在主机按 pid 保留医疗状态，只在 Together 自己恢复该玩家时写回", () =>
+        {
+            var s = SourceIndex.CodeOnly(src.Read("Runtime/Replication/ReconnectCache.cs"));
+            Check.Contains(s, "TogetherCompat.ScavPlayerOnDestroy");
+            Check.Contains(s, "TogetherCompat.TryGetDisconnectingPlayer(");
+            Check.Contains(s, "TogetherCompat.WillRestoreSavedPlayer(");
+            Check.Contains(s, "MedicalExecution.IsAuthority", "host only");
+            Check.Matches(s, @"Prepare\(\)\s*=>\s*TargetMethod\(\)\s*!=\s*null", "skip when Together is missing");
+            var compat = SourceIndex.CodeOnly(src.Read("Runtime/Compat/TogetherCompat.cs"));
+            Check.Contains(compat, "\"Server_LastPlayerStates\"");
+            Check.Contains(compat, "\"DisconnectShouldSaveAnything\"");
+            Check.Contains(compat, "\"PreserveSave\"");
+        });
+
         runner.Add("i18n: 已迁移效果引用的所有文案 key 在中英文语言文件里都存在", () =>
         {
             var root = RepoLayout.FindRoot();

@@ -40,6 +40,23 @@ internal static class TogetherCompat
     public static MethodBase? ServerRequestUseItem { get; private set; }
     public static MethodBase? ClientRequestUseItemRelay { get; private set; }
 
+    /// <summary>ScavPlayer.OnDestroy：主机在这里把断线玩家的生命值存进内存（重连恢复用）。</summary>
+    public static MethodBase? ScavPlayerOnDestroy { get; private set; }
+
+    private static FieldInfo? _scavPlayerBody;
+    private static FieldInfo? _lastPlayerStates;
+    private static FieldInfo? _preserveSave;
+    private static FieldInfo? _rules;
+    private static FieldInfo? _rulesSavePlayerState;
+    private static PropertyInfo? _rulesDisconnectShouldSave;
+    private static PropertyInfo? _netBodyPlr;
+    private static PropertyInfo? _netBodyIsPlayer;
+    private static Type? _netBodyType;
+
+    public static bool ReconnectReady =>
+        ScavPlayerOnDestroy != null && _scavPlayerBody != null && _lastPlayerStates != null &&
+        _rulesDisconnectShouldSave != null && _netBodyPlr != null && _netBodyIsPlayer != null && _netBodyType != null;
+
     public static void Initialize()
     {
         if (_initialized) return;
@@ -75,6 +92,20 @@ internal static class TogetherCompat
         var useItemPatch = Resolve("Together.Body_UseItem_MultiplayerPatch");
         ServerRequestUseItem = useItemPatch != null ? AccessTools.Method(useItemPatch, "Server_RequestUseItem") : null;
         ClientRequestUseItemRelay = useItemPatch != null ? AccessTools.Method(useItemPatch, "Client_RequestUseItemRelay") : null;
+
+        // 断线重连（ScavPlayer.OnDestroy → ServerMain.Server_LastPlayerStates → Body_Start_MultiplayerPatch）。
+        ScavPlayerOnDestroy = _scavPlayer != null ? AccessTools.Method(_scavPlayer, "OnDestroy") : null;
+        _scavPlayerBody = _scavPlayer?.GetField("body", BindingFlags.Public | BindingFlags.Instance);
+        _lastPlayerStates = Resolve("Together.ServerMain")?.GetField("Server_LastPlayerStates", BindingFlags.Public | BindingFlags.Static);
+        _preserveSave = Resolve("Together.SavesystemPatch")?.GetField("PreserveSave", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
+        var multiplayer = Resolve("Together.Multiplayer");
+        _rules = multiplayer?.GetField("rules", BindingFlags.Public | BindingFlags.Static);
+        var rulesType = Resolve("Together.MultiplayerGameRules");
+        _rulesSavePlayerState = rulesType?.GetField("SavePlayerState", BindingFlags.Public | BindingFlags.Instance);
+        _rulesDisconnectShouldSave = rulesType?.GetProperty("DisconnectShouldSaveAnything", BindingFlags.Public | BindingFlags.Instance);
+        _netBodyType = netBody;
+        _netBodyPlr = netBody?.GetProperty("plr", BindingFlags.Public | BindingFlags.Instance);
+        _netBodyIsPlayer = netBody?.GetProperty("IsPlayer", BindingFlags.Public | BindingFlags.Instance);
 
         RegisterMinigameTypes();
     }
@@ -165,7 +196,8 @@ internal static class TogetherCompat
         }
         yield return $"together    : version={VersionText} expected={ExpectedVersion} match={VersionMatches}";
         yield return $"together api: players={PlayerLookupReady} healer={HealerLookupReady} healthPush={HealthPushReady} " +
-                     $"useItemHook={ServerRequestUseItem != null} relayHook={ClientRequestUseItemRelay != null}";
+                     $"useItemHook={ServerRequestUseItem != null} relayHook={ClientRequestUseItemRelay != null} " +
+                     $"reconnect={ReconnectReady}";
         yield return $"together minigames: registered={RegisteredMinigames} " +
                      (string.IsNullOrEmpty(MinigameRegistration) ? "ok" : MinigameRegistration);
     }
@@ -219,6 +251,70 @@ internal static class TogetherCompat
             Plugin.Log.LogWarning($"[TogetherCompat] enumerate players failed: {ex.Message}");
         }
         return result;
+    }
+
+    /// <summary>
+    /// ScavPlayer.OnDestroy 的 Prefix 用：与 Together 的判断一致（世界中、body 非空、规则允许断线保存），
+    /// 返回这个玩家的 Body 与持久 id。
+    /// </summary>
+    public static bool TryGetDisconnectingPlayer(object scavPlayer, out Body? body, out string? pid)
+    {
+        body = null;
+        pid = null;
+        if (!ReconnectReady || scavPlayer == null || IsPreserveSave()) return false;
+        try
+        {
+            var rules = _rules?.GetValue(null);
+            if (rules == null || !(bool)_rulesDisconnectShouldSave!.GetValue(rules)!) return false;
+            body = _scavPlayerBody!.GetValue(scavPlayer) as Body;
+            if (body == null) return false;
+            pid = _getPersistentId?.Invoke(scavPlayer, null) as string;
+            return !string.IsNullOrEmpty(pid);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogDebug($"[TogetherCompat] disconnect probe failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Body.Start 的 Prefix 用：Together 的 Body_Start_MultiplayerPatch 是否会用内存状态恢复这个玩家
+    /// （是玩家、规则保存生命值、不是 PreserveSave、Server_LastPlayerStates 里有它的 pid）。
+    /// 跨层的读档分支（TryLoadBodyOnly）走 CUCoreLib 存档，不需要这里处理，但也一并返回 true：
+    /// 那条路径读档会覆盖我们写回的状态，结果仍以存档为准。
+    /// </summary>
+    public static bool WillRestoreSavedPlayer(Body body, out string? pid)
+    {
+        pid = null;
+        if (!ReconnectReady || body == null || IsPreserveSave()) return false;
+        try
+        {
+            var rules = _rules?.GetValue(null);
+            if (rules == null || _rulesSavePlayerState == null || !(bool)_rulesSavePlayerState.GetValue(rules)!) return false;
+            var nb = body.GetComponent(_netBodyType!);
+            if (nb == null || !(bool)_netBodyIsPlayer!.GetValue(nb)!) return false;
+            var plr = _netBodyPlr!.GetValue(nb);
+            if (plr == null) return false;
+            pid = _getPersistentId?.Invoke(plr, null) as string;
+            if (string.IsNullOrEmpty(pid)) return false;
+            return _lastPlayerStates!.GetValue(null) is IDictionary states && states.Contains(pid!);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogDebug($"[TogetherCompat] restore probe failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    private static bool IsPreserveSave()
+    {
+        try { return _preserveSave != null && (bool)_preserveSave.GetValue(null)!; }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogDebug($"[TogetherCompat] PreserveSave read failed: {ex.Message}");
+            return false;
+        }
     }
 
     public static string? PidOf(Body body)

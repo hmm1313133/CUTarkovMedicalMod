@@ -26,7 +26,7 @@ public static class ProstheticGuardPatch
         "multitool",
         "alusplint",
         "tigzresq",
-        AI2ItemSystem.ItemKey,
+        "ai2",
     };
 
     [HarmonyPrefix]

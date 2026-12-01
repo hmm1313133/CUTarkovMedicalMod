@@ -28,6 +28,25 @@ internal static class ItemUseTable
             return true;
         }
 
+        // 液体药品先于效果目录：布洛芬 / 利巴汀 / 金星药膏的效果由液体回调触发，不走 EffectItemUse。
+        var liquid = TopicalDefs.ByItem(itemId);
+        if (liquid != null)
+        {
+            switch (liquid.Mode)
+            {
+                case LiquidUseMode.Drink: use = (body, item) => LiquidFlows.Drink(body, item, liquid); break;
+                case LiquidUseMode.ApplyToLimb: useLimb = (limb, item) => LiquidFlows.ApplyToLimb(limb, item, liquid); break;
+                case LiquidUseMode.SyringeMinigame: useLimb = (limb, item) => LiquidFlows.Syringe(limb, item, liquid); break;
+            }
+            return true;
+        }
+
+        if (string.Equals(itemId, "h2o2", System.StringComparison.OrdinalIgnoreCase))
+        {
+            useLimb = LiquidFlows.H2O2;
+            return true;
+        }
+
         if (ItemUseDefs.SurgeryTools.TryGetValue(itemId, out var tool))
         {
             useLimb = (limb, item) => SurgeryFlow.OpenMenu(limb, item, tool.isCms, tool.tag, tool.dismemberedKey);

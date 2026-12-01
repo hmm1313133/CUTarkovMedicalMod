@@ -40,6 +40,11 @@ public static class EffectCatalog
         Add(AdrenalineEffect.Build());
         // R2 第三批：随机结果、可叠加。
         Add(ObdolbosEffect.Build());
+        // R4：液体药品与外用药（v0.5 没有 buff 界面，都是 Hidden）。
+        Add(IbuprofenEffect.Build());
+        Add(LibatineEffect.Build());
+        Add(GoldenStarEffect.Build());
+        Add(MultivitaminEffect.Build());
     }
 
     public static IReadOnlyList<EffectSpec> All => _all;

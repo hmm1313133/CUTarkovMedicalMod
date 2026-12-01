@@ -43,61 +43,20 @@ public static class MedicalDiagnostics
                 Issue($"missing icon '{spec.IconFile}' for '{spec.Id}'");
         }
 
-        // 3. 使用入口绑定（[MedicalUse]）是否覆盖所有需要点击使用的物品。
-        var useBindings = DiscoverUseIds(asm);
+        // 3. 每个需要使用的物品都在 ItemUseTable 里有回调（v0.6 起唯一的使用入口）。
         foreach (var spec in MedicalItems.All)
         {
-            if (spec.OrganItem || spec.Use is MedicalUseKind.None or MedicalUseKind.Container
-                or MedicalUseKind.Splint) continue;
-            if (Effects.EffectCatalog.TryGetByItem(spec.Id, out _)) continue; // v0.6：由 EffectItemUse 统一绑定
-            if (!useBindings.Contains(spec.Id))
-                Issue($"no [MedicalUse] binding for '{spec.Id}'");
+            if (spec.OrganItem || spec.Use is MedicalUseKind.None or MedicalUseKind.Container) continue;
+            if (!Runtime.Invocation.ItemUseTable.TryResolve(spec.Id, out _, out _))
+                Issue($"no use callback for '{spec.Id}'");
         }
 
-        // 4. 效果控制器（[MedicalEffect]）是否覆盖所有声明了 EffectId 的物品。
-        var effectIds = DiscoverEffectIds(asm);
-        foreach (var spec in MedicalItems.All)
+        // 4. 液体定义与物品表一致。
+        foreach (var def in Effects.TopicalDefs.Liquids)
         {
-            if (spec.EffectId == null) continue;
-            if (!effectIds.Contains(spec.EffectId))
-                Issue($"no [MedicalEffect] controller for '{spec.EffectId}' (item '{spec.Id}')");
+            if (!MedicalItems.TryGet(def.ItemId, out var spec) || !string.Equals(spec.LiquidId, def.LiquidId, StringComparison.OrdinalIgnoreCase))
+                Issue($"liquid '{def.LiquidId}' does not match item '{def.ItemId}'");
         }
-        foreach (var id in effectIds)
-        {
-            if (!MedicalItems.All.Any(s => s.EffectId == id))
-                Issue($"orphan [MedicalEffect] controller '{id}' has no item");
-        }
-    }
-
-    public static HashSet<string> DiscoverUseIds(Assembly asm)
-    {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var t in SafeTypes(asm))
-        foreach (var m in t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-        {
-            var a = m.GetCustomAttribute<MedicalUseAttribute>();
-            if (a != null) set.Add(a.Id);
-        }
-        return set;
-    }
-
-    public static HashSet<string> DiscoverEffectIds(Assembly asm)
-    {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var t in SafeTypes(asm))
-        {
-            var a = t.GetCustomAttribute<MedicalEffectAttribute>();
-            if (a != null) set.Add(a.Id);
-        }
-        return set;
-    }
-
-    private static IEnumerable<Type> SafeTypes(Assembly asm)
-    {
-        Type[] types;
-        try { types = asm.GetTypes(); }
-        catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t != null).ToArray()!; }
-        return types.Where(t => t != null);
     }
 
     public static void AddIssue(string text) => Issue(text);
@@ -114,14 +73,6 @@ public static class MedicalDiagnostics
         _log?.LogInfo($"[MedicalDiagnostics] Harmony patches: {applied.Count} installed, {failed.Count} failed.");
         if (failed.Count > 0)
             _log?.LogWarning($"[MedicalDiagnostics] failed patch classes: {string.Join(", ", failed)}");
-
-        // 便于从日志直接确认关键补丁类是否随 DLL 部署（例如 buff 上下文补丁）。
-        // 只打印汇总数字时无法区分「补丁没装」和「部署的是旧 DLL」。
-        var context = new System.Collections.Generic.List<string>();
-        foreach (var name in applied)
-            if (name.IndexOf("ContextPatch", System.StringComparison.OrdinalIgnoreCase) >= 0)
-                context.Add(name);
-        _log?.LogInfo($"[MedicalDiagnostics] context patches: {context.Count} ({string.Join(", ", context)})");
     }
 
     /// <summary>启动汇总。所有静态可验证事实集中在这一条日志里。</summary>

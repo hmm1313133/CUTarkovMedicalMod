@@ -1,7 +1,7 @@
 # v0.6 框架重写执行方案
 
 **日期**：2026-12-01
-**状态**：已确认，待实施
+**状态**：R0–R4 代码完成，待双端日志
 **依据**：[ARCHITECTURE_V2.md](ARCHITECTURE_V2.md)（问题诊断与分层设计）
 **起点**：`refactor/v0.5.0-cucorelib1.1` @ `e18b503`，107 个 `.cs`、26,604 行，构建 0 错误 0 警告，测试 44 条全绿
 
@@ -161,7 +161,22 @@ CUTarkovMedicalMod/
 4. 不使用 `[Saveable]` 组件。原版读档会 `AddComponent(Type.GetType(...))`，组件改名或删除时会中断整块组件恢复。
 5. 旧档里不认识的状态 key 只会被 CUCoreLib 记一条警告并跳过。新状态用新 key `cutarkovmedical.body.v6`，旧的 `cutarkovmedical.effects` 在迁移期间保留。
 
-**唯一的缺口**：同局断线重连会丢失进行中的效果。如果需要补，做法是主机维护一个按 pid 索引的内存字典，在 Together 断线逻辑之后写入，在 `Body.Start` 的 Postfix 里恢复。按「效果可丢」的约定，暂不实现，记入 R4 待办。
+**同局断线重连（R4 已补上）**：Together 在主机的 `ScavPlayer.OnDestroy` 里把断线玩家的生命值存进内存
+`ServerMain.Server_LastPlayerStates[pid]`（同时用 `PlayerCheckpoint.WriteOne` 写一份每玩家存档），
+重连后在 `Body_Start_MultiplayerPatch` 的 Postfix 里 `PlayerSavedState.Apply`。这条路径不经过 CUCoreLib，医疗状态原本会丢。
+
+`Runtime/Replication/ReconnectCache` 在主机上做同样的事：
+- `ScavPlayer.OnDestroy` 的 Prefix：与 Together 的判断一致（世界中、body 非空、`DisconnectShouldSaveAnything`、不是 `PreserveSave`），
+  把该玩家的 `MedicalBodyState` 按 pid 复制一份。
+- `Body.Start`：Prefix（最高优先级）判断 Together 这次会不会恢复这个 pid（`SavePlayerState` 且 `Server_LastPlayerStates` 有它），
+  Postfix（最低优先级，在 Together 之后）写回并补挂 `EffectRunner`。
+- 跨层重连时 Together 走 `PlayerCheckpoint.TryLoadBodyOnly`（嵌套 SaveGame 读档），那条路径由 CUCoreLib 存档恢复医疗状态，
+  我们写回的状态随后被存档覆盖，结果以存档为准。
+- 所有反射都在 `TogetherCompat`；任何一项解析失败时补丁整类跳过，启动报告里 `reconnect=False`。
+
+**联机存档方案（最终）**：医疗状态只存在 `MedicalBodyState`（CUCoreLib BodyStatus，key `cutarkovmedical.body.v6`）。
+单机、QoL 存档槽 / 自动存档、Together 主机按玩家嵌套存档、QoL 联机槽位都由 CUCoreLib 内置 provider 持久化；
+同局断线重连由 `ReconnectCache` 在主机内存里保留。本 mod 不自己写任何存档文件。
 
 ---
 
@@ -375,6 +390,47 @@ CMS 与多功能工具的入口合并为 `SurgeryFlow.OpenMenu` / `OpenMenuFromB
 4. 联机：客机给队友上夹板，双方都能看到夹板贴图；只有施救者听到夹板音效。
 5. 联机：CMS、多功能工具的手术菜单仍只在施救者本机打开（同 R3 第一部分第 3、4 条）。
 6. 世界里生成的 8 种物品贴图尺寸正常、可以拾取。
+
+### R4 收尾：完成，待双端日志
+
+**最后 9 个物品**：
+- 布洛芬、利巴汀、金星药膏、复合维生素改为数据定义（`Core/Effects/SupportEffects.cs`），都是 `Hidden`（v0.5 没有 buff 界面）。
+  布洛芬的过量 / 三重过量分支在 v0.5 里 `overdose = false` 写死，从未执行，没有迁移。
+  金星药膏是 `PerLimb` 效果：每个被涂抹的肢体一个实例（key `goldenstar@肢体下标`），`LimbFilter.Target` 指向该肢体。
+- AI-2、凡士林、双氧水是命名钩子（`FieldWrites.Ai2Injected` / `VaselineApplied` / `H2O2Applied`），数值在 `Core/Effects/TopicalDefs.cs`。
+- 液体由 `TopicalDefs.Liquids` 派生注册（`LiquidHooks.Build`），回调只在修改数值的一端生效。
+- 收纳盒（配方、只收 21 种针剂、不显示双臂贴图）在 `Framework/InjectorBox.cs`；净水片配方保留在 `RecipePatch.cs`。
+- 生成后的配置统一在 `Framework/ConfigureSpawned.cs`：设置 id、耐久，液体药品装满本药液体（与 v0.5 一致）。
+
+**删除的旧框架**：`StimBuffIndicator`、`MedicalEffectContextPatch`、`MedicalAuthorityService`、`MedAudioCache`、
+`MedicalMoodles`、`MedicalEffects`、`MedicalEffectBridge`、`MedicalEffectStatus`、`MedicalStateSerializer`、`MedicalBootstrap`、
+`MedicalUseAttribute`（含 `[MedicalUse]` / `[MedicalLiquid]` / `[MedicalEffect]`）。注册器不再扫描特性。
+噩梦状态栏改为每帧 `MoodleRegistry.AddMoodle`（只在本机玩家）；管视后处理的场景刷新移到 `EffectTunnelRefreshPatch`。
+
+**与第三节目录结构的差异**：器官、手术小游戏、掉落、噩梦、控制台生成等代码仍在 `Framework/`。它们直接读写原版字段，
+搬进 `Runtime/` 会违反「原版字段只在 FieldWrites 写」的断言，需要先拆分，不属于本次范围。`Framework/` 下已没有物品系统文件（测试检查）。
+
+**版本**：0.6.0。生产代码 92 个文件、16,868 行（起点 107 个、26,604 行）。测试 130 条全绿。
+
+**行为变化**：
+1. 布洛芬、利巴汀、金星药膏、凡士林、双氧水、AI-2 只在主机（或单机）改数值、扣液体。v0.5 里涂抹类和 AI-2 两端都改，客户端的值随后被 HealthSync 覆盖。
+2. 布洛芬 / 利巴汀 / 复合维生素的免疫与耐力恢复加成在读档后按剩余时间重新生效（v0.5 读档后失效）。
+3. 布洛芬 / 利巴汀第 600 秒的呕吐判定改由时间窗打开触发，触发时刻相同。
+4. 物品悬停名称直接来自 CUCoreLib 本地化注册；未识别物品显示原版的「未知物品」。v0.5 的部分悬停补丁不检查识别度，总显示真名。
+5. 旧档里进行中的 v0.5 效果（`cutarkovmedical.effects`）不再读取。
+
+**实机验证清单（R4）**：
+1. 启动报告：`v0.6 effects: 25 migrated (...)`、`consistency issues: 0`、`together api: ... reconnect=True`、
+   `Harmony patches: N installed, 0 failed`；日志里没有 `no use callback for`。
+2. 单机：布洛芬喝 5 口用完，每口心情 −3，感染 / 疼痛 / 败血症按时下降，右下角没有 buff；利巴汀 1 口用完。
+3. 单机：金星药膏涂在某个肢体上，只有该肢体疼痛下降、表皮 −5；凡士林涂手臂时爪子恢复，涂腿时不恢复。
+4. 单机：双氧水 5 次用完，第 5 次后物品消失；复合维生素 6 次用完，每次饱食 +2。
+5. 单机：AI-2 注射小游戏可用，液体倒不出去；注射后辐射、内出血下降，饱食 / 水分略降。
+6. 单机：收纳盒只能放本 mod 针剂，穿上后不在双臂显示贴图；净水片配方可用 10 次。
+7. 单机：噩梦触发后右下角显示「噩梦 (m:ss)」并倒计时。
+8. 联机：客机对主机使用布洛芬 / 金星药膏 / AI-2，数值只在主机变化并下发；主机屏幕不出现 buff 或小游戏；只有施救者听到音效。
+9. 联机：客机打一针 SJ6 后断线、在同一层重连，buff 剩余时间延续；主机日志有 `[ReconnectCache] saved` 与 `restored`。
+10. 联机：主机存档、退出、读档，客机重新加入后医疗状态保留（走 CUCoreLib 每玩家存档）。
 
 ## 六、风险
 

@@ -214,36 +214,8 @@ public static class WorldContainerLootSpawner
         }
     }
 
-    private static void ConfigureItem(string itemKey, MedicalGrantRequest req, Item item)
-    {
-        // 针剂
-        if (OrganSupportItems.Matches(itemKey))
-            OrganSupportItems.Configure(item, itemKey);
-        else if (InjectorBoxItemSystem.IsInjectorBoxRequest(req))
-            InjectorBoxItemSystem.ConfigureSpawnedItem(item, req);
-        // 药品
-        else if (AI2ItemSystem.IsAi2Request(req))
-            AI2ItemSystem.ConfigureSpawnedItem(item, req);
-        else if (GoldenStarItemSystem.IsGoldenStarRequest(req))
-            GoldenStarItemSystem.ConfigureSpawnedItem(item, req);
-        else if (VaselineItemSystem.IsVaselineRequest(req))
-            VaselineItemSystem.ConfigureSpawnedItem(item, req);
-        else if (LibatineItemSystem.IsLibatineRequest(req))
-            LibatineItemSystem.ConfigureSpawnedItem(item, req);
-        else if (IbuprofenItemSystem.IsIbuprofenRequest(req))
-            IbuprofenItemSystem.ConfigureSpawnedItem(item, req);
-        else if (H2O2ItemSystem.IsH2O2Request(req))
-            H2O2ItemSystem.ConfigureSpawnedItem(item, req);
-        else if (MultivitaminItemSystem.IsMultivitaminRequest(req))
-            MultivitaminItemSystem.ConfigureSpawnedItem(item, req);
-        else if (AquapepsItemSystem.IsAquapepsRequest(req))
-            AquapepsItemSystem.ConfigureSpawnedItem(item, req);
-        else
-        {
-            item.id = itemKey;
-            item.SetCondition(1f);
-        }
-    }
+    private static void ConfigureItem(string itemKey, MedicalGrantRequest req, Item item) =>
+        ConfigureSpawned.Apply(item, itemKey);
 }
 
 /// <summary>
@@ -313,11 +285,11 @@ public static class CorpseLootSpawner
 {
     private static readonly (string itemKey, int weight)[] WeightedMedicines =
     {
-        (AI2ItemSystem.ItemKey, 8),
-        (GoldenStarItemSystem.ItemKey, 10),
-        (VaselineItemSystem.ItemKey, 14),
-        (LibatineItemSystem.ItemKey, 11),
-        (IbuprofenItemSystem.ItemKey, 10),
+        ("ai2", 8),
+        ("goldenstar", 10),
+        ("vaseline", 14),
+        ("libatine", 11),
+        ("ibuprofen", 10),
         ("grizzlykit", 4),
         ("afak", 6),
         ("ifak", 10),
@@ -326,9 +298,9 @@ public static class CorpseLootSpawner
         ("cms", 4),
         ("alusplint", 6),
         ("tigzresq", 4),
-        (H2O2ItemSystem.ItemKey, 8),
-        (MultivitaminItemSystem.ItemKey, 10),
-        (AquapepsItemSystem.ItemKey, 10),
+        ("h2o2", 8),
+        ("multivitamin", 10),
+        ("aquapeps", 10),
         (OrganSupportItems.LiverId, 7),
         (OrganSupportItems.KidneyId, 7),
     };
@@ -443,26 +415,6 @@ public static class CorpseLootSpawner
 
     private static void ConfigureItem(string itemKey, MedicalGrantRequest req, Item item)
     {
-        if (AI2ItemSystem.IsAi2Request(req))
-            AI2ItemSystem.ConfigureSpawnedItem(item, req);
-        else if (GoldenStarItemSystem.IsGoldenStarRequest(req))
-            GoldenStarItemSystem.ConfigureSpawnedItem(item, req);
-        else if (VaselineItemSystem.IsVaselineRequest(req))
-            VaselineItemSystem.ConfigureSpawnedItem(item, req);
-        else if (LibatineItemSystem.IsLibatineRequest(req))
-            LibatineItemSystem.ConfigureSpawnedItem(item, req);
-        else if (IbuprofenItemSystem.IsIbuprofenRequest(req))
-            IbuprofenItemSystem.ConfigureSpawnedItem(item, req);
-        else if (H2O2ItemSystem.IsH2O2Request(req))
-            H2O2ItemSystem.ConfigureSpawnedItem(item, req);
-        else if (MultivitaminItemSystem.IsMultivitaminRequest(req))
-            MultivitaminItemSystem.ConfigureSpawnedItem(item, req);
-        else if (AquapepsItemSystem.IsAquapepsRequest(req))
-            AquapepsItemSystem.ConfigureSpawnedItem(item, req);
-        else
-        {
-            item.id = itemKey;
-            item.SetCondition(1f);
-        }
+        ConfigureSpawned.Apply(item, itemKey);
     }
 }
