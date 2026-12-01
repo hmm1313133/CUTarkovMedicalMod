@@ -452,6 +452,31 @@ CMS 与多功能工具的入口合并为 `SurgeryFlow.OpenMenu` / `OpenMenuFromB
 9. 联机：客机打一针 SJ6 后断线、在同一层重连，buff 剩余时间延续；主机日志有 `[ReconnectCache] saved` 与 `restored`。
 10. 联机：主机存档、退出、读档，客机重新加入后医疗状态保留（走 CUCoreLib 每玩家存档）。
 
+### 实机反馈修复（2026-12-01，双端日志 `Desktop/0.6log`）
+
+日志确认的正常项：两端启动报告一致（DLL 指纹 `8be1744b`、`25 migrated`、`consistency issues: 0`、`registered=3 ok`、`reconnect=True`），
+两端都没有 `KeyNotFoundException`；客机断线重连时主机日志有 `[ReconnectCache] saved ... (2 effects)` 与 `restored`；
+主机为客户端执行 CMS / 多功能工具时 `role=Authority healerLocal=False`，没有在主机上开菜单。
+
+| # | 现象 | 原因 | 修复 |
+|---|---|---|---|
+| 1 | buff 图标一直闪烁 | CUCoreLib 对带 `IconSprite` 的状态 moodle 用「sprite 名 \| moodle 名称」做图标 key，名称里带 (m:ss) 倒计时，每秒都变；原版 MoodleManager 按图标 key 判断是不是新 moodle，新的就播放放大落下的出现动画（`MoodleManager.cs:126-131`） | `MoodleIcons`：每个效果一个固定 key `cutarkovmedical.buff.<id>`，在 `UpdateMoodles` 前注册进 `icons`；moodle 定义只给 `Icon` |
+| 2 | 器官衰竭手术到注射环节直接退出（主机自己做、客机做都一样） | Together 的 StartMinigame Prefix 对带目标肢体的小游戏要求本次来自伤口用物品（`applying_on_limb` 非空），否则拦截（`MinigameBase_StartMinigame_MultiplayerPatch.cs:72-82`）。从手术菜单接着打开的注射不经过 ApplyWoundItem，被拦截，日志 `injection exited before any dose` | `TogetherCompat.StartLimbMinigame`：StartMinigame 前后临时写入并还原 `applying_on_limb` / `applying_item`。手术菜单里的复位脱臼、取破片也是带肢体的原版小游戏，一并改走这里 |
+| 3 | buff 描述不受智力和太阳耀斑 / 无芯片影响 | v0.4 的 `StimBuffIndicator` 有两条判定（智力不足显示「某种药剂」、太阳耀斑 / 无芯片层只显示名称），v0.5 重写时丢失，v0.6 沿用了 v0.5 | `BuffDisplayRules.Choose`（纯函数，智力优先）+ `BuffVisibility`（`Recognition.recognizable`、`IonizedModifier` / `UnchippedModifier`） |
+| 4 | 物品和液体不显示肝肾负担 | `OrganBurdenRules.DescribeAll` 原来在 `EtgStimRegistryPatch`（SetupItems Postfix）里调用，v0.5.0 删除该补丁时漏掉了这次调用 | `OrganBurdenDescriptionPatch`：SetupItems Postfix，最低优先级（排在原版按 Locale 重写描述、CUCoreLib 注入之后）；语言刷新后重写一次 |
+| 5 | 针剂在世界里偏大 | v0.6 把所有图标统一成 2 个世界单位；v0.5 针剂按原版注射器底图尺寸缩放 | 针剂（`MedicalPrefab.Syringe`）恢复 v0.5 公式 `MedicalIconSizing.MatchBasePpu`；其他物品不变 |
+
+日志里的另外两条错误与本 mod 无关：客机点「连接」时 CUCoreLib 桥接在 Together 网络未就绪时发送失败（`Net.Client_Send` 空引用，每次连接一条）；
+主机 `SERVER_PlayerTalkerSay` 空引用来自 Together 自身（`ScavPlayer.get_netBody`）。
+
+**实机验证清单（反馈修复）**：
+1. 注射任意针剂，右下角 buff 不再闪烁，倒计时正常走。
+2. 智力低于针剂识别要求时，buff 显示「某种药剂」与「药效正在发作」；在太阳耀斑或无芯片层，buff 只显示名称与倒计时。
+3. 单机与联机（主机自己、客机对主机、主机对客机）各做一次器官衰竭手术：进入注射环节后注射小游戏正常打开，打满后回到缝合，修复后完整度回到 65。
+4. 手术菜单里的复位脱臼、取破片在联机下也能打开（日志 `[SurgeryMenu] vanilla minigame -> DislocationMinigame` / `ShrapnelMinigame`）。
+5. 悬停查看原版药物、本 mod 针剂、布洛芬等液体药品：描述末尾有黄色的「器官负担」段；切换语言后仍在且不重复。
+6. 世界里的针剂与原版注射器大小相近；其他物品大小不变。
+
 ## 六、风险
 
 | 风险 | 应对 |

@@ -71,6 +71,53 @@ public static class MedicalAssets
         }
     }
 
+    /// <summary>
+    /// 与原版预制体贴图同样大小的世界图标（v0.5 针剂的做法）。只用于针剂：v0.6 把所有图标统一成 2 个世界单位，
+    /// 针剂因此比 v0.5 大很多（实机反馈）。读取底图失败时回退到 <see cref="GetIcon"/>。
+    /// </summary>
+    public static Sprite? GetIconMatchingPrefab(string fileName, string prefabName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName)) return null;
+        var id = $"cutarkovmedical.icon.{fileName}@{prefabName}";
+        var cached = AssetLoader.GetCachedSprite(id);
+        if (cached != null) return cached;
+        try
+        {
+            var baseSprite = Resources.Load<GameObject>(prefabName)?.GetComponent<SpriteRenderer>()?.sprite;
+            var header = ReadPngHeader(fileName);
+            if (baseSprite != null && header != null && MedicalIconSizing.TryReadPngSize(header, out var w, out var h))
+            {
+                var rect = baseSprite.rect;
+                var ppu = MedicalIconSizing.MatchBasePpu(w, h, rect.width, rect.height, baseSprite.pixelsPerUnit);
+                if (!float.IsNaN(ppu))
+                {
+                    var sprite = AssetLoader.LoadSpriteFromPluginFolder(_plugin, "Framework/Assets/" + fileName, ppu);
+                    if (sprite != null)
+                    {
+                        AssetLoader.CacheSprite(id, sprite);
+                        return sprite;
+                    }
+                }
+            }
+            Plugin.Log.LogWarning($"[MedicalAssets] cannot match '{fileName}' to prefab '{prefabName}'; using the default size.");
+        }
+        catch (System.Exception ex)
+        {
+            Plugin.Log.LogWarning($"[MedicalAssets] prefab-matched icon '{fileName}' threw: {ex.Message}");
+        }
+        return GetIcon(fileName);
+    }
+
+    private static byte[]? ReadPngHeader(string fileName)
+    {
+        var dir = Path.GetDirectoryName(typeof(MedicalAssets).Assembly.Location) ?? "";
+        var path = Path.Combine(dir, "Framework", "Assets", fileName);
+        if (!File.Exists(path)) return null;
+        var header = new byte[24];
+        using var fs = File.OpenRead(path);
+        return fs.Read(header, 0, header.Length) < header.Length ? null : header;
+    }
+
     /// <summary>按 PNG 宽高反算 PPU，使不同像素尺寸的图标在世界里大小一致。</summary>
     private static float ResolveIconPpu(string fileName)
     {

@@ -824,7 +824,13 @@ internal sealed class OrganRepairMinigame : Minigame
         };
 
         var syringe = new SyringeMinigame(onUse, limb, new Color(0.78f, 0.82f, 0.32f, 1f));
-        MinigameBase.main.StartMinigame(syringe, medicine);
+        // 联机时 Together 会拦截不是来自伤口用物品的肢体小游戏，必须经 TogetherCompat 打开（见其注释）。
+        Runtime.Compat.TogetherCompat.StartLimbMinigame(syringe, limb, medicine);
+        if (MinigameBase.main.currentMinigame == null)
+        {
+            Plugin.Log.LogWarning("[OrganRepair] inject aborted: syringe minigame was not opened.");
+            yield break;
+        }
 
         // 画面下方的"地面"改成黄色（和手术里的血肉同色），提示改成我们的文案
         try

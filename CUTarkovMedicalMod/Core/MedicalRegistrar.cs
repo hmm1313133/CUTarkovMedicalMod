@@ -53,7 +53,9 @@ public static class MedicalRegistrar
                 try
                 {
                     var info = BuildInfo(spec, result);
-                    var icon = MedicalAssets.GetIcon(spec.IconFile);
+                    var icon = spec.Prefab == MedicalPrefab.Syringe
+                        ? MedicalAssets.GetIconMatchingPrefab(spec.IconFile, spec.PrefabName)
+                        : MedicalAssets.GetIcon(spec.IconFile);
                     info.Icon = icon;
                     info.DropPool = config.WorldLootEnabled.Value ? spec.Pools : DropPool.None;
 

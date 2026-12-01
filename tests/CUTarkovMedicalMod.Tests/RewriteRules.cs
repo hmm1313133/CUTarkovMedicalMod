@@ -312,6 +312,55 @@ internal static class RewriteRules
             Check.Contains(compat, "\"PreserveSave\"");
         });
 
+        // ---------------------------------------------------------------- v0.6 实机反馈（2026-12-01 双端日志）
+        runner.Add("fix: buff 图标用固定 key，不随倒计时变化（否则每秒重播 moodle 出现动画，图标闪烁）", () =>
+        {
+            var s = SourceIndex.CodeOnly(src.Read("Runtime/Presentation/EffectPresenter.cs"));
+            Check.Contains(s, "Icon = MoodleIcons.KeyFor(spec)");
+            Check.DoesNotContain(s, "IconSprite =", "IconSprite makes CUCoreLib build the icon key from the moodle name");
+            var icons = SourceIndex.CodeOnly(src.Read("Runtime/Presentation/MoodleIcons.cs"));
+            Check.Contains(icons, "[HarmonyPatch(typeof(MoodleManager), nameof(MoodleManager.UpdateMoodles))]");
+            Check.Contains(icons, "\"cutarkovmedical.buff.\" + spec.Id");
+        });
+
+        runner.Add("fix: buff 描述受智力识别与太阳耀斑 / 无芯片层影响（v0.4 行为）", () =>
+        {
+            var s = SourceIndex.CodeOnly(src.Read("Runtime/Presentation/EffectPresenter.cs"));
+            Check.Contains(s, "BuffDisplayRules.Choose(BuffVisibility.Recognizable(spec.ItemId), BuffVisibility.EffectsHidden())");
+            Check.Contains(s, "fw.unrecognized_name");
+            var vis = SourceIndex.CodeOnly(src.Read("Runtime/Presentation/MoodleIcons.cs"));
+            Check.Contains(vis, "mod is IonizedModifier || mod is UnchippedModifier");
+            Check.Contains(vis, "info.rec.recognizable");
+        });
+
+        runner.Add("fix: 手术流程里打开的原版肢体小游戏都走 TogetherCompat.StartLimbMinigame（否则联机被 Together 拦截）", () =>
+        {
+            var repair = SourceIndex.CodeOnly(src.Read("Framework/OrganRepairMinigame.cs"));
+            Check.Contains(repair, "TogetherCompat.StartLimbMinigame(syringe, limb, medicine)");
+            Check.DoesNotContain(repair, "MinigameBase.main.StartMinigame(syringe", "direct start is blocked in multiplayer");
+            var menu = SourceIndex.CodeOnly(src.Read("Framework/SurgeryMenuMinigame.cs"));
+            Check.Contains(menu, "TogetherCompat.StartLimbMinigame(factory(limb), limb, item)");
+            var compat = SourceIndex.CodeOnly(src.Read("Runtime/Compat/TogetherCompat.cs"));
+            Check.Contains(compat, "\"applying_on_limb\"");
+            Check.Contains(compat, "_applyingOnLimb.SetValue(null, prevLimb)", "the scope is restored afterwards");
+        });
+
+        runner.Add("fix: 物品描述末尾写入器官负担（SetupItems 之后、CUCoreLib 注入之后，语言切换后重写）", () =>
+        {
+            var p = SourceIndex.CodeOnly(src.Read("Framework/OrganBurdenDescriptionPatch.cs"));
+            Check.Contains(p, "[HarmonyPatch(typeof(Item), nameof(Item.SetupItems))]");
+            Check.Contains(p, "[HarmonyPriority(Priority.Last)]");
+            Check.Contains(p, "OrganBurdenRules.DescribeAll()");
+            Check.Contains(SourceIndex.CodeOnly(src.Read("Framework/ItemI18nRegistry.cs")), "OrganBurdenRules.DescribeAll()");
+        });
+
+        runner.Add("fix: 针剂世界贴图与原版注射器底图同样大小（v0.5 公式），其他物品仍按 2 个世界单位", () =>
+        {
+            var reg = SourceIndex.CodeOnly(src.Read("Core/MedicalRegistrar.cs"));
+            Check.Contains(reg, "spec.Prefab == MedicalPrefab.Syringe");
+            Check.Contains(reg, "MedicalAssets.GetIconMatchingPrefab(spec.IconFile, spec.PrefabName)");
+        });
+
         runner.Add("i18n: 已迁移效果引用的所有文案 key 在中英文语言文件里都存在", () =>
         {
             var root = RepoLayout.FindRoot();
@@ -333,7 +382,7 @@ internal static class RewriteRules
     {
         var keys = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal)
         {
-            "fw.onetime_prefix", "fw.onetime_warn", "fw.buff_default",
+            "fw.onetime_prefix", "fw.onetime_warn", "fw.buff_default", "fw.unrecognized_name", "fw.unrecognized_desc",
         };
         void Variant(DisplayVariant? v)
         {

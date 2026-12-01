@@ -79,6 +79,29 @@ internal static class EffectPresenter
             var display = EffectTimeline.DisplayFor(spec, inst.Phase, inst.Elapsed, inst.InjectionCount);
             var remaining = EffectTimeline.CountdownRemaining(spec, inst.Phase, inst.Elapsed);
             if (remaining <= 0f && inst.Notes.Count == 0) return null;
+            var countdown = EffectTimeline.FormatCountdown(remaining);
+
+            // 固定图标 key（见 MoodleIcons），不给 IconSprite，否则 key 随倒计时变化、moodle 每秒重播出现动画。
+            var moodle = new StatusMoodleDefinition
+            {
+                Intensity = 1,
+                Icon = MoodleIcons.KeyFor(spec),
+                Critical = false,
+                ChippedOnly = false,
+                Important = true,
+            };
+
+            switch (BuffDisplayRules.Choose(BuffVisibility.Recognizable(spec.ItemId), BuffVisibility.EffectsHidden()))
+            {
+                case BuffDisplay.Unrecognized:
+                    moodle.Name = $"{I18n.Tr("fw.unrecognized_name")} ({countdown})";
+                    moodle.Description = I18n.Tr("fw.unrecognized_desc");
+                    return moodle;
+                case BuffDisplay.NameOnly:
+                    moodle.Name = $"{I18n.Tr(display.NameKey)} ({countdown})";
+                    moodle.Description = "";
+                    return moodle;
+            }
 
             Desc.Clear();
             foreach (var k in display.PositiveKeys)
@@ -93,16 +116,9 @@ internal static class EffectPresenter
             }
             if (Desc.Length > 0) Desc.Length -= 1;
 
-            return new StatusMoodleDefinition
-            {
-                Intensity = 1,
-                IconSprite = IconFor(spec),
-                Name = $"{I18n.Tr(display.NameKey)} ({EffectTimeline.FormatCountdown(remaining)})",
-                Description = Desc.Length > 0 ? Desc.ToString() : I18n.TrFmt("fw.buff_default", Mathf.CeilToInt(remaining)),
-                Critical = false,
-                ChippedOnly = false,
-                Important = true,
-            };
+            moodle.Name = $"{I18n.Tr(display.NameKey)} ({countdown})";
+            moodle.Description = Desc.Length > 0 ? Desc.ToString() : I18n.TrFmt("fw.buff_default", Mathf.CeilToInt(remaining));
+            return moodle;
         }
         catch (Exception ex)
         {
@@ -113,9 +129,6 @@ internal static class EffectPresenter
 
     private static string Line(DisplayVariant display, string key) =>
         display.Args.TryGetValue(key, out var args) && args.Length > 0 ? I18n.TrFmt(key, args) : I18n.Tr(key);
-
-    private static Sprite? IconFor(EffectSpec spec) =>
-        MedicalItems.TryGet(spec.ItemId, out var item) ? MedicalAssets.GetIcon(item.IconFile) : null;
 
     /// <summary>每帧：管视与颤抖（本机屏幕效果）。</summary>
     public static void Tick()

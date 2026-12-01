@@ -23,6 +23,8 @@ internal static class TogetherCompat
     private static FieldInfo? _bodyToPlayer;
     private static MethodInfo? _getPersistentId;
     private static FieldInfo? _lastWoundItemUser;
+    private static FieldInfo? _applyingOnLimb;
+    private static FieldInfo? _applyingItem;
     private static MethodInfo? _forceHealth;
     private static MethodInfo? _getNetBody;
 
@@ -81,6 +83,8 @@ internal static class TogetherCompat
 
         var woundPatch = Resolve("Together.PlayerCamera_ApplyWoundItem_MultiplayerPatch");
         _lastWoundItemUser = woundPatch?.GetField("last_wounditem_user", BindingFlags.Public | BindingFlags.Static);
+        _applyingOnLimb = woundPatch?.GetField("applying_on_limb", BindingFlags.Public | BindingFlags.Static);
+        _applyingItem = woundPatch?.GetField("applying_item", BindingFlags.Public | BindingFlags.Static);
 
         var netBody = Resolve("Together.NetBody");
         var medicalSync = Resolve("Together.MedicalSync");
@@ -213,6 +217,43 @@ internal static class TogetherCompat
                 Plugin.Log.LogDebug($"[TogetherCompat] last_wounditem_user read failed: {ex.Message}");
                 return null;
             }
+        }
+    }
+
+    /// <summary>
+    /// 在代码里启动带 limb 字段的原版小游戏（例如器官手术的注射环节用的 SyringeMinigame）时调用。
+    ///
+    /// Together 的 StartMinigame Prefix 对「有目标肢体」的小游戏要求本次来自伤口用物品
+    /// （PlayerCamera_ApplyWoundItem_MultiplayerPatch.applying_on_limb 非空），否则直接拦截
+    /// （MinigameBase_StartMinigame_MultiplayerPatch.cs:72-82）。从手术菜单接着打开的注射不经过 ApplyWoundItem，
+    /// 于是被拦截、currentMinigame 一直为空，注射环节「直接退出」（v0.6 双端日志：injection exited before any dose）。
+    /// 这里在 StartMinigame 前后临时写入并还原这两个字段，效果与玩家把物品拖到伤口上相同。
+    /// </summary>
+    public static void StartLimbMinigame(Minigame minigame, Limb limb, Item? item)
+    {
+        if (MinigameBase.main == null) return;
+        if (!MedicalExecution.IsRunning || _applyingOnLimb == null)
+        {
+            MinigameBase.main.StartMinigame(minigame, item);
+            return;
+        }
+        object? prevLimb = null, prevItem = null;
+        try
+        {
+            prevLimb = _applyingOnLimb.GetValue(null);
+            prevItem = _applyingItem?.GetValue(null);
+            _applyingOnLimb.SetValue(null, limb);
+            _applyingItem?.SetValue(null, item);
+            MinigameBase.main.StartMinigame(minigame, item);
+        }
+        finally
+        {
+            try
+            {
+                _applyingOnLimb.SetValue(null, prevLimb);
+                _applyingItem?.SetValue(null, prevItem);
+            }
+            catch (Exception ex) { Plugin.Log.LogWarning($"[TogetherCompat] restore wound-item scope failed: {ex.Message}"); }
         }
     }
 

@@ -216,7 +216,10 @@ internal sealed class SurgeryMenuMinigame : Minigame
         yield return null;
         if (MinigameBase.main == null || MinigameBase.main.currentMinigame != null) yield break;
         if (limb == null || limb.body == null) yield break;
-        MinigameBase.main.StartMinigame(factory(limb), item);
+        // 复位脱臼 / 取破片是带 limb 的原版小游戏，走与器官注射相同的入口，避免联机时被 Together 拦截。
+        Runtime.Compat.TogetherCompat.StartLimbMinigame(factory(limb), limb, item);
+        var opened = MinigameBase.main.currentMinigame;
+        Plugin.Log.LogInfo($"[SurgeryMenu] vanilla minigame -> {(opened != null ? opened.GetType().Name : "not opened")}");
     }
 
     private void ConsumeDurability(float amount)

@@ -20,7 +20,12 @@ public static class ItemI18nRegistry
     {
         if (_isRefreshing) return; // 防止 RefreshAll → I18n.Tr → EnsureLoaded → RefreshAll 递归
         _isRefreshing = true;
-        try { MedicalLocalization.Refresh(); }
+        try
+        {
+            MedicalLocalization.Refresh();
+            // 语言切换后描述被重写，器官负担段要按新语言补回（Describe 会先去掉旧的一段）。
+            OrganBurdenRules.DescribeAll();
+        }
         finally { _isRefreshing = false; }
     }
 }

@@ -142,6 +142,14 @@ internal static class R4Parity
             Check.Close(0.001f, H2O2Dose.ConditionSnapBelow, 0f);
         });
 
+        runner.Add("buff display: 智力不足优先于太阳耀斑 / 无芯片（v0.4 判定顺序）", () =>
+        {
+            Check.Equal(BuffDisplay.Full, BuffDisplayRules.Choose(recognizable: true, effectsHidden: false));
+            Check.Equal(BuffDisplay.NameOnly, BuffDisplayRules.Choose(recognizable: true, effectsHidden: true));
+            Check.Equal(BuffDisplay.Unrecognized, BuffDisplayRules.Choose(recognizable: false, effectsHidden: false));
+            Check.Equal(BuffDisplay.Unrecognized, BuffDisplayRules.Choose(recognizable: false, effectsHidden: true));
+        });
+
         runner.Add("parity injectorbox: 容量 1.05、单件 0.1、只收 21 种针剂（不含 AI-2）", () =>
         {
             Check.Close(1.05f, InjectorBoxDef.ContainerMaxWeight, 0f);

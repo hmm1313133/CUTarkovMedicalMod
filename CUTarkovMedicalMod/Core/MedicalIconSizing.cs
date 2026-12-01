@@ -43,6 +43,18 @@ public static class MedicalIconSizing
         return WorldPpu * maxDim / ReferencePixels;
     }
 
+    /// <summary>
+    /// 让图标在世界里与原版底图一样大（v0.5 CreateSpriteMatchingBaseSize 的公式）：
+    /// PPU = 底图 PPU × max(1, 图标宽 / 底图宽, 图标高 / 底图高)。底图尺寸非法时返回 NaN，调用方回退。
+    /// </summary>
+    public static float MatchBasePpu(int iconWidth, int iconHeight, float baseWidth, float baseHeight, float basePpu)
+    {
+        if (iconWidth <= 0 || iconHeight <= 0 || baseWidth <= 0f || baseHeight <= 0f) return float.NaN;
+        if (basePpu <= 0f) basePpu = 32f;
+        float scale = Math.Max(1f, Math.Max(iconWidth / baseWidth, iconHeight / baseHeight));
+        return basePpu * scale;
+    }
+
     /// <summary>PNG 头 → PPU；非 PNG / 读取失败时回退到官方默认 8 PPU。</summary>
     public static float ResolvePpu(byte[]? header)
     {

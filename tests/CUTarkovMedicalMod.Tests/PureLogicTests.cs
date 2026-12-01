@@ -65,6 +65,16 @@ internal static class PureLogicTests
             Check.Close(8f, MedicalIconSizing.ResolvePpu(new byte[24]), 0.001f);
         });
 
+        runner.Add("图标 PPU: 针剂按原版底图尺寸匹配（v0.5 CreateSpriteMatchingBaseSize）", () =>
+        {
+            // 图标与底图同尺寸：PPU 不变；图标比底图大：按较大的比例放大 PPU；图标比底图小：不缩小（max 1）。
+            Check.Close(32f, MedicalIconSizing.MatchBasePpu(16, 16, 16f, 16f, 32f), 1e-4f, "same size");
+            Check.Close(64f, MedicalIconSizing.MatchBasePpu(32, 16, 16f, 16f, 32f), 1e-4f, "twice as wide");
+            Check.Close(32f, MedicalIconSizing.MatchBasePpu(8, 8, 16f, 16f, 32f), 1e-4f, "smaller icon keeps base PPU");
+            Check.Close(32f, MedicalIconSizing.MatchBasePpu(16, 16, 16f, 16f, 0f), 1e-4f, "invalid base PPU falls back to 32");
+            Check.True(float.IsNaN(MedicalIconSizing.MatchBasePpu(16, 16, 0f, 16f, 32f)), "invalid base size");
+        });
+
         runner.Add("掉落频率: 小数必须保留，不能被 Round 成 0", () =>
         {
             foreach (float f in new[] { 0.35f, 0.5f, 0.6f, 1f })
