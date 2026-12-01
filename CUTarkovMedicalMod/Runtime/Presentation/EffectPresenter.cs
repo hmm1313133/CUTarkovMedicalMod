@@ -25,6 +25,9 @@ internal static class EffectPresenter
     private static bool _registered;
     private static bool _tunnelOwned;
 
+    /// <summary>叠加型效果同时显示的最大实例数（每个实例一个 moodle 槽位）。</summary>
+    internal const int StackingSlots = 8;
+
     public static void Register()
     {
         if (_registered) return;
@@ -32,17 +35,44 @@ internal static class EffectPresenter
         foreach (var spec in EffectCatalog.All)
         {
             var captured = spec;
-            MoodleRegistry.RegisterBody<MedicalBodyState>((body, state) => BuildMoodle(captured, state));
+            if (!spec.Stacking)
+            {
+                MoodleRegistry.RegisterBody<MedicalBodyState>((body, state) =>
+                    state != null && state.Effects.TryGetValue(captured.Id, out var inst) ? BuildMoodle(inst, state) : null);
+                continue;
+            }
+            for (int slot = 0; slot < StackingSlots; slot++)
+            {
+                var capturedSlot = slot;
+                MoodleRegistry.RegisterBody<MedicalBodyState>((body, state) =>
+                {
+                    var inst = NthInstance(state, captured.Id, capturedSlot);
+                    return inst != null ? BuildMoodle(inst, state) : null;
+                });
+            }
         }
+    }
+
+    /// <summary>叠加型效果的第 n 个实例（按实例 key 排序，顺序稳定）。</summary>
+    private static EffectInstance? NthInstance(MedicalBodyState? state, string id, int n)
+    {
+        if (state == null || state.Effects.Count == 0) return null;
+        var prefix = id + "#";
+        var keys = new List<string>();
+        foreach (var k in state.Effects.Keys)
+            if (k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) keys.Add(k);
+        if (n >= keys.Count) return null;
+        keys.Sort(StringComparer.Ordinal);
+        return state.Effects[keys[n]];
     }
 
     private static Body? LocalBody => PlayerCamera.main != null ? PlayerCamera.main.body : null;
 
-    private static StatusMoodleDefinition? BuildMoodle(EffectSpec spec, MedicalBodyState state)
+    private static StatusMoodleDefinition? BuildMoodle(EffectInstance inst, MedicalBodyState state)
     {
+        if (!EffectCatalog.TryResolve(inst, out var spec)) return null;
         try
         {
-            if (state == null || !state.Effects.TryGetValue(spec.Id, out var inst)) return null;
             if (inst.Completed && inst.Notes.Count == 0) return null;
 
             var display = EffectTimeline.DisplayFor(spec, inst.Phase, inst.Elapsed, inst.InjectionCount);
@@ -98,7 +128,7 @@ internal static class EffectPresenter
         {
             foreach (var inst in state.Effects.Values)
             {
-                if (inst.Completed || !EffectCatalog.TryGet(inst.Id, out var spec)) continue;
+                if (inst.Completed || !EffectCatalog.TryResolve(inst, out var spec)) continue;
                 foreach (var op in EffectTimeline.ActiveOps(spec, inst.Phase, inst.Elapsed, inst.InjectionCount))
                 {
                     switch (op.Value.Kind)
@@ -174,7 +204,7 @@ internal static class EffectPresenter
         if (state == null || state.Effects.Count == 0) return;
         foreach (var inst in state.Effects.Values)
         {
-            if (inst.Completed || !EffectCatalog.TryGet(inst.Id, out var spec) || !spec.Stimulated) continue;
+            if (inst.Completed || !EffectCatalog.TryResolve(inst, out var spec) || !spec.Stimulated) continue;
             FieldWrites.SetHardStimulants(body);
             return;
         }

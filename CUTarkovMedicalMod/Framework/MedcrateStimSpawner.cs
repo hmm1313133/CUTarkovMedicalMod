@@ -137,12 +137,8 @@ public static class MedcrateStimSpawner
 
     private static void ConfigureItem(string itemKey, MedicalGrantRequest req, Item item)
     {
-        if (ObdolbosItemSystem.IsObdolbosRequest(req))
-            ObdolbosItemSystem.ConfigureSpawnedItem(item, req);
-        else
-        {
-            item.id = itemKey;
-            item.SetCondition(1f);
-        }
+        // v0.6：医疗箱只会掉落针剂，所有针剂都已迁到新框架，图标与使用回调由注册表提供。
+        item.id = itemKey;
+        item.SetCondition(1f);
     }
 }

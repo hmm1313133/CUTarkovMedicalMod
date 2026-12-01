@@ -37,7 +37,8 @@ public sealed class EffectRunner : MonoBehaviour
 
     /// <summary>
     /// 注射。效果不存在（或已结束）时新建并执行 OnFirstApply、OnApply；仍在进行时撤销生效中的操作、
-    /// 执行 OnRefresh、OnApply，从第一个阶段重新开始。
+    /// 执行 OnRefresh、OnRepeatApply、OnApply，从第一个阶段重新开始。
+    /// 叠加型效果（Stacking）每次都新建一个独立实例；有随机结果的效果在新建时由主机掷骰。
     /// </summary>
     public static void Apply(Body body, EffectSpec spec)
     {
@@ -45,9 +46,10 @@ public sealed class EffectRunner : MonoBehaviour
         var state = body.GetStatus<MedicalBodyState>();
         var runner = Ensure(body);
 
-        if (state.Effects.TryGetValue(spec.Id, out var existing) && !existing.Completed)
+        if (!spec.Stacking && state.Effects.TryGetValue(spec.Id, out var existing) && !existing.Completed &&
+            EffectCatalog.TryResolve(existing, out var resolvedExisting))
         {
-            runner.RevertAll(spec, existing);
+            runner.RevertAll(resolvedExisting, existing);
             runner.RunActions(existing, spec.OnRefresh);
             existing.Phase = 0;
             existing.Elapsed = 0f;
@@ -63,11 +65,18 @@ public sealed class EffectRunner : MonoBehaviour
         }
         else
         {
-            var instance = new EffectInstance { Id = spec.Id };
-            state.Effects[spec.Id] = instance;
+            var key = spec.Stacking ? $"{spec.Id}#{state.NextInstanceId++}" : spec.Id;
+            var instance = new EffectInstance { Id = spec.Id, Key = key };
+            if (spec.Outcomes.Count > 0)
+            {
+                // 主机掷骰；结果写进实例状态，存档与复制都保留，读档不重抽。
+                instance.Outcome = EffectCatalog.PickOutcome(spec, UnityEngine.Random.Range(0, EffectCatalog.TotalWeight(spec)));
+                FieldWrites.Log($"[EffectRunner] '{spec.Id}' rolled outcome '{spec.Outcomes[instance.Outcome].Id}'.");
+            }
+            state.Effects[key] = instance;
             runner.RunActions(instance, spec.OnFirstApply);
             runner.RunActions(instance, spec.OnApply);
-            FieldWrites.Log($"[EffectRunner] '{spec.Id}' applied on {body.name}.");
+            FieldWrites.Log($"[EffectRunner] '{spec.Id}' applied on {body.name} as '{key}'.");
         }
 
         state.Revision++;
@@ -106,7 +115,8 @@ public sealed class EffectRunner : MonoBehaviour
         foreach (var kv in state.Effects)
         {
             var instance = kv.Value;
-            if (!EffectCatalog.TryGet(instance.Id, out var spec))
+            if (string.IsNullOrEmpty(instance.Key)) instance.Key = kv.Key;
+            if (!EffectCatalog.TryResolve(instance, out var spec))
             {
                 (finished ??= new List<string>()).Add(kv.Key);
                 continue;
@@ -243,10 +253,37 @@ public sealed class EffectRunner : MonoBehaviour
                     if (FieldWrites.TryGetLimb(limb, op.Field, out var v)) instance.Snapshots[key + "|" + i] = v;
                 });
                 return 0f;
+            case OpKind.FieldScaleFromSnapshot:
+            case OpKind.FieldLerpFromSnapshot:
+                return FieldWrites.TryGet(_body, op.Field, out var snap) ? snap : 0f;
+            case OpKind.LimbFieldScaleFromSnapshot:
+                ForEachLimb(op.Limbs, (i, limb) =>
+                {
+                    if (FieldWrites.TryGetLimb(limb, op.Field, out var v)) instance.Snapshots[key + "|" + i] = v;
+                });
+                return 0f;
+            case OpKind.StackingSpeedBoost:
+                FieldWrites.SetStimulantMultiplier(_body, FieldWrites.GetStimulantMultiplier(_body) + op.A);
+                FieldWrites.SetJumpSpeed(_body, FieldWrites.GetJumpSpeed(_body) * (1f + op.B));
+                return 0f;
             default:
                 // 管视、颤抖属于本机屏幕效果，由表现层根据复制来的状态处理；负重由公式汇总。
                 return 0f;
         }
+    }
+
+    /// <summary>当前窗口（或阶段）的进度 [0, 1]：用于从快照线性过渡的操作。</summary>
+    private static float Progress(EffectSpec spec, string key, EffectInstance instance)
+    {
+        var parts = key.Split(':');
+        if (parts.Length == 3 && parts[0] == "w")
+        {
+            var w = spec.FindWindow(parts[1]);
+            if (w != null && w.Duration > 0f) return Mathf.Clamp01((instance.Elapsed - w.Start) / w.Duration);
+        }
+        if (instance.Phase >= 0 && instance.Phase < spec.Phases.Count && spec.Phases[instance.Phase].Duration > 0f)
+            return Mathf.Clamp01(instance.Elapsed / spec.Phases[instance.Phase].Duration);
+        return 1f;
     }
 
     /// <summary>按定义顺序维持生效中的操作（例如先限制耐力上限，再加耐力恢复，与 v0.5 一致）。</summary>
@@ -256,6 +293,7 @@ public sealed class EffectRunner : MonoBehaviour
         {
             if (!instance.Active.TryGetValue(d.Key, out var baseline)) continue;
             var op = d.Value;
+            if (op.RequireAlive && !FieldWrites.IsAlive(_body)) continue;
             try
             {
                 MaintainOne(spec, d.Key, op, baseline, instance, dt);
@@ -417,6 +455,51 @@ public sealed class EffectRunner : MonoBehaviour
             case OpKind.ImmunityBonus:
                 if (!_registered.Contains(spec.Id + "|" + key)) Register(spec, key, op, instance);
                 break;
+
+            case OpKind.FieldScaleFromSnapshot:
+            {
+                var ratio = 1f - (1f - op.B) * Progress(spec, key, instance);
+                FieldWrites.TrySet(_body, op.Field, baseline * ratio);
+                break;
+            }
+
+            case OpKind.LimbFieldScaleFromSnapshot:
+            {
+                var ratio = 1f - (1f - op.B) * Progress(spec, key, instance);
+                ForEachLimb(op.Limbs, (i, limb) =>
+                {
+                    if (instance.Snapshots.TryGetValue(key + "|" + i, out var snap))
+                        FieldWrites.TrySetLimb(limb, op.Field, snap * ratio);
+                });
+                break;
+            }
+
+            case OpKind.FieldLerpFromSnapshot:
+                FieldWrites.TrySet(_body, op.Field, Mathf.Lerp(baseline, op.A, Progress(spec, key, instance)));
+                break;
+
+            case OpKind.FieldTowards:
+            {
+                if (!FieldWrites.TryGet(_body, op.Field, out var cur)) break;
+                var diff = op.B - cur;
+                if (Mathf.Abs(diff) <= 0.01f) break;
+                var step = Mathf.Sign(diff) * op.A * dt;
+                FieldWrites.TrySet(_body, op.Field, Mathf.Abs(step) >= Mathf.Abs(diff) ? op.B : cur + step);
+                break;
+            }
+
+            case OpKind.Pacemaker:
+                if (FieldWrites.InCardiacArrest(_body))
+                {
+                    FieldWrites.TrySet(_body, BodyField.FibrillationProgress, 0f);
+                    FieldWrites.TrySetFlag(_body, BodyField.FibrillationForced, false);
+                    FieldWrites.TrySet(_body, BodyField.HeartRate, op.A);
+                }
+                break;
+
+            case OpKind.ClearForcedFibrillation:
+                FieldWrites.TrySetFlag(_body, BodyField.FibrillationForced, false);
+                break;
         }
     }
 
@@ -476,6 +559,12 @@ public sealed class EffectRunner : MonoBehaviour
                 // v0.5 Cleanup 调用 ClearReductions，清除该 Body 的所有免疫减幅（不区分来源）。
                 ImmunityReductionManager.ClearReductions(_body);
                 break;
+            case OpKind.StackingSpeedBoost:
+                // v0.5：stimulantMultiplier = Max(0, -0.2)，jumpSpeed /= 1.2（与其他叠加来源相互独立）。
+                FieldWrites.SetStimulantMultiplier(_body, Mathf.Max(0f, FieldWrites.GetStimulantMultiplier(_body) - op.A));
+                if (1f + op.B > 0f) FieldWrites.SetJumpSpeed(_body, FieldWrites.GetJumpSpeed(_body) / (1f + op.B));
+                break;
+            case OpKind.LimbFieldScaleFromSnapshot:
             case OpKind.LimbFieldLinearClear:
             {
                 var prefix = key + "|";
@@ -572,6 +661,19 @@ public sealed class EffectRunner : MonoBehaviour
                 break;
             case ActionKind.Vomit:
                 FieldWrites.Vomit(_body);
+                break;
+            case ActionKind.SetField:
+                FieldWrites.TrySet(_body, a.Field, a.Amount);
+                break;
+            case ActionKind.DrinkLiquid:
+                FieldWrites.DrinkLiquid(_body, a.Key, a.Amount, a.Flag);
+                break;
+            case ActionKind.AddImmunityBonus:
+                // 来源 = 实例 key，叠加型效果之间互不覆盖；管理器按 Time.time 过期，与 v0.5 一致不随存档保留。
+                ImmunityBonusManager.AddBonus(_body, a.Amount, a.Min, instance.SourceKey);
+                break;
+            case ActionKind.IfAlive:
+                if (FieldWrites.IsAlive(_body)) RunActions(instance, a.Then);
                 break;
             case ActionKind.InjectLiquid:
                 FieldWrites.InjectLiquid(_body, a.Key, a.Amount);

@@ -25,4 +25,7 @@ public sealed class MedicalBodyState : BodyStatus
 
     /// <summary>主机每次修改后递增；广播与客户端应用都靠它判断是否有变化。</summary>
     public long Revision { get; set; }
+
+    /// <summary>叠加型效果的实例序号（存档保留，读档后不会与已有实例重名）。</summary>
+    public int NextInstanceId { get; set; }
 }

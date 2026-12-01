@@ -41,6 +41,8 @@ internal static class FieldWrites
             case BodyField.RadiationSickness: value = body.radiationSickness; return true;
             case BodyField.InternalBleeding: value = body.internalBleeding; return true;
             case BodyField.Hemothorax: value = body.hemothorax; return true;
+            case BodyField.BloodOxygen: value = body.bloodOxygen; return true;
+            case BodyField.HeartRate: value = body.heartRate; return true;
             default: value = 0f; return Unknown(field);
         }
     }
@@ -72,6 +74,8 @@ internal static class FieldWrites
             case BodyField.RadiationSickness: body.radiationSickness = value; return true;
             case BodyField.InternalBleeding: body.internalBleeding = value; return true;
             case BodyField.Hemothorax: body.hemothorax = value; return true;
+            case BodyField.BloodOxygen: body.bloodOxygen = value; return true;
+            case BodyField.HeartRate: body.heartRate = value; return true;
             default: return Unknown(field);
         }
     }
@@ -93,6 +97,7 @@ internal static class FieldWrites
             case BodyField.LimbSkinHealth: value = limb.skinHealth; return true;
             case BodyField.LimbPain: value = limb.pain; return true;
             case BodyField.LimbInfectionAmount: value = limb.infectionAmount; return true;
+            case BodyField.LimbBleedAmount: value = limb.bleedAmount; return true;
             default: value = 0f; return Unknown(field);
         }
     }
@@ -105,6 +110,7 @@ internal static class FieldWrites
             case BodyField.LimbSkinHealth: limb.skinHealth = value; return true;
             case BodyField.LimbPain: limb.pain = value; return true;
             case BodyField.LimbInfectionAmount: limb.infectionAmount = value; return true;
+            case BodyField.LimbBleedAmount: limb.bleedAmount = value; return true;
             default: return Unknown(field);
         }
     }
@@ -112,6 +118,29 @@ internal static class FieldWrites
     // ---- 专用字段（HealthSync 覆盖：只在主机写，写完由 EffectRunner 调用 ForceHealth）----
 
     public static void SetStimulantMultiplier(Body body, float value) => body.stimulantMultiplier = value;
+    public static float GetStimulantMultiplier(Body body) => body.stimulantMultiplier;
+
+    /// <summary>与 v0.5 天神下凡守卫一致：alive（= brainHealth &gt; 0）且 brainHealth &gt; 0。</summary>
+    public static bool IsAlive(Body body) => body != null && body.alive && body.brainHealth > 0f;
+
+    public static bool InCardiacArrest(Body body) => body.inCardiacArrest;
+
+    /// <summary>
+    /// 调用原版液体的 onDrink(amount, body)。ensureMindwipe 时在 body.mindWipe 为空时补挂 MindwipeScript
+    /// （与 v0.5 Obdolbos 精神抹除一致）。"mindWipe" 在 HealthSync 里（mindwiped）。
+    /// </summary>
+    public static void DrinkLiquid(Body body, string liquidId, float amount, bool ensureMindwipe)
+    {
+        if (Liquids.Registry.TryGetValue(liquidId, out var liquid) && liquid?.onDrink != null)
+            liquid.onDrink.Invoke(amount, body);
+        else
+            Plugin.Log.LogWarning($"[FieldWrites] liquid '{liquidId}' not found or has no onDrink.");
+
+        if (!ensureMindwipe || body.mindWipe != null) return;
+        var mw = body.GetComponent<MindwipeScript>() ?? body.gameObject.AddComponent<MindwipeScript>();
+        mw.body = body;
+        body.mindWipe = mw;
+    }
 
     public static float GetJumpSpeed(Body body) => body.jumpSpeed;
     public static void SetJumpSpeed(Body body, float value) => body.jumpSpeed = value;

@@ -19,7 +19,7 @@ internal static class EffectBonuses
         float total = 0f;
         foreach (var inst in state.Effects.Values)
         {
-            if (inst.Completed || !EffectCatalog.TryGet(inst.Id, out var spec)) continue;
+            if (inst.Completed || !EffectCatalog.TryResolve(inst, out var spec)) continue;
             foreach (var op in EffectTimeline.ActiveOps(spec, inst.Phase, inst.Elapsed, inst.InjectionCount))
                 if (op.Value.Kind == OpKind.CarryWeightBonus && inst.Active.ContainsKey(op.Key))
                     total += op.Value.A;

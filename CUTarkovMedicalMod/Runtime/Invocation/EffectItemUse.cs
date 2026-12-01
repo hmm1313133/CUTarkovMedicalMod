@@ -11,6 +11,9 @@ namespace CUTarkovMedicalMod.Runtime.Invocation;
 /// </summary>
 internal static class EffectItemUse
 {
+    /// <summary>按效果 id 记录上次使用时间（所有 Body 共用，与 v0.5 Obdolbos 的全局冷却一致）。</summary>
+    private static readonly System.Collections.Generic.Dictionary<string, float> LastUse = new(System.StringComparer.OrdinalIgnoreCase);
+
     public static void Use(Body body, Item item)
     {
         if (body == null || item == null) return;
@@ -22,6 +25,17 @@ internal static class EffectItemUse
 
         var role = MedicalInvocation.Resolve();
         if (role == InvocationRole.Replay) return;
+
+        if (spec.UseCooldown > 0f && MedicalInvocation.AppliesSimulation(role))
+        {
+            var now = Time.unscaledTime;
+            if (LastUse.TryGetValue(spec.Id, out var last) && now - last < spec.UseCooldown)
+            {
+                Plugin.Log.LogWarning($"[EffectItemUse] '{spec.Id}' used again within {spec.UseCooldown}s; ignored.");
+                return;
+            }
+            LastUse[spec.Id] = now;
+        }
 
         // 本机反馈：只有施救者是本机时播放，主机不会替客户端的操作出声。
         if (MedicalInvocation.HealerIsLocalForBodyUse(role)) InjectorSound.Play();

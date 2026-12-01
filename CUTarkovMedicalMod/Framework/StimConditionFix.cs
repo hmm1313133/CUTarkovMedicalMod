@@ -15,7 +15,7 @@ public static class StimConditionFix
     {
         // v0.6 已迁移到新框架的针剂直接用物品 id。
         "cu_morphine", "sj1", "propital", "sj6", "sj9", "etg_c",
-        "mildronate", "pnb", ObdolbosItemSystem.ItemKey,
+        "mildronate", "pnb", "obdolbos",
         "obdolbos2", "sj12", "blueblood",
         "mule", "zagustin", "xtg12",
         "2a2btg",

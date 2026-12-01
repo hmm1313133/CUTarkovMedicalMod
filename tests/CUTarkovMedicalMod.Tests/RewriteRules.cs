@@ -182,6 +182,11 @@ internal static class RewriteRules
         {
             Variant(spec.Display);
             Variant(spec.RepeatDisplay);
+            foreach (var o in spec.Outcomes)
+            {
+                foreach (var p in o.Phases) { Variant(p.Display); Actions(p.OnEnter); }
+                foreach (var w in o.Windows) { Variant(w.Display); Variant(w.RepeatDisplay); Actions(w.OnOpen); }
+            }
             foreach (var p in spec.Phases) { Variant(p.Display); Actions(p.OnEnter); }
             foreach (var w in spec.Windows) { Variant(w.Display); Variant(w.RepeatDisplay); Actions(w.OnOpen); }
             Actions(spec.OnFirstApply);

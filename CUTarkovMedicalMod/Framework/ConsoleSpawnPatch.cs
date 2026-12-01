@@ -118,8 +118,6 @@ public static class ConsoleSpawnPatch
     {
         if (OrganSupportItems.Matches(request.ItemKey))
             OrganSupportItems.Configure(item, request.ItemKey);
-        else if (ObdolbosItemSystem.IsObdolbosRequest(request))
-            ObdolbosItemSystem.ConfigureSpawnedItem(item, request);
         else if (AI2ItemSystem.IsAi2Request(request))
             AI2ItemSystem.ConfigureSpawnedItem(item, request);
         else if (GoldenStarItemSystem.IsGoldenStarRequest(request))

@@ -146,7 +146,7 @@ public static class MedicalItems
         Stim("sj6",          "sj6.png",            null);
         Stim("sj1",          "sj1.png",            null);
         Stim("pnb",          "pnb.png",            null);
-        Stim("obdolbos",     "obdolbos.png",       typeof(ObdolbosItemSystem),      effect: "obdolbos");
+        Stim("obdolbos",     "obdolbos.png",       null);
         Stim("sj9",          "sj9.png",            null);
         Stim("blueblood",    "blueblood.png",      null);
         Stim("xtg12",        "xtg12.png",          null);

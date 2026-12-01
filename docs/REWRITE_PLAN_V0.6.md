@@ -257,6 +257,54 @@ CUTarkovMedicalMod/
 7. 联机：客机给自己或队友注射以上任意针剂，buff 只出现在被注射者屏幕上，数值由主机下发。
 8. 世界里生成的这 13 种针剂贴图尺寸正常。
 
+### R2 针剂批量迁移：全部完成（21 个），待双端日志
+
+第二批（SJ9、3-(b-TG)、xTG-12、蓝血、Obdolbos 2、肾上腺素）与第三批（Obdolbos）也已迁移，
+`Framework/` 下的针剂 `*ItemSystem.cs` 全部删除（共 20 个文件、约 9,000 行），`StimStatusPatch.cs` 也已删除（兴奋状态栏统一由新框架处理）。
+剩下的 17 个 `*ItemSystem.cs` 是急救包、手术工具、夹板、外用药、液体和容器，属于 R3 及之后。
+
+新框架又补了：
+- 持续操作：`LimbFieldRate`、`LimbFieldFloorTick`、`ImmunityBonus`、`ImmunityReduction`、`TremorOverride`、`HearingBoost`、
+  `LimbFieldLinearClear`、`FieldScaleFromSnapshot`、`LimbFieldScaleFromSnapshot`、`FieldTowards`、`FieldLerpFromSnapshot`、
+  `Pacemaker`、`ClearForcedFibrillation`、`StackingSpeedBoost`；操作可标记「死亡时停止」。
+- 瞬时动作：`AddLimbsField`、`AddExp`、`Vomit`、`SetField`、`DrinkLiquid`、`AddImmunityBonus`、`IfAlive`。
+- 注射次数：`OnRepeatApply`、「只在第一针生效」的操作、第二针起的显示（Obdolbos 2）。
+- 随机结果：`Outcomes` 按权重抽取，序号写进实例状态，存档和复制都保留，读档不重抽（Obdolbos 总权重 121）。
+- 叠加型效果：`Stacking` 每次注射新建实例 `id#序号`，序号存在 `MedicalBodyState.NextInstanceId`；
+  界面为叠加型效果注册 8 个 moodle 槽位；全局使用冷却 `UseCooldown`。
+- 听觉增强改挂在原版 `PlayerCamera.HandleAmbientSound` 之后：原版每帧把混音器 Volume 重设为基准值，
+  这里每帧在基准值上加 3dB，效果结束后下一帧自动恢复（v0.5 挂在 LateUpdate 上读当前值再加，可能逐帧累加）。
+
+测试 97 条全绿（第二、三批新增 11 条数值核对与 Obdolbos 抽取、展开测试）。
+
+**第二、三批保留的 v0.5 实际行为（与注释不符）**：
+
+| 物品 | 注释 | 代码（已保留） |
+|---|---|---|
+| sj9 | 胸口持续疼痛 15 | 每秒把胸口疼痛下限抬到 15 |
+| 3btg | hearingLoss -3、饱食每秒 -0.05 | 不改听力损失；每 2 秒 -0.1 |
+| xtg12 | 败血症 -20%、抵抗力 +70% | 累计 -70 点；+70 点，与其他来源取最大值 |
+| blueblood | 辐射 -10Gy、免疫 -40% | -33 点、-40 点 |
+| obdolbos2 | 属性 +8、耐力恢复 -30% | 经验 +350×3、-20% |
+| obdolbos | 总权重 115、各结果 10/15 | 121，7/16/13/16/15/19/15/20；代谢紊乱 30 秒最多升温 1.5℃ |
+
+**第二、三批的行为变化**：
+
+1. 3-(b-TG) 颤抖：v0.5 剩余时间以两倍速消耗，约在第 690 秒中断一帧并再次提示；改为按设计连续 180 秒、只提示一次。
+2. 3-(b-TG) 听觉：见上，不再可能逐帧累加，也不再留下残余音量。
+3. Obdolbos 的免疫加成、Obdolbos 2 的负重加成在读档后仍然生效（v0.5 读档后丢失）。
+4. Obdolbos 叠加时每个实例的免疫加成来源独立（v0.5 读档后实例 id 可能重名冲突）。
+
+**实机验证清单（R2 第二、三批）**：
+
+1. 启动报告 `v0.6 effects: 21 migrated (...)`。
+2. 3-(b-TG) 生效时声音略大，效果结束后音量恢复正常，不会越来越大。
+3. xTG-12 前 5 分钟免疫力提高、感染逐渐清除，第 3 分钟有概率呕吐，之后颤抖 1 分钟。
+4. 蓝血注射后止血，3 分钟后免疫力下降并可能呕吐。
+5. Obdolbos 2 第一针负重 +10、经验增加，第二针只有提示、负重加成消失。
+6. Obdolbos 连续打两针（间隔超过 1 秒），右下角出现两个独立 buff，各自倒计时；存档读档后结果不变。
+7. 联机：以上效果出现在被注射者身上，听觉增强只影响被注射者本人。
+
 ## 六、风险
 
 | 风险 | 应对 |

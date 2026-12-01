@@ -67,6 +67,28 @@ public enum OpKind
     /// 用于「Duration 秒内线性清除初始值的 A×(Duration/Interval)」。
     /// </summary>
     LimbFieldLinearClear,
+
+    /// <summary>
+    /// 进入时快照 Field，之后每帧 Field = 快照 × (1 − (1 − B) × 窗口进度)，窗口进度 = 已过时间 / 窗口时长。
+    /// B 是窗口结束时剩下的比例（0 = 清零、0.2 = 剩 20%）。Limbs 非空时作用于每个肢体。
+    /// 与 v0.5 Obdolbos 天神下凡一致：每帧直接覆盖，期间新增的量会被抹掉。
+    /// </summary>
+    FieldScaleFromSnapshot,
+    /// <summary>LimbFieldScaleFromSnapshot：同上，作用于符合 Limbs 的每个肢体的 Field。</summary>
+    LimbFieldScaleFromSnapshot,
+    /// <summary>Field 以每秒 A 的速度趋近 B（一步够到时直接设为 B）。</summary>
+    FieldTowards,
+    /// <summary>进入时快照 Field，之后每帧 Field = Lerp(快照, A, 窗口进度)。</summary>
+    FieldLerpFromSnapshot,
+    /// <summary>心脏停搏（heartRate &lt; 20）时：fibrillationProgress = 0、fibrillationForced = false、heartRate = A。</summary>
+    Pacemaker,
+    /// <summary>每帧 fibrillationForced = false。</summary>
+    ClearForcedFibrillation,
+    /// <summary>
+    /// 叠加型移速：进入时 stimulantMultiplier += A、jumpSpeed *= (1 + B)；离开时 stimulantMultiplier = Max(0, −A)、jumpSpeed /= (1 + B)。
+    /// 与 v0.5 Obdolbos 战斗兴奋一致（可多次叠加），不像 StimulantMultiplier 每帧覆盖。
+    /// </summary>
+    StackingSpeedBoost,
 }
 
 /// <summary>瞬时操作：注射、刷新、阶段进入、窗口打开或自然结束时执行一次。</summary>
@@ -100,6 +122,14 @@ public enum ActionKind
     AddExp,
     /// <summary>调用原版 Body.vomiter.Vomit()。</summary>
     Vomit,
+    /// <summary>Field = Amount（直接赋值）。</summary>
+    SetField,
+    /// <summary>调用原版液体 Key 的 onDrink(Amount, body)；Flag = true 时在没有 MindwipeScript 时补挂（v0.5 Obdolbos 精神抹除）。</summary>
+    DrinkLiquid,
+    /// <summary>向免疫力多来源管理器登记 +Amount，持续 Min 秒（来源 = 效果实例）。</summary>
+    AddImmunityBonus,
+    /// <summary>body.alive 且 brainHealth &gt; 0 时才执行 Then（v0.5 天神下凡守卫）。</summary>
+    IfAlive,
     /// <summary>调用原版液体 Key 的 onHealthUse(Amount, 第一个未断肢肢体)。</summary>
     InjectLiquid,
     /// <summary>记录当前体温，作为 TemperatureDrift 的基准。</summary>
@@ -155,11 +185,14 @@ public static class BodyField
     public const string RadiationSickness = "radiationSickness";
     public const string InternalBleeding = "internalBleeding";
     public const string Hemothorax = "hemothorax";
+    public const string BloodOxygen = "bloodOxygen";
+    public const string HeartRate = "heartRate";
 
     public const string LimbMuscleHealth = "muscleHealth";
     public const string LimbSkinHealth = "skinHealth";
     public const string LimbPain = "pain";
     public const string LimbInfectionAmount = "infectionAmount";
+    public const string LimbBleedAmount = "bleedAmount";
 }
 
 public sealed class OpSpec
@@ -172,6 +205,12 @@ public sealed class OpSpec
     public float Min = float.NaN;
     public float Max = float.NaN;
     public LimbFilter Limbs = LimbFilter.All;
+
+    /// <summary>Body 已死亡（brainHealth ≤ 0）时跳过本操作的维持（v0.5 天神下凡的持续修复守卫）。</summary>
+    public bool RequireAlive;
+
+    /// <summary>链式设置 <see cref="RequireAlive"/>。</summary>
+    public OpSpec AliveOnly() { RequireAlive = true; return this; }
 
     /// <summary>
     /// 软钳制：只阻止越过界限，不把已经越界的值拉回（例如「血容量低于 100 才补到 100」）。
@@ -216,6 +255,17 @@ public sealed class OpSpec
     public static OpSpec HearingBoost(float db) => new() { Kind = OpKind.HearingBoost, A = db };
     public static OpSpec LimbFieldLinearClear(LimbFilter limbs, string field, float fractionPerTick, float interval = 1f) =>
         new() { Kind = OpKind.LimbFieldLinearClear, Limbs = limbs, Field = field, A = fractionPerTick, Interval = interval };
+    public static OpSpec FieldScaleFromSnapshot(string field, float endRatio) =>
+        new() { Kind = OpKind.FieldScaleFromSnapshot, Field = field, B = endRatio };
+    public static OpSpec LimbFieldScaleFromSnapshot(LimbFilter limbs, string field, float endRatio) =>
+        new() { Kind = OpKind.LimbFieldScaleFromSnapshot, Limbs = limbs, Field = field, B = endRatio };
+    public static OpSpec FieldTowards(string field, float perSecond, float target) =>
+        new() { Kind = OpKind.FieldTowards, Field = field, A = perSecond, B = target };
+    public static OpSpec FieldLerpFromSnapshot(string field, float target) =>
+        new() { Kind = OpKind.FieldLerpFromSnapshot, Field = field, A = target };
+    public static OpSpec Pacemaker(float heartRate) => new() { Kind = OpKind.Pacemaker, A = heartRate };
+    public static OpSpec ClearForcedFibrillation() => new() { Kind = OpKind.ClearForcedFibrillation };
+    public static OpSpec StackingSpeedBoost(float speed, float jump) => new() { Kind = OpKind.StackingSpeedBoost, A = speed, B = jump };
 }
 
 public sealed class ActionSpec
@@ -252,6 +302,12 @@ public sealed class ActionSpec
         new() { Kind = ActionKind.AddLimbsField, Limbs = limbs, Field = field, Amount = amount, Min = min, Max = max };
     public static ActionSpec AddExp(int stat, float amount) => new() { Kind = ActionKind.AddExp, Stat = stat, Amount = amount };
     public static ActionSpec Vomit() => new() { Kind = ActionKind.Vomit };
+    public static ActionSpec SetField(string field, float value) => new() { Kind = ActionKind.SetField, Field = field, Amount = value };
+    public static ActionSpec DrinkLiquid(string liquidId, float amount, bool ensureMindwipe = false) =>
+        new() { Kind = ActionKind.DrinkLiquid, Key = liquidId, Amount = amount, Flag = ensureMindwipe };
+    public static ActionSpec AddImmunityBonus(float amount, float seconds) =>
+        new() { Kind = ActionKind.AddImmunityBonus, Amount = amount, Min = seconds };
+    public static ActionSpec IfAlive(params ActionSpec[] then) => new() { Kind = ActionKind.IfAlive, Then = new List<ActionSpec>(then) };
     public static ActionSpec InjectLiquid(string liquidId, float amount) => new() { Kind = ActionKind.InjectLiquid, Key = liquidId, Amount = amount };
     public static ActionSpec RecordTemperatureBaseline() => new() { Kind = ActionKind.RecordTemperatureBaseline };
     public static ActionSpec Chance(float probability, params ActionSpec[] then) =>
@@ -282,6 +338,18 @@ public sealed class PhaseSpec
     public string CountdownGroup = "";
 }
 
+/// <summary>
+/// 随机结果之一。抽中后，效果在共有的前置阶段（EffectSpec.Phases）之后接上本结果的阶段，
+/// 并执行 OnEnter（进入结果的第一个阶段时）。
+/// </summary>
+public sealed class OutcomeSpec
+{
+    public string Id = "";
+    public int Weight;
+    public List<PhaseSpec> Phases = new();
+    public List<WindowSpec> Windows = new();
+}
+
 /// <summary>某个阶段内的一段时间窗：从阶段开始后 Start 秒打开，持续 Duration 秒。</summary>
 public sealed class WindowSpec
 {
@@ -303,6 +371,20 @@ public sealed class EffectSpec
 {
     public string Id = "";
     public string ItemId = "";
+
+    /// <summary>
+    /// 每次注射都新建一个独立实例（实例 key = Id#序号），不刷新已有实例，结果可以叠加（v0.5 Obdolbos）。
+    /// </summary>
+    public bool Stacking;
+
+    /// <summary>同一种物品两次使用的最小间隔秒数（所有 Body 共用，与 v0.5 Obdolbos 的全局冷却一致）；0 表示不限制。</summary>
+    public float UseCooldown;
+
+    /// <summary>
+    /// 随机结果：注射时由主机按权重抽一个，序号写进实例状态（存档、复制都保留，读档不重抽）。
+    /// 结果的阶段 / 窗口 / 显示 / 动作在实例运行时替代本定义的同名部分；为空表示没有随机结果。
+    /// </summary>
+    public List<OutcomeSpec> Outcomes = new();
 
     /// <summary>效果存在期间让游戏显示「兴奋」状态（Body.onHardStimulants）。</summary>
     public bool Stimulated;

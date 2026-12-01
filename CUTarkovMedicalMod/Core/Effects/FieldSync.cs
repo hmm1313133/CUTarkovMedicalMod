@@ -18,7 +18,7 @@ public static class FieldSync
         "hunger", "thirst", "happiness", "temperature", "bloodVolume", "bloodViscosity",
         "strokeAmount", "traumaAmount", "hearingLoss", "weightOffset", "fibrillationProgress",
         "brainGrowSickness", "consciousness", "internalBleeding", "hemothorax", "energy",
-        "septicShock", "radiationSickness", "venomCurrent", "venomTotal",
+        "septicShock", "radiationSickness", "venomCurrent", "venomTotal", "bloodOxygen", "heartRate", "mindWipe",
         // Limb
         "muscleHealth", "skinHealth", "pain", "bleedAmount", "infectionAmount",
     };

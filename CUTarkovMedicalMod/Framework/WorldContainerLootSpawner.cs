@@ -219,8 +219,6 @@ public static class WorldContainerLootSpawner
         // 针剂
         if (OrganSupportItems.Matches(itemKey))
             OrganSupportItems.Configure(item, itemKey);
-        else if (ObdolbosItemSystem.IsObdolbosRequest(req))
-            ObdolbosItemSystem.ConfigureSpawnedItem(item, req);
         else if (InjectorBoxItemSystem.IsInjectorBoxRequest(req))
             InjectorBoxItemSystem.ConfigureSpawnedItem(item, req);
         else if (AluSplintItemSystem.IsAluSplintRequest(req))
