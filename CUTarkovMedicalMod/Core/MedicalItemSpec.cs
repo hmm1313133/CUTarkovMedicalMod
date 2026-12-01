@@ -60,7 +60,9 @@ public sealed class MedicalItemSpec
     public int Value { get; init; } = 10;
     public int Recognition { get; init; } = 8;
     public MedicalUseKind Use { get; init; }
+    /// <summary>旧框架的 [MedicalEffect] 控制器 id；已迁到 EffectCatalog 的物品为 null。</summary>
     public string? EffectId { get; init; }
+    /// <summary>旧框架的物品系统类型；已迁到 EffectCatalog 的物品为 null。</summary>
     public Type? SystemType { get; init; }
     public DropPool Pools { get; init; } = DropPool.None;
     public float SpawnFrequency { get; init; } = 1f;
@@ -140,7 +142,7 @@ public static class MedicalItems
         Stim("sj12",         "sj12.png",           typeof(SJ12ItemSystem),          effect: "sj12");
         Stim("mule",         "mule.png",           typeof(MuleItemSystem),          effect: "mule");
         Stim("propital",     "propital.png",       typeof(PropitalItemSystem),      effect: "propital");
-        Stim("sj6",          "sj6.png",            typeof(SJ6ItemSystem),           effect: "sj6");
+        Stim("sj6",          "sj6.png",            null);   // v0.6：Core/Effects/Sj6Effect.cs
         Stim("sj1",          "sj1.png",            typeof(Sj1ItemSystem),           effect: "sj1");
         Stim("pnb",          "pnb.png",            typeof(PnbItemSystem),           effect: "pnb");
         Stim("obdolbos",     "obdolbos.png",       typeof(ObdolbosItemSystem),      effect: "obdolbos");
@@ -196,7 +198,7 @@ public static class MedicalItems
         _byId[spec.Id] = spec;
     }
 
-    private static MedicalItemSpec Stim(string id, string icon, Type type, string? effect = null) => New(
+    private static MedicalItemSpec Stim(string id, string icon, Type? type, string? effect = null) => New(
         id, MedicalPrefab.Syringe, 0f, null, icon, 2.5f, type, MedicalUseKind.Instant,
         effect, tags: Tags("drug,medicine,medical,stim,combine,craft"),
         value: 16, recognition: 13, pools: DropPool.MedicalCrate | DropPool.DropCapsule | DropPool.CapsuleContainer,
@@ -244,7 +246,7 @@ public static class MedicalItems
     }
 
     private static MedicalItemSpec New(string id, MedicalPrefab prefab, float capacity,
-        string? liquidId, string icon, float iconScale, Type type, MedicalUseKind use,
+        string? liquidId, string icon, float iconScale, Type? type, MedicalUseKind use,
         string? effect, string[] tags, int value, int recognition, DropPool pools,
         float spawn, string? recipe = null, bool wearable = false, string? containerId = null)
     {

@@ -13,10 +13,9 @@ namespace CUTarkovMedicalMod.Framework;
 [HarmonyPatch(typeof(Body), nameof(Body.HandlePeriodicChecks))]
 public static class StimStatusPatch
 {
-    // 仅这些针剂触发"兴奋"状态栏
+    // 仅这些针剂触发"兴奋"状态栏（SJ6 已迁到新框架，由 EffectStimulatedFlagPatch 处理）
     private static readonly Type[] StimControllerTypes =
     {
-        typeof(SJ6EffectController),
         typeof(MildronateEffectController),
         typeof(TrimadolEffectController),
         typeof(P22EffectController),

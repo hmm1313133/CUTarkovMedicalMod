@@ -225,8 +225,6 @@ public static class WorldContainerLootSpawner
             PnbItemSystem.ConfigureSpawnedItem(item, req);
         else if (MuleItemSystem.IsMuleRequest(req))
             MuleItemSystem.ConfigureSpawnedItem(item, req);
-        else if (SJ6ItemSystem.IsSJ6Request(req))
-            SJ6ItemSystem.ConfigureSpawnedItem(item, req);
         else if (SJ12ItemSystem.IsSJ12Request(req))
             SJ12ItemSystem.ConfigureSpawnedItem(item, req);
         else if (Sj1ItemSystem.IsSj1Request(req))

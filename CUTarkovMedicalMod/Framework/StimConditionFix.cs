@@ -14,7 +14,7 @@ public static class StimConditionFix
     private static readonly HashSet<string> ModStimKeys = new()
     {
         MorphineItemSystem.ItemKey, Sj1ItemSystem.ItemKey, PropitalItemSystem.ItemKey,
-        SJ6ItemSystem.ItemKey, Sj9ItemSystem.ItemKey, EtgCItemSystem.EtgItemKey,
+        "sj6", Sj9ItemSystem.ItemKey, EtgCItemSystem.EtgItemKey,
         MildronateItemSystem.ItemKey, PnbItemSystem.ItemKey, ObdolbosItemSystem.ItemKey,
         Obdolbos2ItemSystem.ItemKey, SJ12ItemSystem.ItemKey, BluebloodItemSystem.ItemKey,
         MuleItemSystem.ItemKey, ZagustinItemSystem.ItemKey, Xtg12ItemSystem.ItemKey,

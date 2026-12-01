@@ -49,6 +49,7 @@ public static class MedicalDiagnostics
         {
             if (spec.OrganItem || spec.Use is MedicalUseKind.None or MedicalUseKind.Container
                 or MedicalUseKind.Splint) continue;
+            if (Effects.EffectCatalog.TryGetByItem(spec.Id, out _)) continue; // v0.6：由 EffectItemUse 统一绑定
             if (!useBindings.Contains(spec.Id))
                 Issue($"no [MedicalUse] binding for '{spec.Id}'");
         }
@@ -151,6 +152,10 @@ public static class MedicalDiagnostics
         _log?.LogInfo($"  multiplayer: available={MedicalExecution.IsAvailable}, " +
                       $"running={MedicalExecution.IsRunning}, authority={MedicalExecution.IsAuthority}, " +
                       $"session={MedicalExecution.SessionId}");
+        foreach (var line in Runtime.Compat.TogetherCompat.DescribeForReport())
+            _log?.LogInfo("  " + line);
+        _log?.LogInfo($"  v0.6 effects: {Effects.EffectCatalog.All.Count} migrated " +
+                      $"({string.Join(", ", Effects.EffectCatalog.All.Select(e => e.Id))})");
         _log?.LogInfo($"  consistency issues: {_issues.Count}");
         foreach (var i in _issues) _log?.LogWarning($"    - {i}");
         _log?.LogInfo("===== end startup report =====");

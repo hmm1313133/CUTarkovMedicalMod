@@ -10,6 +10,8 @@ var index = new SourceIndex(root);
 var runner = new TestRunner();
 
 PureLogicTests.Register(runner);
+EffectFrameworkTests.Register(runner);
 SourceRules.Register(runner, index);
+RewriteRules.Register(runner, index);
 
 return runner.RunAll();

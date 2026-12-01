@@ -49,8 +49,14 @@ public sealed class Plugin : BaseUnityPlugin
         Run("effect self-check", () => MedicalEffects.SelfCheck());
         Run("consistency checks", () => MedicalDiagnostics.Validate());
 
+        // v0.6：Together 反射解析必须在打补丁前完成（部分补丁的 TargetMethod 依赖它）。
+        Run("together compat", () => Runtime.Compat.TogetherCompat.Initialize());
+
         var harmony = new Harmony(ModGuid);
         PatchAllIsolated(harmony);
+
+        Run("effect presenter", () => Runtime.Presentation.EffectPresenter.Register());
+        Run("state replicator", () => Runtime.Replication.StateReplicator.Install(gameObject));
 
         Run("sync handlers", () =>
         {
@@ -82,6 +88,7 @@ public sealed class Plugin : BaseUnityPlugin
     private void Update()
     {
         Run("nightmare settings", () => NightmareSettings.Tick());
+        Run("effect presenter tick", () => Runtime.Presentation.EffectPresenter.Tick());
         _updateNotifier?.Tick();
     }
 

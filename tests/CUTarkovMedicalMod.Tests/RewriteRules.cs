@@ -1,0 +1,155 @@
+using System;
+using System.Linq;
+using System.Text.RegularExpressions;
+using CUTarkovMedicalMod.Core.Effects;
+
+namespace CUTarkovMedicalMod.Tests;
+
+/// <summary>
+/// v0.6 重写的结构性断言（见 docs/REWRITE_PLAN_V0.6.md 第四节 R0）。
+/// 它们约束分层边界，防止新框架退回「模拟里直接画界面、到处反射 Together」的旧结构。
+/// </summary>
+internal static class RewriteRules
+{
+    public static void Register(TestRunner runner, SourceIndex src)
+    {
+        runner.Add("layer: 模拟层不调用任何界面、音效、屏幕效果", () =>
+        {
+            foreach (var kv in Under(src, "Runtime/Simulation/"))
+            {
+                var code = SourceIndex.CodeOnly(kv.Value);
+                foreach (var banned in new[]
+                         {
+                             "StimBuffIndicator", "MoodleRegistry", "MedicalMoodles", "TunnelVisionOverlay",
+                             "SetTunnelVision", "ClearTunnelVision", "DoAlert", "InjectorSound",
+                             "PlayUISound", "AudioSource", "PlayerCamera.main",
+                         })
+                    Check.DoesNotContain(code, banned, kv.Key);
+            }
+        });
+
+        runner.Add("layer: 只有 Runtime/Compat 可以引用 Together 的类型名或私有成员", () =>
+        {
+            foreach (var kv in src.All)
+            {
+                if (kv.Key.StartsWith("Runtime/Compat/", StringComparison.Ordinal)) continue;
+                if (!kv.Key.StartsWith("Runtime/", StringComparison.Ordinal) &&
+                    !kv.Key.StartsWith("Core/Effects/", StringComparison.Ordinal)) continue;
+                var code = SourceIndex.CodeOnly(kv.Value);
+                Check.DoesNotMatch(code, @"""Together\.", kv.Key);
+                Check.DoesNotContain(code, "ResolveKrokMpType", kv.Key);
+                Check.DoesNotContain(code, "FindKrokMpMember", kv.Key);
+                Check.DoesNotContain(code, "last_wounditem_user", kv.Key);
+                Check.DoesNotContain(code, "BodyToPlayerDict", kv.Key);
+            }
+        });
+
+        runner.Add("layer: 效果定义层是纯数据，不引用引擎、不加载资源、不打补丁", () =>
+        {
+            foreach (var kv in Under(src, "Core/Effects/"))
+            {
+                var code = SourceIndex.CodeOnly(kv.Value);
+                foreach (var banned in new[]
+                         {
+                             "using UnityEngine", "using HarmonyLib", "using CUCoreLib", "[HarmonyPatch",
+                             "File.ReadAllBytes", "Sprite.Create", "Texture2D", "MonoBehaviour",
+                         })
+                    Check.DoesNotContain(code, banned, kv.Key);
+            }
+        });
+
+        runner.Add("layer: 原版 Body 字段只在 FieldWrites 里写入，且每个字段都已分类", () =>
+        {
+            var assign = new Regex(@"\b(?:body|_body|__instance)\.(\w+)\s*(?:[-+*/]?=)(?!=)");
+            foreach (var kv in src.All)
+            {
+                if (!kv.Key.StartsWith("Runtime/", StringComparison.Ordinal)) continue;
+                var code = SourceIndex.CodeOnly(kv.Value);
+                foreach (Match m in assign.Matches(code))
+                {
+                    Check.Equal("Runtime/Simulation/FieldWrites.cs", kv.Key, $"Body.{m.Groups[1].Value} written outside FieldWrites");
+                    Check.True(FieldSync.IsClassified(m.Groups[1].Value), $"Body.{m.Groups[1].Value} not in FieldSync");
+                }
+            }
+        });
+
+        runner.Add("layer: 新框架状态参与存档且不被 CUCoreLib 自身同步覆盖", () =>
+        {
+            var s = src.Read("Runtime/Simulation/MedicalBodyState.cs");
+            Check.Contains(s, "SaveEnabled = true");
+            Check.Contains(s, "ClientAuthoritative = true", "replication is done by StateReplicator, not the CUCoreLib pull");
+            Check.DoesNotContain(SourceIndex.CodeOnly(s), "Time.time", "timers must be elapsed seconds");
+        });
+
+        runner.Add("layer: 主机修改 HealthSync 字段后立即下发", () =>
+        {
+            var s = SourceIndex.CodeOnly(src.Read("Runtime/Simulation/EffectRunner.cs"));
+            Check.Contains(s, "TogetherCompat.PushHealth(");
+            Check.Contains(s, "MedicalExecution.IsAuthority", "runner only simulates on authority");
+        });
+
+        runner.Add("layer: 物品使用入口先判定角色，旁观重放直接返回", () =>
+        {
+            var s = SourceIndex.CodeOnly(src.Read("Runtime/Invocation/EffectItemUse.cs"));
+            Check.Contains(s, "MedicalInvocation.Resolve()");
+            Check.Contains(s, "InvocationRole.Replay");
+            Check.Contains(s, "AppliesSimulation(role)");
+        });
+
+        runner.Add("migration: 已迁移物品不再残留旧的控制器、使用入口或物品系统", () =>
+        {
+            var all = string.Join("\n", src.All.Select(kv => SourceIndex.CodeOnly(kv.Value)));
+            foreach (var spec in EffectCatalog.All)
+            {
+                Check.DoesNotMatch(all, $@"\[MedicalUse\(""{Regex.Escape(spec.ItemId)}""", $"old [MedicalUse] for '{spec.ItemId}'");
+                Check.DoesNotMatch(all, $@"\[MedicalEffect\(""{Regex.Escape(spec.Id)}""\)\]", $"old [MedicalEffect] for '{spec.Id}'");
+            }
+            Check.False(src.Exists("Framework/SJ6ItemSystem.cs"), "SJ6ItemSystem.cs deleted");
+            Check.DoesNotContain(all, "SJ6ItemSystem", "no references to the deleted system");
+            Check.DoesNotContain(all, "SJ6EffectController", "no references to the deleted controller");
+        });
+
+        runner.Add("migration: 物品表里已迁移物品不再声明旧控制器", () =>
+        {
+            var s = SourceIndex.CodeOnly(src.Read("Core/MedicalItemSpec.cs"));
+            foreach (var spec in EffectCatalog.All)
+                Check.DoesNotMatch(s, $@"Stim\(""{Regex.Escape(spec.ItemId)}"",[^\n]*effect:", $"'{spec.ItemId}' still declares a legacy effect");
+        });
+
+        runner.Add("migration: 注册器把已迁移物品统一绑定到新入口", () =>
+        {
+            var s = SourceIndex.CodeOnly(src.Read("Core/MedicalRegistrar.cs"));
+            Check.Contains(s, "EffectCatalog.TryGetByItem(spec.Id");
+            Check.Contains(s, "EffectItemUse.Use");
+        });
+
+        runner.Add("compat: Together 补丁目标解析失败时整类跳过而不是报错", () =>
+        {
+            var s = SourceIndex.CodeOnly(src.Read("Runtime/Invocation/MedicalInvocation.cs"));
+            Check.True(Regex.Matches(s, @"Prepare\(\)\s*=>\s*TargetMethod\(\)\s*!=\s*null").Count >= 2, "Prepare guards");
+            var plugin = SourceIndex.CodeOnly(src.Read("Plugin.cs"));
+            Check.True(plugin.IndexOf("TogetherCompat.Initialize()", StringComparison.Ordinal) <
+                       plugin.IndexOf("PatchAllIsolated(harmony)", StringComparison.Ordinal),
+                "TogetherCompat must initialize before patching");
+        });
+
+        runner.Add("report: 启动报告包含 Together 兼容检查与已迁移效果列表", () =>
+        {
+            var s = src.Read("Core/MedicalDiagnostics.cs");
+            Check.Contains(s, "TogetherCompat.DescribeForReport()");
+            Check.Contains(s, "v0.6 effects:");
+        });
+    }
+
+    private static System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string, string>> Under(SourceIndex src, string prefix)
+    {
+        var any = false;
+        foreach (var kv in src.All)
+        {
+            if (!kv.Key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            any = true;
+            yield return kv;
+        }
+        Check.True(any, $"no sources under {prefix}");
+    }
+}

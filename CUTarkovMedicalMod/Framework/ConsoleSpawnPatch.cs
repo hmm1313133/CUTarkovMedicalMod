@@ -130,8 +130,6 @@ public static class ConsoleSpawnPatch
             MuleItemSystem.ConfigureSpawnedItem(item, request);
         else if (PropitalItemSystem.IsPropitalRequest(request))
             PropitalItemSystem.ConfigureSpawnedItem(item, request);
-        else if (SJ6ItemSystem.IsSJ6Request(request))
-            SJ6ItemSystem.ConfigureSpawnedItem(item, request);
         else if (PnbItemSystem.IsPnbRequest(request))
             PnbItemSystem.ConfigureSpawnedItem(item, request);
         else if (Sj1ItemSystem.IsSj1Request(request))

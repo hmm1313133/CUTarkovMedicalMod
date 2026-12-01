@@ -145,8 +145,10 @@ public static class MedicalRegistrar
         // AI-2 / 金星 / 凡士林 / 急救包 / 夹板只有 [MedicalUse(..., onLimb:true)]，
         // 旧版 ConfigureSpawnedItem 也是把它们设成 usable=false, usableOnLimb=true。
         // CMS / Surv12 同时有 Body+Limb 两个入口，因此两者都为 true。
+        // v0.6：已迁到 EffectCatalog 的物品统一绑定 EffectItemUse，不再需要 [MedicalUse]。
         var binding = uses.TryGetValue(spec.Id, out var b) ? b : null;
-        info.usable = binding?.Use != null;
+        bool catalogItem = Effects.EffectCatalog.TryGetByItem(spec.Id, out _);
+        info.usable = catalogItem || binding?.Use != null;
         info.usableOnLimb = binding?.Limb != null;
         info.usableWithLMB = false;
         info.destroyAtZeroCondition = spec.Use != MedicalUseKind.Container;
@@ -181,7 +183,11 @@ public static class MedicalRegistrar
             };
         }
 
-        if (binding != null)
+        if (catalogItem)
+        {
+            info.useAction = Runtime.Invocation.EffectItemUse.Use;
+        }
+        else if (binding != null)
         {
             if (binding.Use != null)
             {

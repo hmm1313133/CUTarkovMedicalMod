@@ -1,0 +1,175 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using CUCoreLib.Data;
+using CUCoreLib.Helpers;
+using CUCoreLib.Registries;
+using CUTarkovMedicalMod.Core;
+using CUTarkovMedicalMod.Core.Effects;
+using CUTarkovMedicalMod.Framework;
+using CUTarkovMedicalMod.Runtime.Replication;
+using CUTarkovMedicalMod.Runtime.Simulation;
+using HarmonyLib;
+using UnityEngine;
+
+namespace CUTarkovMedicalMod.Runtime.Presentation;
+
+/// <summary>
+/// 每台机器只渲染本机 Body 的效果：右下角 buff（moodle）、管视、颤抖、「兴奋」状态栏。
+/// 数据只来自 <see cref="MedicalBodyState"/>（主机/单机为本地状态，客户端为主机复制来的状态），
+/// 因此不会出现别人的 buff 显示在自己屏幕上。
+/// </summary>
+internal static class EffectPresenter
+{
+    private static readonly StringBuilder Desc = new();
+    private static bool _registered;
+    private static bool _tunnelOwned;
+
+    public static void Register()
+    {
+        if (_registered) return;
+        _registered = true;
+        foreach (var spec in EffectCatalog.All)
+        {
+            var captured = spec;
+            MoodleRegistry.RegisterBody<MedicalBodyState>((body, state) => BuildMoodle(captured, state));
+        }
+    }
+
+    private static Body? LocalBody => PlayerCamera.main != null ? PlayerCamera.main.body : null;
+
+    private static StatusMoodleDefinition? BuildMoodle(EffectSpec spec, MedicalBodyState state)
+    {
+        try
+        {
+            if (state == null || !state.Effects.TryGetValue(spec.Id, out var inst)) return null;
+            if (inst.Completed && inst.Notes.Count == 0) return null;
+
+            bool side = spec.Display.AlternateWindow != null &&
+                        EffectTimeline.IsWindowOpen(spec, spec.Display.AlternateWindow, inst.Phase, inst.Elapsed);
+            var nameKey = side ? spec.Display.AltNameKey : spec.Display.NameKey;
+            var positive = side ? spec.Display.AltPositiveKeys : spec.Display.PositiveKeys;
+            var negative = side ? spec.Display.AltNegativeKeys : spec.Display.NegativeKeys;
+
+            var remaining = EffectTimeline.CountdownRemaining(spec, inst.Phase, inst.Elapsed);
+            if (remaining <= 0f && inst.Notes.Count == 0) return null;
+
+            Desc.Clear();
+            foreach (var k in positive) Desc.Append("<color=#4fc3f7>+ ").Append(I18n.Tr(k)).Append("</color>\n");
+            foreach (var k in negative) Desc.Append("<color=#ff6666>- ").Append(I18n.Tr(k)).Append("</color>\n");
+            foreach (var n in inst.Notes)
+            {
+                var text = n.Args.Length > 0 ? I18n.TrFmt(n.Key, n.Args) : I18n.Tr(n.Key);
+                Desc.Append("<color=#aaaaaa>").Append(I18n.Tr("fw.onetime_prefix"))
+                    .Append(n.Negative ? I18n.Tr("fw.onetime_warn") : "").Append(' ').Append(text).Append("</color>\n");
+            }
+            if (Desc.Length > 0) Desc.Length -= 1;
+
+            return new StatusMoodleDefinition
+            {
+                Intensity = 1,
+                IconSprite = IconFor(spec),
+                Name = $"{I18n.Tr(nameKey)} ({EffectTimeline.FormatCountdown(remaining)})",
+                Description = Desc.Length > 0 ? Desc.ToString() : I18n.TrFmt("fw.buff_default", Mathf.CeilToInt(remaining)),
+                Critical = false,
+                ChippedOnly = false,
+                Important = true,
+            };
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogDebug($"[EffectPresenter] moodle '{spec.Id}' failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static Sprite? IconFor(EffectSpec spec) =>
+        MedicalItems.TryGet(spec.ItemId, out var item) ? MedicalAssets.GetIcon(item.IconFile) : null;
+
+    /// <summary>每帧：管视与颤抖（本机屏幕效果）。</summary>
+    public static void Tick()
+    {
+        var body = LocalBody;
+        var state = body != null ? StateReplicator.StateFor(body) : null;
+
+        bool tunnel = false;
+        float tunnelMin = 1f, tunnelMax = 1f, tremor = 0f;
+        if (state != null)
+        {
+            foreach (var inst in state.Effects.Values)
+            {
+                if (inst.Completed || !EffectCatalog.TryGet(inst.Id, out var spec)) continue;
+                foreach (var op in EffectTimeline.ActiveOps(spec, inst.Phase, inst.Elapsed))
+                {
+                    switch (op.Value.Kind)
+                    {
+                        case OpKind.TunnelVision:
+                            tunnel = true;
+                            tunnelMin = Mathf.Min(tunnelMin, op.Value.A);
+                            tunnelMax = Mathf.Min(tunnelMax, op.Value.B);
+                            break;
+                        case OpKind.Tremor:
+                            tremor = Mathf.Max(tremor, op.Value.A);
+                            break;
+                    }
+                }
+            }
+        }
+
+        if (tremor > 0f && body != null) FieldWrites.MaintainTremor(body, tremor);
+        ApplyTunnel(body, tunnel, tunnelMin, tunnelMax);
+    }
+
+    /// <summary>
+    /// 只在本层确实开启过管视时才负责关闭，避免和尚未迁移的旧效果（它们直接控制同一个遮罩）互相覆盖。
+    /// </summary>
+    private static void ApplyTunnel(Body? body, bool active, float min, float max)
+    {
+        if (active)
+        {
+            SkillEffectHelper.SetTunnelVision(body, min, max);
+            _tunnelOwned = true;
+        }
+        else if (_tunnelOwned)
+        {
+            SkillEffectHelper.ClearTunnelVision(body);
+            _tunnelOwned = false;
+        }
+    }
+
+    /// <summary>
+    /// HandlePeriodicChecks 之后：效果存在期间显示「兴奋」状态栏。原版每 0.5 秒会重置这个标记。
+    /// 主机对所有 Body 设置（随 HealthSync 下发）；客户端只需为本机 Body 设置，避免本地重置造成闪烁。
+    /// </summary>
+    public static void ApplyStimulatedFlag(Body body)
+    {
+        if (MedicalExecution.IsRunning && !MedicalExecution.IsAuthority && body != LocalBody) return;
+        var state = StateReplicator.StateFor(body);
+        if (state == null || state.Effects.Count == 0) return;
+        foreach (var inst in state.Effects.Values)
+        {
+            if (inst.Completed || !EffectCatalog.TryGet(inst.Id, out var spec) || !spec.Stimulated) continue;
+            FieldWrites.SetHardStimulants(body);
+            return;
+        }
+    }
+}
+
+[HarmonyPatch(typeof(Body), nameof(Body.HandlePeriodicChecks))]
+internal static class EffectStimulatedFlagPatch
+{
+    private static void Postfix(Body __instance)
+    {
+        if (__instance == null) return;
+        try
+        {
+            // 读档后状态由 CUCoreLib 恢复，但推进组件不会随存档恢复：主机在这里补挂。
+            if (MedicalExecution.IsAuthority && __instance.GetStatus<MedicalBodyState>().Effects.Count > 0 &&
+                __instance.GetComponent<EffectRunner>() == null)
+                EffectRunner.Ensure(__instance);
+
+            EffectPresenter.ApplyStimulatedFlag(__instance);
+        }
+        catch (Exception ex) { Plugin.Log.LogDebug($"[EffectPresenter] periodic hook failed: {ex.Message}"); }
+    }
+}

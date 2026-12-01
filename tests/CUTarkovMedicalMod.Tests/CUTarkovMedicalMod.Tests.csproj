@@ -24,6 +24,8 @@
   <ItemGroup>
     <Compile Include="../../CUTarkovMedicalMod/Core/MedicalIconSizing.cs" Link="Shared/MedicalIconSizing.cs" />
     <Compile Include="../../CUTarkovMedicalMod/Core/MedicalLootMath.cs" Link="Shared/MedicalLootMath.cs" />
+    <!-- v0.6 新框架的纯逻辑层：效果定义、时间线、回调角色、字段同步分类。 -->
+    <Compile Include="../../CUTarkovMedicalMod/Core/Effects/*.cs" Link="Shared/Effects/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

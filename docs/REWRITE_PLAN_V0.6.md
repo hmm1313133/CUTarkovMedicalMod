@@ -137,20 +137,69 @@ CUTarkovMedicalMod/
 
 ---
 
-## 五、联机存档：待调研
+## 五、联机存档：调研结论（2026-12-01）
 
-已知事实：
-- CUCoreLib 1.1 在联机时，客机 scope 跳过存档；主机 scope 为 `Shared`，存 global/world 但不恢复玩家 Body 的状态（`CUCoreLib.Saving/SaveCoordinator.cs:114,125,619-629`）。
-- 用户环境装有 QoL Unknown 1.1.4（`BepInEx/plugins/QoL Unknown.dll`，约 4 MB，日志显示 70 个补丁）。
+依据 QoL Unknown 1.1.4、Together 5.5.5、CUCoreLib 1.1 和游戏本体的反编译源码。
 
-R0 期间要回答：
-1. QoL Unknown 是否修改存档流程（存档时机、存档内容、联机下的存档）？
-2. 它是否会和 CUCoreLib 的 `SaveCoordinator`、Together 的 `SavesystemPatch` 冲突？
-3. 本 mod 的 `MedicalBodyState` 应该挂在哪条存档路径上，联机时由主机为每个玩家存一份是否可行？
+**结论：医疗状态放在 CUCoreLib 的 BodyStatus 里，由它内置的存档 provider 持久化，本 mod 不自己写文件。**
+下面几条存档路径最后都会调用 CUCoreLib 的 SaveCoordinator：
 
-调研结论写入本节后再实现存档部分。在结论出来之前，`MedicalBodyState` 只依赖 CUCoreLib 的单机存档。
+| 场景 | 路径 | 是否保存医疗状态 |
+|---|---|---|
+| 单机 | 原版 `SaveSystem.SaveGame` → `save.sv` 的 `"CUCoreLib"` 键 | 是 |
+| QoL 存档槽、定时自动存档、退出存档、下层存档 | QoL 在 SaveGame 前后复制槽位文件，内容沿用 CUCoreLib 写入的键 | 是 |
+| 联机主机 | Together 对每个玩家把路径钉到 `mp_save/<pid>`、临时替换 `PlayerCamera.main.body`，再嵌套调用 SaveGame；此时 CUCoreLib 的 scope 是 Player，会存并恢复该玩家的 Body | 是，每个玩家一份 |
+| QoL 联机槽位 | 主机把整个 `mp_save` 复制成 `<slot>.mp/` 包；客机快照经 `SaveCoordinator.CaptureBodyState` / `RestoreBodyState` | 是 |
+| 联机客机 | 客机不存档，CUCoreLib 在客机 scope 下也跳过 | 不需要（以主机为准） |
+| 同一局里客机断线后重连 | Together 用内存里的 `PlayerSavedState.Apply` 恢复，不经过 CUCoreLib | **否，会丢** |
+
+需要注意的实现约束：
+
+1. 状态只能挂在被保存的那个 Body 上，不能读 `PlayerCamera.main.body`。Together 和 QoL 存档时会临时替换它。
+2. `MedicalBodyState` 标为 `ClientAuthoritative = true`。这只影响 CUCoreLib 的网络拉取（跳过本状态，改由 `StateReplicator` 广播），不影响存档：存档读写路径不检查这个选项（`StatusRegistry.RestoreStatusToken`）。
+3. 计时用「已经过秒数」，不用 `Time.time`，读档后仍然有效。
+4. 不使用 `[Saveable]` 组件。原版读档会 `AddComponent(Type.GetType(...))`，组件改名或删除时会中断整块组件恢复。
+5. 旧档里不认识的状态 key 只会被 CUCoreLib 记一条警告并跳过。新状态用新 key `cutarkovmedical.body.v6`，旧的 `cutarkovmedical.effects` 在迁移期间保留。
+
+**唯一的缺口**：同局断线重连会丢失进行中的效果。如果需要补，做法是主机维护一个按 pid 索引的内存字典，在 Together 断线逻辑之后写入，在 `Body.Start` 的 Postfix 里恢复。按「效果可丢」的约定，暂不实现，记入 R4 待办。
 
 ---
+
+## 七、进度
+
+### R0 骨架与结构性断言：已完成
+
+- 分支 `rewrite/v0.6`。
+- 纯逻辑层 `Core/Effects/`（测试工程直接编译同一份源码）：
+  `EffectSpec`（数据定义）、`EffectTimeline`（阶段推进、生效操作、倒计时）、`InvocationRules`（回调角色）、
+  `FieldSync`（原版字段同步分类）、`EffectState`（可序列化运行时状态）、`EffectCatalog`（已迁移效果目录）。
+- 运行时层 `Runtime/`：
+  - `Compat/TogetherCompat`：唯一的 Together 反射入口；启动时解析一次，失败只降级并写进启动报告。
+  - `Invocation/MedicalInvocation`：角色判定；两个 Harmony 补丁标记 Together 的 `Server_RequestUseItem`（施救者是客户端）与 `Client_RequestUseItemRelay`（旁观重放）。
+  - `Invocation/EffectItemUse`：所有已迁移注射类物品共用的 useAction。
+  - `Simulation/MedicalBodyState`、`EffectRunner`（只在主机推进，不碰界面）、`FieldWrites`（唯一写原版字段的地方）。
+  - `Replication/StateReplicator`：主机每秒广播所有玩家的状态，客户端按 pid 缓存并写入本机 Body。
+  - `Presentation/EffectPresenter`：本机 buff（`MoodleRegistry.RegisterBody`）、管视、颤抖、兴奋状态栏。
+- 12 条结构性断言（`tests/.../RewriteRules.cs`）：模拟层不调用界面；只有 Compat 能引用 Together；
+  定义层是纯数据；原版字段只在 FieldWrites 写且必须已分类；已迁移物品不残留旧代码等。
+
+### R1 SJ6 试点：代码完成，待双端日志
+
+- `Core/Effects/Sj6Effect.cs`，数值逐项照搬 v0.5（数值核对测试写死旧常量）。
+- 删除 `Framework/SJ6ItemSystem.cs`（471 行）及 5 处引用。
+- 迁移中发现并保留的两处 v0.5 实际行为：副作用期同时显示正面与负面描述；
+  结束时的「经验 -90」提示紧接着被隐藏，玩家看不到，因此不再生成。
+- 构建 0 错误 0 警告；测试 69 条全绿。
+
+**实机验证清单（R1）**：
+
+1. 启动报告出现 `together : version=5.5.5 ... match=True`、`together api: players=True healer=True healthPush=True useItemHook=True relayHook=True`、`v0.6 effects: 1 migrated (sj6)`。
+2. 单机：注射 SJ6，右下角 buff 显示 `SJ6 (15:00)` 并倒计时；移速、跳跃提升；耐力上限 +20%；患病 +25；600 秒后出现管视与颤抖，名称变为 `SJ6(副作用)`；900 秒后效果结束、力量 / 韧性经验各 -90；兴奋状态栏在效果期间显示。
+3. 单机存档读档：效果剩余时间延续，不重置、不消失。
+4. 联机客机给自己注射：buff 只出现在客机右下角，主机右下角没有；客机移速和跳跃提升（由主机下发）。
+5. 联机主机给自己注射：buff 只出现在主机。
+6. 联机客机对主机（或主机对客机）注射：效果出现在被注射者身上；只有施救者听到注射音效。
+7. 日志里没有 `[StateReplicator] cannot resolve the local player's persistent id`。
 
 ## 六、风险
 
