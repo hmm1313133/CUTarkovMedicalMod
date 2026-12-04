@@ -37,16 +37,23 @@ internal static class MedicalInvocation
         return InvocationRules.HealerIsLocal(role, known, local);
     }
 
-    /// <summary>肢体用（useLimbAction）时施救者是否是本机：主机上读 Together 记录的施救者。</summary>
+    /// <summary>
+    /// 肢体用（useLimbAction）时施救者是否是本机：读 Together 记录的施救者。
+    /// 拖放已改走原版 ApplyWoundItem，Together 的 Prefix（客户端）与 ForceApplyWoundItem（主机为客户端执行、
+    /// 旁观客户端重放）都会在调回调之前写入该字段，所以这里对所有角色都按「施救者是不是本机」判定。
+    /// 读不到时：主机按「不是本机」处理（不在主机屏幕上替别人开界面），客户端按「是本机」处理
+    /// （字段缺失只可能是 Together 版本变化，宁可开界面也不要让客户端打不开菜单）。
+    /// </summary>
     public static bool HealerIsLocalForLimbUse(InvocationRole role)
     {
-        if (role != InvocationRole.Authority)
-            return InvocationRules.HealerIsLocal(role, healerKnown: true, healerLocal: true);
-        if (!MedicalExecution.IsRunning)
-            return true;
+        if (role == InvocationRole.Replay) return false;
+        if (!MedicalExecution.IsRunning) return true;
+
         var healer = TogetherCompat.LastWoundItemUser;
+        if (healer == null) return role != InvocationRole.Authority;
+
         var local = PlayerCamera.main != null ? PlayerCamera.main.body : null;
-        return InvocationRules.HealerIsLocal(role, healer != null, healer != null && healer == local);
+        return healer == local;
     }
 }
 

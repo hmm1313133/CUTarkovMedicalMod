@@ -248,6 +248,16 @@ internal static class RewriteRules
             Check.Matches(s, @"if \(!healerLocal\) return;", "no UI unless the healer is local");
         });
 
+        runner.Add("r3: 肢体用对所有角色都读 Together 记录的施救者，旁观重放不开界面", () =>
+        {
+            // 客户端 / 旁观客户端收到 Together 的 ApplyWoundItem 重放时施救者不是本机，
+            // 不能再按「非主机一律是本机」放行，否则旁观者屏幕上会开手术菜单。
+            var s = SourceIndex.CodeOnly(src.Read("Runtime/Invocation/MedicalInvocation.cs"));
+            Check.Contains(s, "TogetherCompat.LastWoundItemUser");
+            Check.DoesNotContain(s, "healerKnown: true, healerLocal: true", "non-authority must also consult the recorded healer");
+            Check.Contains(s, "role == InvocationRole.Replay", "replay never opens UI");
+        });
+
         runner.Add("r3: 器官状态存在 MedicalBodyState 里，界面只读复制来的数据，不再新建本地组件", () =>
         {
             Check.Contains(src.Read("Runtime/Simulation/MedicalBodyState.cs"), "public OrganData Organs");

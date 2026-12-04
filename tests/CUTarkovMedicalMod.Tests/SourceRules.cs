@@ -106,6 +106,15 @@ internal static class SourceRules
                 "old local-only body in drop handler");
         });
 
+        runner.Add("cross-body: 伤口拖放把肢体交给原版 ApplyWoundItem（Together 才会写施救者并发包）", () =>
+        {
+            // 直接调 useLimbAction 会绕过 Together 的 PlayerCamera_ApplyWoundItem_MultiplayerPatch：
+            // 主机读不到 last_wounditem_user，手术菜单永远打不开（v0.6 双端日志：23 次 healerLocal=False）。
+            var s = SourceIndex.CodeOnly(src.Read("Framework/WoundDropFallback.cs"));
+            Check.Contains(s, "__instance.ApplyWoundItem(item)");
+            Check.DoesNotContain(s, "item.Stats?.useLimbAction(limb, item)", "direct call bypasses Together's ApplyWoundItem patch");
+        });
+
         runner.Add("cross-body: 地面拖放从命中对象解析目标 body", () =>
         {
             var s = src.Read("Framework/GroundMedicalUsePatch.cs");

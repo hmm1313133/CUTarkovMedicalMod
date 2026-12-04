@@ -115,8 +115,14 @@ internal static class WoundDropFallbackPatch
                 return true;
             }
 
+            // 肢体判定完就交给原版 ApplyWoundItem，绝不自己调 useLimbAction：
+            // Together 的 PlayerCamera_ApplyWoundItem_MultiplayerPatch 挂在 ApplyWoundItem 上，
+            // 由它写 applying_on_limb / applying_item / last_wounditem_user 并向主机发
+            // SERVER_PlayerCamera_ApplyWoundItem。绕过它时主机读不到施救者，手术菜单永远打不开
+            // （v0.6 双端日志：23 次全部 role=Authority healerLocal=False）。
             __instance.selectedLimb = limb;
-            item.Stats?.useLimbAction(limb, item);
+            try { __instance.ApplyWoundItem(item); }
+            catch (Exception ex) { Plugin.Log.LogWarning($"[WoundDrop] ApplyWoundItem failed: {ex}"); }
 
             // 复刻原版松开后的收尾：不返回原方法就必须自己清理，
             // 否则拖影(dragImage)会残留、背包不刷新，导致后面几次拖动点不起来
