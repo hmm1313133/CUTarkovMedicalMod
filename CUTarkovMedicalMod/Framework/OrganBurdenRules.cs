@@ -430,8 +430,25 @@ S|mushpear|4.2|1.4
         float kidney = rule.KidneyOf(route) * scale;
         if (liver == 0f && kidney == 0f) return;
 
+        // 诊断（排查器官负担静默堆积）：记录每次结算的来源与增量。
+        // 之前只在完整度每秒下跌 > 0.5 时打日志，而负担 0→155 的过程（Moderate 0.1/s、
+        // Severe 0.2/s）完全低于该阈值，导致「刚开局正常、后来突然归零」无法定位来源。
+        // 这条日志直接给出是哪个 id、哪条给药途径、加了多少负担。
+        var before = OrganFunctionState.Read(body);
+        float liverBefore = before?.LiverLoad ?? 0f;
+        float kidneyBefore = before?.KidneyLoad ?? 0f;
+
         OrganFunctionState.Get(body).Dose(key, liver, kidney, rule.Multiplier, rule.Window,
             rule.MinDose, rule.MinRepeats, amount);
+
+        var after = OrganFunctionState.Read(body);
+        if (after == null) return;
+        Plugin.Log.LogInfo($"[OrganBurden] body={body.name} id={key} route={route} " +
+                           $"ml={amount:0.##} scale={scale:0.###} mult={rule.Multiplier:0.##} " +
+                           $"liver +{liver:0.##} kidney +{kidney:0.##} | " +
+                           $"load L {liverBefore:0.##}→{after.LiverLoad:0.##} " +
+                           $"K {kidneyBefore:0.##}→{after.KidneyLoad:0.##} " +
+                           $"integrity L={after.LiverIntegrity:0.##} K={after.KidneyIntegrity:0.##}");
     }
 
     /// <summary>

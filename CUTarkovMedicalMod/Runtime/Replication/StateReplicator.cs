@@ -129,9 +129,24 @@ internal sealed class StateReplicator : MonoBehaviour
     private static void ApplyLocal(Body body, MedicalBodyState incoming)
     {
         var local = body.GetStatus<MedicalBodyState>();
+        // 诊断（排查器官完整度突然归零）：本地这份被主机广播覆盖前后各记一次。
+        // 主机广播的 Organs 若是 null，这里会退化成 new OrganData()（100/100）；
+        // 若广播里带了显式 0，则会把本地覆盖成 0 —— 两种情况都要能区分。
+        string before = DescribeOrgans(local.Organs);
         local.Version = incoming.Version;
         local.Effects = incoming.Effects;
         local.Organs = incoming.Organs ?? new OrganData();
         local.Revision = incoming.Revision;
+        Plugin.Log.LogInfo($"[StateReplicator] apply local body={body.name} " +
+                           $"before[{before}] after[{DescribeOrgans(local.Organs)}] " +
+                           $"incomingOrgansNull={incoming.Organs == null}");
+    }
+
+    /// <summary>诊断用：把器官数值压成一行。</summary>
+    private static string DescribeOrgans(OrganData? o)
+    {
+        if (o == null) return "organs=null";
+        return $"liver={o.LiverIntegrity:0.##} kidney={o.KidneyIntegrity:0.##} " +
+               $"liverLoad={o.LiverLoad:0.##} kidneyLoad={o.KidneyLoad:0.##}";
     }
 }

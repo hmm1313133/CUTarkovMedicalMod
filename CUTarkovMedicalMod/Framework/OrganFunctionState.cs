@@ -100,7 +100,43 @@ internal sealed class OrganFunctionState : MonoBehaviour
         var o = Data;
         if (OrganMath.IsDefault(o) && !HasExternalStress()) return;
 
-        OrganMath.TickSecond(o, Vitals(), dt);
+        // 诊断（排查器官完整度突然归零）：记录这一秒推进前后的完整度、负担与触发侵蚀的身体数值。
+        float liverBefore = o.LiverIntegrity;
+        float kidneyBefore = o.KidneyIntegrity;
+        float liverLoadBefore = o.LiverLoad;
+        float kidneyLoadBefore = o.KidneyLoad;
+        var v = Vitals();
+
+        OrganMath.TickSecond(o, v, dt);
+
+        float liverDrop = liverBefore - o.LiverIntegrity;
+        float kidneyDrop = kidneyBefore - o.KidneyIntegrity;
+        float liverLoadDelta = o.LiverLoad - liverLoadBefore;
+        float kidneyLoadDelta = o.KidneyLoad - kidneyLoadBefore;
+
+        // 触发条件补齐了「负担变化」这一维度。
+        // 之前只看完整度下跌 > 0.5，而负担 0→155 的过程对应损耗只有 0.1~0.2/秒，
+        // 全程低于阈值，于是「开局正常、后来突然归零」的关键累积期一条日志都没有。
+        bool integrityEvent = liverDrop > 0.5f || kidneyDrop > 0.5f ||
+                              o.LiverIntegrity <= 0f || o.KidneyIntegrity <= 0f;
+        // 负担单秒变化超过 2 视为异常堆积（正常用药一次也是几十，需要能看到）。
+        bool loadEvent = Mathf.Abs(liverLoadDelta) > 2f || Mathf.Abs(kidneyLoadDelta) > 2f;
+        // 跨档位也要留痕：进入 Severe / Overdrawn 是完整度开始快速下跌的分界点。
+        bool stageEvent = OrganMath.LoadStageOf(liverLoadBefore) != OrganMath.LoadStageOf(o.LiverLoad) ||
+                          OrganMath.LoadStageOf(kidneyLoadBefore) != OrganMath.LoadStageOf(o.KidneyLoad);
+
+        if (integrityEvent || loadEvent || stageEvent)
+        {
+            Plugin.Log.LogInfo($"[OrganDiag] body={_body.name} dt={dt:0.##} " +
+                               $"liver {liverBefore:0.##}→{o.LiverIntegrity:0.##} (drop {liverDrop:0.##}) " +
+                               $"kidney {kidneyBefore:0.##}→{o.KidneyIntegrity:0.##} (drop {kidneyDrop:0.##}) " +
+                               $"load L={o.LiverLoad:0.##} (Δ{liverLoadDelta:+0.##;-0.##;0}) " +
+                               $"K={o.KidneyLoad:0.##} (Δ{kidneyLoadDelta:+0.##;-0.##;0}) " +
+                               $"stage L={OrganMath.LoadStageOf(o.LiverLoad)} K={OrganMath.LoadStageOf(o.KidneyLoad)} " +
+                               $"vitals hunger={v.Hunger:0.##} thirst={v.Thirst:0.##} " +
+                               $"bloodO2={v.BloodOxygen:0.##} septic={v.SepticShock:0.##} " +
+                               $"venom={v.VenomTotal:0.##} bloodVol={v.BloodVolume:0.##}");
+        }
 
         float liverDamage = OrganMath.LiverSeverity(o.LiverIntegrity);
         float kidneyDamage = OrganMath.KidneySeverity(o.KidneyIntegrity);

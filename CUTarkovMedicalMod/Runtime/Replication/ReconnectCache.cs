@@ -28,7 +28,11 @@ internal static class ReconnectCache
         {
             var state = body.GetStatus<MedicalBodyState>();
             Saved[pid] = JObject.FromObject(state);
-            Plugin.Log.LogInfo($"[ReconnectCache] saved medical state for '{pid}' ({state.Effects.Count} effects).");
+            // 诊断（排查器官完整度突然归零）：记录抓取瞬间的器官数值。
+            // 「突然变 0」只可能来自整体覆盖（Capture/Restore/StateReplicator）或存档读回，
+            // 这里把抓到的值打出来，便于和 Restore 时写回的值对照。
+            Plugin.Log.LogInfo($"[ReconnectCache] saved medical state for '{pid}' ({state.Effects.Count} effects) " +
+                               $"{DescribeOrgans(state.Organs)} body={body.name}");
         }
         catch (Exception ex)
         {
@@ -45,18 +49,32 @@ internal static class ReconnectCache
             var incoming = json.ToObject<MedicalBodyState>();
             if (incoming == null) return;
             var state = body.GetStatus<MedicalBodyState>();
+            // 诊断：写回前先记下本机这份 Body 原本的器官数值，与即将写入的值对照。
+            // 若 before 是正常值而 after 变成 0，说明是这次写回把状态覆盖掉了。
+            string before = DescribeOrgans(state.Organs);
             state.Version = incoming.Version;
             state.Effects = incoming.Effects;
             state.Organs = incoming.Organs ?? new Core.Effects.OrganData();
             state.NextInstanceId = incoming.NextInstanceId;
             state.Revision = incoming.Revision + 1;
             if (state.Effects.Count > 0) EffectRunner.Ensure(body);
-            Plugin.Log.LogInfo($"[ReconnectCache] restored medical state for '{pid}' ({state.Effects.Count} effects).");
+            Plugin.Log.LogInfo($"[ReconnectCache] restored medical state for '{pid}' ({state.Effects.Count} effects) " +
+                               $"body={body.name} before[{before}] after[{DescribeOrgans(state.Organs)}] " +
+                               $"incomingOrgansNull={incoming.Organs == null}");
         }
         catch (Exception ex)
         {
             Plugin.Log.LogWarning($"[ReconnectCache] restore '{pid}' failed: {ex.Message}");
         }
+    }
+
+    /// <summary>诊断用：把器官数值压成一行，便于在日志里对照。</summary>
+    private static string DescribeOrgans(Core.Effects.OrganData? o)
+    {
+        if (o == null) return "organs=null";
+        return $"liver={o.LiverIntegrity:0.##} kidney={o.KidneyIntegrity:0.##} " +
+               $"liverLoad={o.LiverLoad:0.##} kidneyLoad={o.KidneyLoad:0.##} " +
+               $"liverSup={o.LiverSupport:0.##} kidneySup={o.KidneySupport:0.##} recent={o.Recent.Count}";
     }
 
     /// <summary>退出世界或回到主菜单时清空（Together 同时会丢弃自己的内存状态）。</summary>
