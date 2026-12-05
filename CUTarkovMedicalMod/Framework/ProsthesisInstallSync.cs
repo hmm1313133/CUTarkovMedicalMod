@@ -58,7 +58,7 @@ internal static class ProsthesisInstallSync
 
             var body = string.IsNullOrEmpty(pid)
                 ? null
-                : EffectSyncNetwork.FindBodyByPid(pid!);
+                : Runtime.Compat.TogetherCompat.BodyOf(pid!);
             if (body == null || body.limbs == null || limbIndex >= body.limbs.Length) return new JObject();
 
             var parent = body.limbs[limbIndex];
@@ -85,18 +85,5 @@ internal static class ProsthesisInstallSync
     }
 
     /// <summary>按目标 body 反查玩家持久 id；与 OrganRepairSync / LimbProcedureSync 同范式。</summary>
-    private static string? GetPidForBody(Body body)
-    {
-        try
-        {
-            var dict = EffectBackup.GetBodyToPlayerDict();
-            if (dict.TryGetValue(body, out var player) && player != null)
-                return EffectBackup.InvokeGetPersistentId(player);
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[ProsthesisInstallSync] pid lookup failed: {ex.Message}");
-        }
-        return null;
-    }
+    private static string? GetPidForBody(Body body) => Runtime.Compat.TogetherCompat.PidOf(body);
 }

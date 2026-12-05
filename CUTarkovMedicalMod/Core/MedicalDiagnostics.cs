@@ -43,60 +43,20 @@ public static class MedicalDiagnostics
                 Issue($"missing icon '{spec.IconFile}' for '{spec.Id}'");
         }
 
-        // 3. 使用入口绑定（[MedicalUse]）是否覆盖所有需要点击使用的物品。
-        var useBindings = DiscoverUseIds(asm);
+        // 3. 每个需要使用的物品都在 ItemUseTable 里有回调（v0.6 起唯一的使用入口）。
         foreach (var spec in MedicalItems.All)
         {
-            if (spec.OrganItem || spec.Use is MedicalUseKind.None or MedicalUseKind.Container
-                or MedicalUseKind.Splint) continue;
-            if (!useBindings.Contains(spec.Id))
-                Issue($"no [MedicalUse] binding for '{spec.Id}'");
+            if (spec.OrganItem || spec.Use is MedicalUseKind.None or MedicalUseKind.Container) continue;
+            if (!Runtime.Invocation.ItemUseTable.TryResolve(spec.Id, out _, out _))
+                Issue($"no use callback for '{spec.Id}'");
         }
 
-        // 4. 效果控制器（[MedicalEffect]）是否覆盖所有声明了 EffectId 的物品。
-        var effectIds = DiscoverEffectIds(asm);
-        foreach (var spec in MedicalItems.All)
+        // 4. 液体定义与物品表一致。
+        foreach (var def in Effects.TopicalDefs.Liquids)
         {
-            if (spec.EffectId == null) continue;
-            if (!effectIds.Contains(spec.EffectId))
-                Issue($"no [MedicalEffect] controller for '{spec.EffectId}' (item '{spec.Id}')");
+            if (!MedicalItems.TryGet(def.ItemId, out var spec) || !string.Equals(spec.LiquidId, def.LiquidId, StringComparison.OrdinalIgnoreCase))
+                Issue($"liquid '{def.LiquidId}' does not match item '{def.ItemId}'");
         }
-        foreach (var id in effectIds)
-        {
-            if (!MedicalItems.All.Any(s => s.EffectId == id))
-                Issue($"orphan [MedicalEffect] controller '{id}' has no item");
-        }
-    }
-
-    public static HashSet<string> DiscoverUseIds(Assembly asm)
-    {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var t in SafeTypes(asm))
-        foreach (var m in t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-        {
-            var a = m.GetCustomAttribute<MedicalUseAttribute>();
-            if (a != null) set.Add(a.Id);
-        }
-        return set;
-    }
-
-    public static HashSet<string> DiscoverEffectIds(Assembly asm)
-    {
-        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var t in SafeTypes(asm))
-        {
-            var a = t.GetCustomAttribute<MedicalEffectAttribute>();
-            if (a != null) set.Add(a.Id);
-        }
-        return set;
-    }
-
-    private static IEnumerable<Type> SafeTypes(Assembly asm)
-    {
-        Type[] types;
-        try { types = asm.GetTypes(); }
-        catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t != null).ToArray()!; }
-        return types.Where(t => t != null);
     }
 
     public static void AddIssue(string text) => Issue(text);
@@ -120,11 +80,33 @@ public static class MedicalDiagnostics
     {
         _log?.LogInfo("===== CUTarkovMedicalMod startup report =====");
         _log?.LogInfo($"  game/deps : v1.0.2 / CUCoreLib 1.1 / Together 5.5.5 / HarmonyX 2.9");
+        try
+        {
+            // 两端日志直接比对这个指纹即可确认是否部署了同一份 DLL，
+            // 不再靠「93 installed / 95 installed」这类补丁数量间接推断。
+            var path = typeof(MedicalDiagnostics).Assembly.Location;
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            using (var fs = File.OpenRead(path))
+            {
+                var hash = sha.ComputeHash(fs);
+                var tag = BitConverter.ToString(hash, 0, 4).Replace("-", "").ToLowerInvariant();
+                _log?.LogInfo($"  assembly  : {Path.GetFileName(path)} sha256:{tag} " +
+                              $"built={File.GetLastWriteTimeUtc(path):yyyy-MM-ddTHH:mm:ssZ}");
+            }
+        }
+        catch (Exception ex)
+        {
+            _log?.LogWarning($"[MedicalDiagnostics] assembly fingerprint failed: {ex.Message}");
+        }
         _log?.LogInfo($"  items     : {MedicalItems.All.Count} specs, {registeredItems} registered");
         _log?.LogInfo($"  liquids   : {liquids}   recipes: {recipes}   locales: {locales}");
         _log?.LogInfo($"  multiplayer: available={MedicalExecution.IsAvailable}, " +
                       $"running={MedicalExecution.IsRunning}, authority={MedicalExecution.IsAuthority}, " +
                       $"session={MedicalExecution.SessionId}");
+        foreach (var line in Runtime.Compat.TogetherCompat.DescribeForReport())
+            _log?.LogInfo("  " + line);
+        _log?.LogInfo($"  v0.6 effects: {Effects.EffectCatalog.All.Count} migrated " +
+                      $"({string.Join(", ", Effects.EffectCatalog.All.Select(e => e.Id))})");
         _log?.LogInfo($"  consistency issues: {_issues.Count}");
         foreach (var i in _issues) _log?.LogWarning($"    - {i}");
         _log?.LogInfo("===== end startup report =====");

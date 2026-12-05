@@ -32,7 +32,7 @@ public static class AquapepsRecipePatch
                 new RecipeItem(0f)
                 {
                     specific = true,
-                    specificId = AquapepsItemSystem.ItemKey,
+                    specificId = "aquapeps",
                     minimumCondition = 0.0999f,
                     destroyItem = false,
                 },
@@ -66,7 +66,7 @@ public static class AquapepsConditionZeroPatch
     public static void Postfix(Item item)
     {
         if (item == null) return;
-        if (!item.id.Equals(AquapepsItemSystem.ItemKey, StringComparison.OrdinalIgnoreCase)) return;
+        if (!item.id.Equals("aquapeps", StringComparison.OrdinalIgnoreCase)) return;
 
         if (item.condition > 0f && item.condition < 0.001f)
         {

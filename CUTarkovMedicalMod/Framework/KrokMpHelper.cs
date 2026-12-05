@@ -24,15 +24,13 @@ public static class KrokMpHelper
     public static bool IsConnected => MedicalExecution.IsRunning &&
                                       (MultiplayerApi.IsClient || MultiplayerApi.IsHost);
 
-    /// <summary>调试用：强制放行 useAction（绕过权威守卫）。</summary>
-    public static bool ForceAuthoritativeUse;
-
     /// <summary>
     /// useAction / useLimbAction 的统一守卫：单机/主机放行，纯客户端跳过
     /// （效果由 CUCoreLib StatusRegistry 的主机快照同步过来）。
+    /// P0 删除了可绕过权威守卫、且全库无赋值的 ForceAuthoritativeUse 调试开关。
     /// </summary>
     public static bool ShouldApplyUseEffect(Body body, Item item) =>
-        ForceAuthoritativeUse || MedicalExecution.ShouldApplyUseEffect(body, item);
+        MedicalExecution.ShouldApplyUseEffect(body, item);
 
     /// <summary>世界掉落仅由主机/服务器生成（官方 DropPool 亦按此规则）。</summary>
     public static bool ShouldSpawnLoot => !IsMultiplayer || IsHost || IsServer;

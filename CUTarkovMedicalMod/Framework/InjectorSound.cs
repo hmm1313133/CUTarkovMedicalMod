@@ -53,6 +53,6 @@ public static class InjectorSound
     private static AudioClip? LoadWavSync(string path)
     {
         // 统一走 MedAudioCache：预加载命中后零 I/O，未命中时同步兜底（2 秒上限）。
-        return MedAudioCache.Get(path);
+        return Core.MedicalAssets.GetAudio(Path.GetFileName(path));
     }
 }

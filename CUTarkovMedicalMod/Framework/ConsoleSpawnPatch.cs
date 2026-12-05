@@ -116,81 +116,9 @@ public static class ConsoleSpawnPatch
 
     public static void ConfigureCustomItem(Item item, MedicalGrantRequest request)
     {
-        if (OrganSupportItems.Matches(request.ItemKey))
-            OrganSupportItems.Configure(item, request.ItemKey);
-        else if (EtgCItemSystem.IsEtgRequest(request))
-            EtgCItemSystem.ConfigureSpawnedItem(item, request);
-        else if (ZagustinItemSystem.IsZagustinRequest(request))
-            ZagustinItemSystem.ConfigureSpawnedItem(item, request);
-        else if (MorphineItemSystem.IsMorphineRequest(request))
-            MorphineItemSystem.ConfigureSpawnedItem(item, request);
-        else if (SJ12ItemSystem.IsSJ12Request(request))
-            SJ12ItemSystem.ConfigureSpawnedItem(item, request);
-        else if (MuleItemSystem.IsMuleRequest(request))
-            MuleItemSystem.ConfigureSpawnedItem(item, request);
-        else if (PropitalItemSystem.IsPropitalRequest(request))
-            PropitalItemSystem.ConfigureSpawnedItem(item, request);
-        else if (SJ6ItemSystem.IsSJ6Request(request))
-            SJ6ItemSystem.ConfigureSpawnedItem(item, request);
-        else if (PnbItemSystem.IsPnbRequest(request))
-            PnbItemSystem.ConfigureSpawnedItem(item, request);
-        else if (Sj1ItemSystem.IsSj1Request(request))
-            Sj1ItemSystem.ConfigureSpawnedItem(item, request);
-        else if (ObdolbosItemSystem.IsObdolbosRequest(request))
-            ObdolbosItemSystem.ConfigureSpawnedItem(item, request);
-        else if (Sj9ItemSystem.IsSj9Request(request))
-            Sj9ItemSystem.ConfigureSpawnedItem(item, request);
-        else if (BluebloodItemSystem.IsBluebloodRequest(request))
-            BluebloodItemSystem.ConfigureSpawnedItem(item, request);
-        else if (Xtg12ItemSystem.IsXtg12Request(request))
-            Xtg12ItemSystem.ConfigureSpawnedItem(item, request);
-        else if (MildronateItemSystem.IsMildronateRequest(request))
-            MildronateItemSystem.ConfigureSpawnedItem(item, request);
-        else if (TwoATwoBTGItemSystem.IsTwoATwoBTGRequest(request))
-            TwoATwoBTGItemSystem.ConfigureSpawnedItem(item, request);
-        else if (Obdolbos2ItemSystem.IsObdolbos2Request(request))
-            Obdolbos2ItemSystem.ConfigureSpawnedItem(item, request);
-        else if (AI2ItemSystem.IsAi2Request(request))
-            AI2ItemSystem.ConfigureSpawnedItem(item, request);
-        else if (GoldenStarItemSystem.IsGoldenStarRequest(request))
-            GoldenStarItemSystem.ConfigureSpawnedItem(item, request);
-        else if (VaselineItemSystem.IsVaselineRequest(request))
-            VaselineItemSystem.ConfigureSpawnedItem(item, request);
-        else if (LibatineItemSystem.IsLibatineRequest(request))
-            LibatineItemSystem.ConfigureSpawnedItem(item, request);
-        else if (IbuprofenItemSystem.IsIbuprofenRequest(request))
-            IbuprofenItemSystem.ConfigureSpawnedItem(item, request);
-        else if (GrizzlyKitItemSystem.IsGrizzlyKitRequest(request))
-            GrizzlyKitItemSystem.ConfigureSpawnedItem(item, request);
-        else if (AfakKitItemSystem.IsAfakKitRequest(request))
-            AfakKitItemSystem.ConfigureSpawnedItem(item, request);
-        else if (IfakKitItemSystem.IsIfakKitRequest(request))
-            IfakKitItemSystem.ConfigureSpawnedItem(item, request);
-        else if (SalewaKitItemSystem.IsSalewaKitRequest(request))
-            SalewaKitItemSystem.ConfigureSpawnedItem(item, request);
-        else if (MultiToolItemSystem.IsMultiToolRequest(request))
-            MultiToolItemSystem.ConfigureSpawnedItem(item, request);
-        else if (CmsKitItemSystem.IsCmsRequest(request))
-            CmsKitItemSystem.ConfigureSpawnedItem(item, request);
-        else if (P22ItemSystem.IsP22Request(request))
-            P22ItemSystem.ConfigureSpawnedItem(item, request);
-        else if (ThreeBTGItemSystem.Is3BTGRequest(request))
-            ThreeBTGItemSystem.ConfigureSpawnedItem(item, request);
-        else if (AdrenalineItemSystem.IsAdrenalineRequest(request))
-            AdrenalineItemSystem.ConfigureSpawnedItem(item, request);
-        else if (H2O2ItemSystem.IsH2O2Request(request))
-            H2O2ItemSystem.ConfigureSpawnedItem(item, request);
-        else if (MultivitaminItemSystem.IsMultivitaminRequest(request))
-            MultivitaminItemSystem.ConfigureSpawnedItem(item, request);
-        else if (AquapepsItemSystem.IsAquapepsRequest(request))
-            AquapepsItemSystem.ConfigureSpawnedItem(item, request);
-        else if (ExternalItemConfigurer != null && ExternalItemConfigurer(item, request))
+        if (!IsCustomMedicalItem(request.ItemKey) && ExternalItemConfigurer != null && ExternalItemConfigurer(item, request))
             return; // handled by external mod (e.g. weapon mod)
-        else
-        {
-            item.id = request.ItemKey;
-            item.SetCondition(1f);
-        }
+        ConfigureSpawned.Apply(item, request.ItemKey);
     }
 }
 

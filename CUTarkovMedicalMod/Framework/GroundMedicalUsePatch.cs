@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CUTarkovMedicalMod.Core;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -23,6 +24,11 @@ internal static class GroundMedicalUsePatch
             var item = __instance.dragItem;
             if (item == null || !ConsoleSpawnPatch.IsCustomMedicalItem(item.id)) return true;
 
+            // 可穿戴物品（注射器收纳盒）的 useAction 由 CUCoreLib 注入为 Body.WearWearable，
+            // 走原版路径即可；这里若强行 usable=true / usableOnLimb=true 并自己调 UseItem，
+            // 会在 WearWearable 里因为没有穿戴部位而抛 NullReferenceException（v0.6 实机）。
+            if (item.Stats != null && item.Stats.wearable) return true;
+
             // 伤口视图开着时，拖放交给伤口面板那条路径（WoundDropFallbackPatch）。
             var view = WoundView.view;
             if (view != null && view.gameObject.activeInHierarchy) return true;
@@ -39,7 +45,6 @@ internal static class GroundMedicalUsePatch
                 camera.ScreenToWorldPoint(Input.mousePosition),
                 LayerMask.GetMask("Body", "Limb"));
             if (hit == null) return true;
-
             // 命中的可能是队友的 Body/Limb。旧实现固定对 __instance.body（本地玩家）
             // 调用 UseItem，跨体拖放时物品会被用在自己身上；这里改用命中对象所属 body。
             var targetBody = hit.GetComponentInParent<Body>();
@@ -49,6 +54,15 @@ internal static class GroundMedicalUsePatch
                 if (targetLimb != null) targetBody = targetLimb.body;
             }
             targetBody ??= __instance.body;
+
+            // 诊断（排查联机拾取不同步）：这里即将跳过原版 HandleReleaseDragging，
+            // 原版里的 body.DoPickupCheck / TryPerformUIActions / TryPerformWorldActions 都不会执行。
+            // 若此后主机仍显示物品在原地，说明这次拦截吃掉了本该提交给主机的移动。
+            Plugin.Log.LogInfo($"[GroundMedicalUse] INTERCEPT id={item.id} inst={item.GetInstanceID()} " +
+                               $"parent={(parent != null ? parent.name : "-")} " +
+                               $"syncId={Runtime.Compat.TogetherCompat.ItemSyncIdOf(item)} " +
+                               $"target={(targetBody != null ? targetBody.name : "null")} " +
+                               $"mp={MedicalExecution.IsRunning} authority={MedicalExecution.IsAuthority}");
 
             ConsoleSpawnPatch.ConfigureNetworkItem(item);
             targetBody?.UseItem(item);
@@ -82,6 +96,11 @@ internal static class GroundMedicalRadialPatch
             var item = __instance.dragItem;
             if (item == null || !ConsoleSpawnPatch.IsCustomMedicalItem(item.id)) return true;
 
+            // 可穿戴物品（注射器收纳盒）的 useAction 由 CUCoreLib 注入为 Body.WearWearable，
+            // 走原版路径即可；这里若强行 usable=true / usableOnLimb=true 并自己调 UseItem，
+            // 会在 WearWearable 里因为没有穿戴部位而抛 NullReferenceException（v0.6 实机）。
+            if (item.Stats != null && item.Stats.wearable) return true;
+
             // Harmony003：此处只是**读取** hit.gameObject（RaycastResult 是值类型，
             // 补丁参数按值传递，任何写入都不会回传原方法）。BepInEx.Analyzers 对该
             // 可读可写属性的读取存在误报，因此局部抑制并保留显式说明。
@@ -110,7 +129,9 @@ internal static class GroundMedicalRadialPatch
         }
         catch (Exception ex)
         {
-            Plugin.Log.LogWarning($"[GroundMedicalUse] TryPerformRadialAction failed: {ex.Message}");
+            // 实机日志 L5107 出现过 NullReferenceException，只打 Message 无法定位；
+            // 与 StartMinigame 的 KeyNotFound 兜底一致，改为完整异常（含堆栈）。
+            Plugin.Log.LogWarning($"[GroundMedicalUse] TryPerformRadialAction failed: {ex}");
             return true;
         }
     }

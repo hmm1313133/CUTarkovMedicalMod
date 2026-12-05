@@ -74,9 +74,6 @@ public class NightmareSystem : MonoBehaviour
     private static float _exclaimTimer;
     private static bool _exclaimActive; // 惊呼对话显示中（不加震动）
 
-    // 状态栏图标缓存（wake_shock.png）
-    private static Sprite? _cachedIcon;
-
     private void Update()
     {
         if (_body == null)
@@ -90,18 +87,7 @@ public class NightmareSystem : MonoBehaviour
         {
             NoSleepCooldownRemaining -= Time.deltaTime;
             // 显示"噩梦"状态栏（无法入睡 + 心情降低）
-            StimBuffIndicator.ShowBuff(
-                "nightmare",
-                I18n.Tr("nightmare.buff_name"),
-                TryLoadIcon(),
-                NoSleepCooldownRemaining,
-                NoSleepCooldown,
-                new Color(0.8f, 0.2f, 0.2f),
-                negativeDescs: new[] { I18n.Tr("nightmare.buff_desc") });
-        }
-        else
-        {
-            StimBuffIndicator.HideBuff("nightmare");
+            ShowBuff();
         }
 
         // 惊呼对话：醒来后 10 秒说一句（避开噩梦台词）
@@ -164,12 +150,12 @@ public class NightmareSystem : MonoBehaviour
             if (!_cryingPhase && _nightmareTimer <= CryDuration)
             {
                 _cryingPhase = true;
-                _body.specialCrying = true;
+                Runtime.Simulation.FieldWrites.SetCrying(_body, true);
             }
             if (_nightmareTimer <= 0f)
             {
                 _nightmareActive = false;
-                _body.specialCrying = false;
+                Runtime.Simulation.FieldWrites.SetCrying(_body, false);
                 _exclaimActive = false;
             }
             return;
@@ -223,8 +209,9 @@ public class NightmareSystem : MonoBehaviour
         NoSleepCooldownRemaining = NoSleepCooldown;
         LastNightmareTime = Time.time; // 抑制原生醒来文本
 
-        // 醒来 -5 心情
-        _body.happiness -= HappinessDebuff;
+
+        // 醒来 -5 心情（在 WakeUp 之前扣，与 v0.5 顺序一致：WakeUp 的 Postfix 会读 totalHappiness）
+        Runtime.Simulation.FieldWrites.AddHappiness(_body, -HappinessDebuff);
 
         // 醒来后 10 秒说一句惊呼
         _exclaimPending = true;
@@ -232,11 +219,9 @@ public class NightmareSystem : MonoBehaviour
 
         // 唤醒玩家（清除 sleeping/forcedSleepQuality/usingSleepingBag）
         _body.WakeUp();
-        // 恢复意识，让玩家能操作（get_conscious 要求 consciousness > 30）
-        _body.consciousness = Mathf.Max(_body.consciousness, 60f);
-
-        // 惊恐表情 20 秒（FacialExpression 检测 eyePanicTime > 0 显示惊恐，每帧递减）
-        _body.eyePanicTime = PanicDuration;
+        // 恢复意识让玩家能操作（get_conscious 要求 consciousness > 30）；
+        // 惊恐表情 20 秒（FacialExpression 检测 eyePanicTime > 0 显示惊恐，每帧递减）。
+        Runtime.Simulation.FieldWrites.NightmareWake(_body, 60f, PanicDuration);
 
         // 说"关于噩梦的话"（force=true 确保低心情时也显示）。
         // 原生醒来文本已被 SayWakeUp patch 抑制，直接立即说话即可。
@@ -268,35 +253,17 @@ public class NightmareSystem : MonoBehaviour
     }
 
     /// <summary>
-    /// 加载噩梦状态栏图标（Framework/Assets/wake_shock.png）。
+    /// 「噩梦」状态栏（本机玩家，每帧刷新、保留 1.5 秒，与 v0.5 StimBuffIndicator 一致）：
+    /// 名称后带剩余时间 (m:ss)，描述是一条红色的负面效果。图标 Framework/Assets/wake_shock.png，32 PPU。
     /// </summary>
-    internal static Sprite? TryLoadIcon()
+    private static void ShowBuff()
     {
-        if (_cachedIcon != null) return _cachedIcon;
-
-        try
-        {
-            var assemblyDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? Paths.PluginPath;
-            var iconPath = Path.Combine(assemblyDir, "Framework", "Assets", "wake_shock.png");
-            if (!File.Exists(iconPath)) return null;
-
-            var bytes = File.ReadAllBytes(iconPath);
-            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            if (!ImageConversion.LoadImage(texture, bytes, false)) return null;
-
-            texture.filterMode = FilterMode.Bilinear;
-            texture.wrapMode = TextureWrapMode.Clamp;
-
-            _cachedIcon = Sprite.Create(texture,
-                new Rect(0, 0, texture.width, texture.height),
-                new Vector2(0.5f, 0.5f), 32f);
-            _cachedIcon.name = "nightmare-icon";
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[Nightmare] TryLoadIcon failed: {ex.Message}");
-        }
-        return _cachedIcon;
+        var icon = Core.MedicalAssets.GetSprite("wake_shock.png", 32f);
+        if (icon == null) return;
+        var name = $"{I18n.Tr("nightmare.buff_name")} ({Core.Effects.EffectTimeline.FormatCountdown(NoSleepCooldownRemaining)})";
+        var desc = "<color=#ff6666>- " + I18n.Tr("nightmare.buff_desc") + "</color>";
+        CUCoreLib.Registries.MoodleRegistry.AddMoodle(1, icon, name, desc, critical: false, chippedOnly: false,
+            important: true, key: "cutarkovmedical.nightmare", holdSeconds: 1.5f);
     }
 }
 

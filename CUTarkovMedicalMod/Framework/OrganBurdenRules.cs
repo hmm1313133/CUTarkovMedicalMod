@@ -402,7 +402,7 @@ S|mushpear|4.2|1.4
 
         // 多人：负担只在主机结算，但吃喝/用药是客户端本地执行的，
         // 把这份剂量转发给主机，否则客户端的器官负担永远是 0。
-        if (!MedicalAuthorityService.IsAuthority)
+        if (!Core.MedicalExecution.IsAuthority)
         {
             OrganDoseSync.RequestClientDose(body, key, route, amountMl);
             return;

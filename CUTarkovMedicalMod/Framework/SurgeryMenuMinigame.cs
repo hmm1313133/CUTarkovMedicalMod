@@ -98,12 +98,18 @@ internal sealed class SurgeryMenuMinigame : Minigame
         SetGuideText(string.Format(I18n.Tr("surgery.menu.title"), partName));
 
         bool abdomen = _limb != null && _limb.isAbdomen;
-        bool liverFail = false, kidneyFail = false;
+        // v0.6：读复制来的只读器官状态，客户端对队友手术时也能拿到主机结算的真实数值。
+        // 复制尚未到达（null）时标记为未知，交给 PickOrgan 让玩家自选、由主机裁决。
+        bool liverFail = false, kidneyFail = false, stateKnown = false;
         if (abdomen && _limb != null && _limb.body != null)
         {
-            var state = OrganFunctionState.Get(_limb.body);
-            liverFail = state.LiverIntegrity < OrganFunctionState.LiverFailureThreshold;
-            kidneyFail = state.KidneyIntegrity < OrganFunctionState.KidneyFailureThreshold;
+            var state = OrganFunctionState.Read(_limb.body);
+            if (state != null)
+            {
+                stateKnown = true;
+                liverFail = Core.Effects.OrganMath.IsFailing(true, state.LiverIntegrity);
+                kidneyFail = Core.Effects.OrganMath.IsFailing(false, state.KidneyIntegrity);
+            }
         }
 
         bool organEnabled = abdomen;
@@ -118,7 +124,7 @@ internal sealed class SurgeryMenuMinigame : Minigame
             entries.Add(("surgery.menu.fracture", DoFracture, "surgery_icon_fracture.png", true));
         entries.Add(("surgery.menu.stop_bleed", DoStopBleed, "surgery_icon_stop_bleed.png", true));
         entries.Add(("surgery.menu.shrapnel", DoShrapnel, "surgery_icon_shrapnel.png", true));
-        entries.Add(("surgery.menu.organ", () => PickOrgan(liverFail, kidneyFail), "surgery_icon_organ.png", organEnabled));
+        entries.Add(("surgery.menu.organ", () => PickOrgan(liverFail, kidneyFail, stateKnown), "surgery_icon_organ.png", organEnabled));
 
         const float spacing = 110f;
         float top = (entries.Count - 1) * spacing * 0.5f;
@@ -210,13 +216,15 @@ internal sealed class SurgeryMenuMinigame : Minigame
         yield return null;
         if (MinigameBase.main == null || MinigameBase.main.currentMinigame != null) yield break;
         if (limb == null || limb.body == null) yield break;
-        MinigameBase.main.StartMinigame(factory(limb), item);
+        // 复位脱臼 / 取破片是带 limb 的原版小游戏，走与器官注射相同的入口，避免联机时被 Together 拦截。
+        Runtime.Compat.TogetherCompat.StartLimbMinigame(factory(limb), limb, item);
+        var opened = MinigameBase.main.currentMinigame;
+        Plugin.Log.LogInfo($"[SurgeryMenu] vanilla minigame -> {(opened != null ? opened.GetType().Name : "not opened")}");
     }
 
     private void ConsumeDurability(float amount)
     {
-        if (_item == null) return;
-        _item.SetCondition(Mathf.Max(0f, _item.condition - amount));
+        SurgeryCost.Consume(_item, amount, "menu");
     }
 
     private void ShowOrganChoice()
@@ -229,7 +237,7 @@ internal sealed class SurgeryMenuMinigame : Minigame
         AddButton("surgery.menu.back", new Vector2(0f, -120f), true, ShowMain, "surgery_icon_back.png");
     }
 
-    private void PickOrgan(bool liverFail, bool kidneyFail)
+    private void PickOrgan(bool liverFail, bool kidneyFail, bool stateKnown)
     {
         if (!_limb.isAbdomen)
         {
@@ -237,7 +245,10 @@ internal sealed class SurgeryMenuMinigame : Minigame
             return;
         }
 
-        if (!liverFail && !kidneyFail)
+        // v0.6：器官状态由主机复制给所有客户端，这里拿到的是真实数值。
+        // 只有复制尚未到达（stateKnown=false）时才让玩家自选，由 OrganRepairSync 的服务器 handler 裁决。
+        bool stateUnknown = !stateKnown;
+        if (!stateUnknown && !liverFail && !kidneyFail)
         {
             Alert("surgery.menu.not_failing");
             return;
@@ -250,7 +261,7 @@ internal sealed class SurgeryMenuMinigame : Minigame
             return;
         }
 
-        if (liverFail && kidneyFail)
+        if (stateUnknown || (liverFail && kidneyFail))
         {
             ShowOrganChoice();
             return;
@@ -280,13 +291,9 @@ internal sealed class SurgeryMenuMinigame : Minigame
             return;
         }
 
-        var state = OrganFunctionState.Get(_limb.body);
-        if (liver && state.LiverIntegrity >= OrganFunctionState.LiverFailureThreshold)
-        {
-            Alert("surgery.menu.not_failing");
-            return;
-        }
-        if (!liver && state.KidneyIntegrity >= OrganFunctionState.KidneyFailureThreshold)
+        // v0.6：客户端也能读到复制来的真实器官状态；复制尚未到达时交给服务器 handler 裁决。
+        var state = OrganFunctionState.Read(_limb.body);
+        if (state != null && !Core.Effects.OrganMath.IsFailing(liver, liver ? state.LiverIntegrity : state.KidneyIntegrity))
         {
             Alert("surgery.menu.not_failing");
             return;
@@ -303,9 +310,21 @@ internal sealed class SurgeryMenuMinigame : Minigame
 
     private static System.Collections.IEnumerator LaunchNextFrame(Limb limb, Item item, bool isCms, bool liver)
     {
-        yield return null;
-        if (MinigameBase.main == null || MinigameBase.main.currentMinigame != null) yield break;
-        if (item == null || limb?.body == null) yield break;
+        // EndMinigame() 是同步清空 currentMinigame 的，但 Together 的
+        // MinigameBase_StartMinigame_MultiplayerPatch 可能在接下来几帧重新占用槽位。
+        // 给一个等待窗口并留日志，避免「选完器官直接静默退出」无法定位。
+        for (int i = 0; i < 30 && MinigameBase.main != null && MinigameBase.main.currentMinigame != null; i++)
+            yield return null;
+        if (MinigameBase.main == null || MinigameBase.main.currentMinigame != null)
+        {
+            Plugin.Log.LogWarning("[SurgeryMenu] cannot launch organ repair: minigame slot still occupied.");
+            yield break;
+        }
+        if (item == null || limb?.body == null)
+        {
+            Plugin.Log.LogWarning("[SurgeryMenu] cannot launch organ repair: item or limb lost.");
+            yield break;
+        }
         MinigameBase.main.StartMinigame(new OrganRepairMinigame(limb, item, isCms, liver), item);
     }
 

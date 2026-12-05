@@ -2,13 +2,15 @@
 
 > `未知伤亡（Casualties: Unknown）：塔科夫医疗模组`
 >
-> **v0.5.0** — 面向 **Casualties: Unknown v1.0.2 / CUCoreLib 1.1 / Together-CasualtiesMP 5.5.5 / HarmonyX 2.9** 的架构重写版
+> **v0.6.0** — 面向 **Casualties: Unknown v1.0.2 / CUCoreLib 1.1 / Together-CasualtiesMP 5.5.5 / HarmonyX 2.9** 的分层框架重写版
 
 一个为 **Casualties: Unknown** 开发的 BepInEx 模组，将《逃离塔科夫》中的 21 种战斗兴奋剂注射器、16 种医疗物品及其完整医疗系统引入游戏。
 
 > **相关模组：** 枪械/弹药/弹匣系统已拆分至独立模组 [CUTarkovWeaponMod](https://github.com/hmm1313133/CUTarkovWeaponMod)（`com.yourname.cu.tarkovweaponmod`）。
 > 武器模组依赖本医疗模组，需同时安装。
 > 本模组硬依赖 **CUCoreLib 1.1**（`net.cucorelib`）；多人部分依赖 **Together / CasualtiesMP 5.5.5**。
+
+**v0.6.0 分层重写**：模拟只在主机、表现只画本机、物品全部是数据定义，删除 38 个物品系统文件。说明见 [docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md)、[docs/REWRITE_PLAN_V0.6.md](docs/REWRITE_PLAN_V0.6.md) 与 [Release/CHANGELOG_v0.6.0.md](Release/CHANGELOG_v0.6.0.md)。
 
 **v0.5.0 架构变化（完整说明见 [docs/REFACTOR_PLAN.md](docs/REFACTOR_PLAN.md) 与 [Release/CHANGELOG_v0.5.0.md](Release/CHANGELOG_v0.5.0.md)）：**
 
@@ -355,6 +357,16 @@ $env:DOTNET_ROOT = $d; $env:PATH = "$d;$env:PATH"
 `.devtools/api/`）+ 编译期检查 + 启动自检日志，不依赖实机联机验证。
 `docs/REFACTOR_PLAN.md` 记录了每一处需要实机确认的点。
 
+五轮日志驱动的 hotfix 之后另有一次**设计层面复盘**：
+[docs/DESIGN_REVIEW_2026-11-29.md](docs/DESIGN_REVIEW_2026-11-29.md) 判断了「代码 bug 还是设计缺口」，
+给出状态 / 上下文 / 显示 / 定义四层收敛方案与 P0–P4 分期，并列出全库同类问题清单。
+该轮**未修改生产代码**，仅确立方案。
+
+2026-12-01 对架构做了重新评估：[docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md)。
+核实 Together / CUCoreLib 反编译源码后，上一版 P1–P4 的两条关键前提不成立，
+新方案改为按「输入 / 主机模拟 / 复制 / 本机表现」分层重写框架，并把物品效果改为数据定义、逐批迁移。
+该方案等待确认，尚未实施。
+
 ### 本地回归测试
 
 [tests/README.md](tests/README.md) 提供一套**离线可跑**的 net8.0 测试：零 NuGet 包、
@@ -364,7 +376,13 @@ $env:DOTNET_ROOT = $d; $env:PATH = "$d;$env:PATH"
 dotnet run --project tests/CUTarkovMedicalMod.Tests/CUTarkovMedicalMod.Tests.csproj -c Release
 ```
 
-当前 **31 条用例全绿**（9 条纯逻辑 + 22 条源码静态规则），退出码 0/1 可直接挂 CI。
+当前 **44 条用例全绿**（9 条纯逻辑 + 35 条源码静态规则，含 5 条 P0 结构性断言），
+退出码 0/1 可直接挂 CI。
+
+**P0 清障已落地**（修订记录 F）：删除 7 个死文件约 1617 行、32 处空调用与全部空门面，
+活类型 `MedicalGrantRequest` 迁为独立文件；启动报告新增 DLL SHA256 指纹，
+两端日志可直接比对是否部署了同一份 DLL。纯删除与等价替换，玩法逻辑未变。
+P1 状态收敛尚未开始，需要新 DLL 的双端日志作为基线。
 先以红灯记录待修项、修完转绿，每条规则对应一次真实故障。测试覆盖不了运行时与
 联机时序，边界说明见 tests/README.md；未修的架构级风险见
 [docs/AUDIT_2026-11-28.md](docs/AUDIT_2026-11-28.md)。
@@ -385,7 +403,7 @@ git checkout refactor/v0.5.0-cucorelib1.1
 > `vars.targets` 与 `.gitignore` 是工作区既有改动，一并纳入该分支；
 > 其中 `BaseGamePath` 为本机路径，请按上节说明自行调整。
 
-**后续修订**：该分支上另有三次修复提交：
+**后续修订**：该分支上另有五次修复提交：
 
 - **修订记录 A**（单机日志）：`SpriteScale` 误用导致物品放大、官方 DropPool
   小数频率被取整为 0、`goldenstar` 效果自检误报。
@@ -398,9 +416,16 @@ git checkout refactor/v0.5.0-cucorelib1.1
   「跨体 body 误用 / 旧联机权威判定」不是孤例，另修 8 项明确 bug；更正
   `KeyNotFound` 根因为 Together 5.5.5 自身 `MinigameMPManager`；建立本地测试用例库。
   完整报告见 [docs/AUDIT_2026-11-28.md](docs/AUDIT_2026-11-28.md)。
+- **修订记录 D**（实机反馈）：客机打针时主机右下角显示客机的 buff。根因是
+  `ContextBody` 恒 null 导致所有 body 的 buff 混进同一个静态表；补回控制器 /
+  `useAction` 的 body 上下文注入，并让 `AddBuffs()` 只渲染本地玩家的桶。
+- **修订记录 E**（双端日志：客机 5671 行 / 主机 8365 行）：肝/肾手术小游戏无法触发、
+  客机跨体使用物品、物品同步不一致、注射环节退出。定位到「客机读不到权威器官状态」、
+  「手术药 `usable=false` 被 Together SERVER DENY」与「minigame 切换静默退出」三类根因，
+  修复 6 项并补上部署可观测日志。详见 [CHANGELOG_v0.5.0.md](Release/CHANGELOG_v0.5.0.md)。
 
 完整证据与待实机复核项见 [CHANGELOG_v0.5.0.md](Release/CHANGELOG_v0.5.0.md)
-的「修订记录 A / B / C」。
+的「修订记录 A / B / C / D / E」。
 
 ## 配置项
 

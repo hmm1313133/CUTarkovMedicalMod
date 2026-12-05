@@ -17,14 +17,7 @@ namespace CUTarkovMedicalMod.Framework;
 public static class MiniBarrelLiquidFilterPatch
 {
     /// <summary>模组自定义液体ID集合</summary>
-    private static readonly HashSet<string> ModLiquidIds = new()
-    {
-        AI2ItemSystem.LiquidId,           // ai2_liquid
-        GoldenStarItemSystem.LiquidId,    // goldenstar_liquid
-        VaselineItemSystem.LiquidId,      // vaseline_liquid
-        LibatineItemSystem.LiquidId,      // libatine_liquid
-        IbuprofenItemSystem.LiquidId,     // ibuprofen_liquid
-    };
+    private static readonly HashSet<string> ModLiquidIds = new(Runtime.Simulation.LiquidHooks.LiquidIds);
 
     [HarmonyPostfix]
     public static void Postfix(WaterContainerItem __instance, string liquidId, float amount)

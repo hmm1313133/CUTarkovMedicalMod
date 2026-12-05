@@ -13,17 +13,17 @@ public static class StimConditionFix
 {
     private static readonly HashSet<string> ModStimKeys = new()
     {
-        MorphineItemSystem.ItemKey, Sj1ItemSystem.ItemKey, PropitalItemSystem.ItemKey,
-        SJ6ItemSystem.ItemKey, Sj9ItemSystem.ItemKey, EtgCItemSystem.EtgItemKey,
-        MildronateItemSystem.ItemKey, PnbItemSystem.ItemKey, ObdolbosItemSystem.ItemKey,
-        Obdolbos2ItemSystem.ItemKey, SJ12ItemSystem.ItemKey, BluebloodItemSystem.ItemKey,
-        MuleItemSystem.ItemKey, ZagustinItemSystem.ItemKey, Xtg12ItemSystem.ItemKey,
-        TwoATwoBTGItemSystem.ItemKey,
-        R1EItemSystem.ItemKey,
-        TrimadolItemSystem.ItemKey,
-        ThreeBTGItemSystem.ItemKey,
-        AdrenalineItemSystem.ItemKey,
-        P22ItemSystem.ItemKey,
+        // v0.6 已迁移到新框架的针剂直接用物品 id。
+        "cu_morphine", "sj1", "propital", "sj6", "sj9", "etg_c",
+        "mildronate", "pnb", "obdolbos",
+        "obdolbos2", "sj12", "blueblood",
+        "mule", "zagustin", "xtg12",
+        "2a2btg",
+        "r1e",
+        "trimadol",
+        "3btg",
+        "adrenaline",
+        "p22",
     };
 
     // 性能优化：缓存 Item 组件引用，避免每帧 GetComponent

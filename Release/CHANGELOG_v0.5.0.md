@@ -374,3 +374,160 @@ dotnet run --project tests/CUTarkovMedicalMod.Tests/CUTarkovMedicalMod.Tests.csp
 
 **验证**：`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`；
 测试 `31 passed, 0 failed`。
+
+---
+
+## 修订记录 D：联机 buff 显示串端（实机反馈）
+
+**现象**：客机打针，主机右下角显示客机的 buff。
+
+**根因**：[docs/AUDIT_2026-11-28.md](docs/AUDIT_2026-11-28.md) 第三节 B 里
+`StimBuffIndicator` 依赖 `[ThreadStatic] MedicalAuthorityService.ContextBody` 按 body 分桶，
+但 v0.5 重构删掉了旧版注入上下文的 `TargetMethods()` patch、保留了变量 → **恒 null**
+→ 所有 body 的 `ShowBuff` / `ShowOneTimeEffect` / `HideBuff` 都写进同一个静态 `LocalBuffs`。
+host-authoritative 下主机会为客机 body 运行效果控制器，`AddBuffs()` 又无条件遍历
+`LocalBuffs` 交给 `MoodleRegistry.AddMoodle`（反编译确认 queued moodle 不按 body 过滤）
+→ 客机的 buff 出现在主机 UI。
+
+**修复**（集中在显示/上下文层，未改动 191 处 `ShowBuff` 等调用点）：
+
+- 新增 `Framework/MedicalEffectContextPatch.cs`：两个 `TargetMethods()` Harmony patch ——
+  控制器消息方法（`Awake/OnEnable/Update/LateUpdate/FixedUpdate/OnDisable/OnDestroy/
+  ActivateOrRefresh`）从 `GetComponentInParent<Body>()` 取 body；`[MedicalUse]` 静态入口
+  从 `Body`/`Limb` 参数取 body；Prefix 保存、Finalizer 恢复，支持嵌套调用。
+- `Framework/StimBuffIndicator.cs`：`AddBuffs()` 改用
+  `EntriesFor(PlayerCamera.main?.body)` —— 只合并 `LocalBuffs` 与 `BodyBuffs[localBody]`，
+  远程 body 的桶**永远不进 UI**；同名 key 去重，避免重复 `AddMoodle`。
+
+**待实机确认**：修复依赖 Harmony `TargetMethods()` patch 在运行时生效（看启动补丁报告）；
+若仍串，下一步改为完全状态驱动 —— 只从本地 Body 的
+`MedicalEffectStatus.Controllers`（CUCoreLib 已同步）生成 moodle，彻底丢弃静态字典。
+
+**验证**：`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`；
+测试新增 3 条 buff 规则，共 `34 passed, 0 failed`。
+
+---
+
+## 修订记录 E：双端日志驱动的第二轮联机修复
+
+**日志**：`LogOutput.log` 5671 行 = **客机**（yxmaos2349），`LogOutput2.log` 8365 行 = **主机**（Lan）。
+两个只读子代理分块定向检索 + 主代理关键行交叉验证，并对照 Together 5.5.5 反编译源码。
+两端启动报告均为 `93 installed, 0 failed` / `42 specs, 38 registered` / `consistency issues: 0`。
+
+### 四个问题的定位
+
+| # | 现象 | 结论 |
+|---|------|------|
+| 1 | 肝/肾手术小游戏无法触发 | 客机 34 次打开的是 `SurgeryMenuMinigame`，**从未启动 `OrganRepairMinigame`**（0 条 `[SurgeryCost] inject`、0 条 Organ 模式序列）。两层原因：① 客机的 `OrganFunctionState` 是本地 MonoBehaviour，器官负担只在权威端结算，客户端恒 100/100 → `PickOrgan` 命中 `not_failing` 直接返回；② `LaunchNextFrame` 只等 1 帧、`currentMinigame != null` 就静默 `yield break`。另外 33 条拖放目标里 32 条 `abdomen=False`，器官按钮本就只对腹部开放 |
+| 2 | 客机无法对主机使用 AED 等 | AED **不是本 mod 物品**（全库 0 命中），主体在 Together `AEDMinigame_Update_MultiplayerPatch`；主机日志 0 条 AED 的 `serverdeny`，客机拖放时 `view=False`（伤口视图没打开）。本 mod 侧关联点是 radial NPE（L5107）与 11 个 `ConfigureSpawnedItem` 把 `Stats.usable=false` |
+| 3 | 物品捡起/丢出、主客机不同步 | `SERVER DENY: RequestUseItem ... res: renal_surgery` ×2（主机 L7340/L7345）。反编译 `Body_UseItem_MultiplayerPatch.cs:92` 校验 `(Stats.usable || Stats.wearable)`，手术药注册成 `usable=false` → 被服务器拒绝。另有 `[DragStart] parent=SyncInfo(item, ..., res: trashbag)` ×7、`[DragStart] none` ×35、`release null` ×40，属 Together 网络对象层 |
+| 4 | 对自己用器官衰竭治疗到注射环节直接退出 | 客机 `[OrganRepair]` 12 行**全部是 Bleed / Fracture 模式**（`handRect` 10 + `bone layout` 2），0 条 `[SurgeryCost] inject` / `SyringeMinigame` / `EndMinigame` → 这次日志**根本没有进入 Organ 模式的注射阶段**，与问题 1 同源：器官按钮没放行。源码仍有 6 个静默 `yield break`（槽位占用、缺药、未注射、未打满、无法回到缝合），一并加固 |
+
+### 已修复（6 项）
+
+1. `Framework/OrganSupportItems.cs`：手术药 `usable=true` + 空 `useAction`，消除 Together `RequestUseItem` 的 DENY。
+2. `Framework/SurgeryMenuMinigame.cs`：客户端（`!MedicalExecution.IsAuthority`）跳过不可信的本地器官衰竭判定，直接给肝/肾选择；衰竭与否由 `OrganRepairSync` 的服务器 handler 裁决。`LaunchNextFrame` 改为最多等 30 帧并给退出点加日志。
+3. `Framework/OrganRepairMinigame.cs`：`RunVanillaInjection` 同样加等待窗口，静默退出点全部补日志。
+4. `Framework/GroundMedicalUsePatch.cs`：radial 异常日志从 `ex.Message` 改为完整 `ex`（含堆栈），定位 L5107 的 NPE。
+5. `Core/MedicalDiagnostics.cs`：启动报告新增 `context patches: N (...)`，可直接判断某个补丁类是否随 DLL 部署。
+6. 测试库新增 5 条静态规则（共 39 条）。
+
+### 重要：部署版本存疑
+
+当前分支源码有 **95** 个 `[HarmonyPatch]` 类（修订记录 D 新增 2 个），而两端日志都是 **93 installed, 0 failed**，与 1bc88f8 之前的基线一致 → **本次日志对应的 DLL 很可能不是 1bc88f8**，D 的 buff 上下文修复尚未实机验证。新增的 `context patches:` 日志就是为了下一轮直接确认。
+
+### 未修 / 需实机确认
+
+- 11 个 `*ItemSystem.ConfigureSpawnedItem` 仍写 `Stats.usable = false`（AI-2/AFAK/CMS/Grizzly/金星/夹板/H2O2/IFAK/MultiTool/Tigzresq/凡士林）。这是「仅肢体可用」的刻意设计，走 Together `ApplyWoundItem` 路径（本次日志未见相应 DENY），但与 `RequestUseItem` 的 `Stats.usable` 校验口径不一致；是否统一放开需实机验证物品栏误用风险，本轮不动。
+- 客机对主机使用时 `view=False`（伤口视图没打开）属 Together UI 前提，需确认是否先打开了队友健康面板。
+- `SyncInfo(..., res: trashbag)` 资源标识错配、`[DragStart] none` / `release null`、AED 的 `serverdeny` 均在 Together 网络对象层，本 mod 无法直接修。
+- 器官状态的**根本解法**是把 `OrganFunctionState` 迁到 `BodyStatus`（CUCoreLib StatusRegistry 自动同步），本轮只做了客户端跳过校验的兜底。
+
+**验证**：`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`；测试 `39 passed, 0 failed`。
+
+---
+
+## 设计复盘（2026-11-29，非代码变更）
+
+用户指出前五轮都是「日志报一个、补一个」的 hotfix，要求先判断是代码 bug 还是设计问题，
+再制定系统性方案并评估同类问题。三个只读子代理分头评估（状态层 / 上下文交互层 / 官方机制对照），
+主代理做全库模式扫描与交叉验证。
+
+**结论**：绝大多数不是孤立代码 bug。v0.5 只把「物品注册」和「效果控制器状态」迁到了
+CUCoreLib 官方 API，**状态、显示、minigame、图标、存档、掉落六层仍在自建轨道上**，
+新旧两套并存，每次跨体 / 联机场景都在边界上出错。全库 113 个 `.cs`、
+96 个 `[HarmonyPatch]`；`MoodleRegistry.RegisterBody<` 与 `CUCoreMinigames` **均 0 命中**。
+
+四个根本缺口：
+
+1. per-body 状态只有 1 个 `BodyStatus`，其余 5 套自建容器既不同步也不存档，
+   `OrganFunctionState.Get()` 还会用 `AddComponent` 凭空造默认 100/100；
+2. 没有 `MedicalContext`，目标 Body 被约 70 处 / 30 文件独立解析，4 份 `GetPidForBody` 逐字重复；
+3. 显示不绑定 Body（静态 buff 字典 + `[ThreadStatic]` 补丁注入）、minigame 自建生命周期
+   （21 处 `EndMinigame` + 协程轮询）撞 Together 的静态类型快照；
+4. 物品定义「一源三轨」：11 处运行时改写 `Stats.usable`、43 文件自建图标。
+
+**方案**：四层收敛 —— L1 `MedicalBodyState : BodyStatus`、L2 `MedicalContext` +
+`Submit(ctx,data)`、L3 `MoodleRegistry.RegisterBody<T>` + `CUCoreMinigames.TryStartDefinition`、
+L4 单一 `MedicalItemSpec` → 官方 `ItemRegistry`。分期 P0 冻结清障 → P1 状态收敛 →
+P2 上下文统一 → P3 minigame/图标官方化 → P4 定义层统一，每期用**结构性断言**验收
+而不是再补一条 bug 断言。预计删除 3000+ 行、文件 113 → ~60、patch 96 → ~15。
+
+**关键前提**：CUCoreLib 的 `MultiplayerPlayerStatusSync` 只同步「每个客机自己的 Body」，
+跨体查看队友健康面板必须补一条只读 `state.query` 通道，否则 P1 之后问题 1 仍在。
+
+另有「代码 bug / 设计问题 / 第三方」三类清单与全库同类问题分布，
+详见 [docs/DESIGN_REVIEW_2026-11-29.md](docs/DESIGN_REVIEW_2026-11-29.md)。
+
+**本轮未修改任何生产代码**；构建 `0 Error / 0 Warning`、测试 `39 passed, 0 failed`。
+
+---
+
+## 修订记录 F：P0 冻结与清障（零风险，行为不变）
+
+依据 [docs/DESIGN_REVIEW_2026-11-29.md](docs/DESIGN_REVIEW_2026-11-29.md) 的 P0，
+**只做删除与等价替换，不改任何玩法逻辑**。
+
+### 改动
+
+1. **删除 7 个文件（约 1617 行，全库核实 0 外部调用）**：
+   `Framework/MedicalFramework.cs`(640) / `MedicalContentStore.cs`(247) /
+   `MedicalDebugHotkeys.cs`(47) / `MedicalInjectionBridge.cs`(663) /
+   `MedicalCompat.cs`(22) / `HoverDescriptionHelper.cs`(18) /
+   `Integration/OrganFunctionSaveProvider.cs`(20)。
+   - `MedicalInjectionBridge.cs` 里唯一看起来像活代码的 `MedicalSpawnHooks`，
+     经核实其字段与 `WorldGeneration.Start` patch **全库无读取方**（只设置一个没人读的 bool），
+     故整文件可删，不需要按评估报告的保守建议先迁移。
+   - **`MedicalGrantRequest` 是活类型**（约 88 处引用），定义在已删的 `MedicalFramework.cs` 里，
+     按 P0 原则迁到独立的 `Framework/MedicalGrantRequest.cs`，避免误删活代码。
+2. **删 32 处空调用**：`HoverDescriptionHelper.StripEffectsWhenNotExpanded` 方法体为空，
+   各 Hover Postfix 里删一行，保留 `__result.Item1 = ...` 的真实逻辑。
+3. **删空门面 / 空壳**：`ItemI18nRegistry` 两个空 `Register` + 无调用的 `CaptureItemInfo`、
+   `MedAudioCache.CachedCount` / `BeginPreload`（`Get` 保留，转发官方 AssetLoader）、
+   `KrokMpHelper.ForceAuthoritativeUse`（可绕过权威守卫且全库无赋值）、
+   `EffectSyncNetwork` 8 个 no-op（保留 `FindBodyByPid` / `GetLocalPlayerPidPublic`）、
+   `MedicalAuthorityService` 的 `TunnelViews` / `SetTunnel` / `ClearTunnel` / `Ready` /
+   每帧 `Tick`（原来每帧 `new List<Body>` 清理死字典）。
+4. **等价替换**：`ObdolbosItemSystem` 的 `CoroutineRunner.Run` → `CUCoreUtils.StartCoroutine`、
+   `HasLocalBrainAuthority` → `MedicalExecution.IsAuthority`、删两个空调用；
+   `KrokMpHelper.ShouldApplyUseEffect` 直调 `MedicalExecution`。
+5. **部署可观测性**：`MedicalDiagnostics.ReportStartup` 新增 DLL 的 SHA256 前 4 字节指纹与
+   UTC 编译时间（`assembly : CUTarkovMedicalMod.dll sha256:xxxxxxxx built=...`）。
+   两端日志直接比对这一行即可确认是否同一份 DLL，不再靠「93 vs 95 installed」间接推断。
+6. **测试库升级为结构性断言**：新增 5 条 P0 规则（死文件不存在、活类型保留、
+   空符号全库为 0、每帧 tick 移除、DLL 指纹存在），共 **44 条**。
+   这是从「防某个 bug 回归」转向「防设计退化」的第一步。
+
+### 验收
+
+`dotnet build -c Release -t:Rebuild` → `0 Error(s) / 0 Warning(s)`；
+`dotnet run --project tests/...` → `44 passed, 0 failed`；
+diff 审查：`49 files changed, +88 / -1766`，32 个 ItemSystem 各只删 1 行，无编码/换行异常。
+`PatchAllIsolated`、`ClientAuthoritative=false`、`ver=3` 与旧档策略均未改动。
+
+### 仍需实机确认
+
+P0 是纯删除，理论上行为不变，但请在新 DLL 部署后确认：
+物品发放/世界掉落正常（`MedicalGrantRequest` 迁移）、针剂音效正常（`MedAudioCache.Get`）、
+Obdolbos 脑损伤后续日志正常、启动报告出现 `assembly : ... sha256:...`。
+**P1（状态收敛）未开始**，需要这份新 DLL 的双端日志作为基线。

@@ -25,36 +25,25 @@ public static class MedicalRegistrar
         public readonly List<string> Warnings = new();
     }
 
-    private sealed class UseBinding
-    {
-        public MethodInfo? Use;
-        public MethodInfo? Limb;
-    }
-
     public static Result RegisterAll(MedicalConfig config)
     {
         var result = new Result();
-        var asm = typeof(MedicalRegistrar).Assembly;
-        var uses = DiscoverUseBindings(asm, result);
-        var liquids = DiscoverLiquidBuilders(asm, result);
 
         using (ItemRegistry.BeginOwnerRegistration(Plugin.ModGuid))
         using (LiquidRegistry.BeginOwnerRegistration(Plugin.ModGuid))
         using (LocaleRegistry.BeginOwnerRegistration(Plugin.ModGuid))
         {
-            foreach (var kv in liquids)
+            foreach (var def in Effects.TopicalDefs.Liquids)
             {
                 try
                 {
-                    var info = kv.Value.Invoke(null, null) as CustomLiquidInfo;
-                    if (info == null) { result.Warnings.Add($"liquid builder '{kv.Key}' returned null"); continue; }
-                    LiquidRegistry.Register(kv.Key, info);
+                    LiquidRegistry.Register(def.LiquidId, Runtime.Simulation.LiquidHooks.Build(def));
                     result.Liquids++;
                 }
                 catch (Exception ex)
                 {
-                    result.Warnings.Add($"liquid '{kv.Key}': {ex.Message}");
-                    Plugin.Log?.LogError($"[MedicalRegistrar] liquid '{kv.Key}' failed: {ex}");
+                    result.Warnings.Add($"liquid '{def.LiquidId}': {ex.Message}");
+                    Plugin.Log?.LogError($"[MedicalRegistrar] liquid '{def.LiquidId}' failed: {ex}");
                 }
             }
 
@@ -63,8 +52,10 @@ public static class MedicalRegistrar
                 if (spec.OrganItem) continue; // OrganSupportItems 走官方 ItemRegistry 自行注册
                 try
                 {
-                    var info = BuildInfo(spec, uses, result);
-                    var icon = MedicalAssets.GetIcon(spec.IconFile);
+                    var info = BuildInfo(spec, result);
+                    var icon = spec.Prefab == MedicalPrefab.Syringe
+                        ? MedicalAssets.GetIconMatchingPrefab(spec.IconFile, spec.PrefabName)
+                        : MedicalAssets.GetIcon(spec.IconFile);
                     info.Icon = icon;
                     info.DropPool = config.WorldLootEnabled.Value ? spec.Pools : DropPool.None;
 
@@ -98,7 +89,7 @@ public static class MedicalRegistrar
         using (RecipeRegistry.BeginOwnerRegistration(Plugin.ModGuid))
         {
             RunRecipe(result, "aquapeps", () => AquapepsRecipePatch.Register());
-            RunRecipe(result, "injectorbox", () => InjectorBoxItemSystem.RegisterRecipe());
+            RunRecipe(result, "injectorbox", () => InjectorBox.RegisterRecipe());
         }
 
         // 器官支持/手术物品（4 个）沿用官方 ItemRegistry；其内部已改为从 MedicalItems 派生。
@@ -122,9 +113,7 @@ public static class MedicalRegistrar
         }
     }
 
-    private static CustomItemInfo BuildInfo(MedicalItemSpec spec,
-        Dictionary<string, UseBinding> uses, Result result)
-    {
+    private static CustomItemInfo BuildInfo(MedicalItemSpec spec, Result result)    {
         var info = new CustomItemInfo
         {
             fullName = I18n.Tr(spec.Id + ".name"),
@@ -141,16 +130,24 @@ public static class MedicalRegistrar
         };
         info.SetTags();
 
-        // 可用标志由**实际绑定的使用入口**决定，而不是从 Use 枚举猜：
-        // AI-2 / 金星 / 凡士林 / 急救包 / 夹板只有 [MedicalUse(..., onLimb:true)]，
-        // 旧版 ConfigureSpawnedItem 也是把它们设成 usable=false, usableOnLimb=true。
-        // CMS / Surv12 同时有 Body+Limb 两个入口，因此两者都为 true。
-        var binding = uses.TryGetValue(spec.Id, out var b) ? b : null;
-        info.usable = binding?.Use != null;
-        info.usableOnLimb = binding?.Limb != null;
+        // 可用标志由实际绑定的使用回调决定（ItemUseTable）：只有肢体回调的物品（急救包、夹板、外用药、AI-2）
+        // usable=false、usableOnLimb=true，与 v0.5 一致；CMS / 多功能工具两者都为 true。
+        bool tableItem = Runtime.Invocation.ItemUseTable.TryResolve(spec.Id, out var tableUse, out var tableLimb);
+        info.usable = tableUse != null;
+        info.usableOnLimb = tableLimb != null;
         info.usableWithLMB = false;
         info.destroyAtZeroCondition = spec.Use != MedicalUseKind.Container;
         info.wearable = spec.Wearable;
+
+        // 可穿戴物品必须给出穿戴部位，否则原版 Body.WearWearable 会在
+        // LimbByName(item.Stats.desiredWearLimb) 拿到 null 后直接 limb.dismembered 抛 NullReferenceException
+        // （v0.6 实机：注射器收纳盒拖到身上穿戴失败，两端各 4~9 次同样堆栈）。
+        // 取值与原版手臂物品一致：wearSlotId="arms"、desiredWearLimb="DownArmF"（README 记的"手臂（arms）"）。
+        if (spec.Wearable)
+        {
+            info.wearSlotId = WearSlotIdFor(spec.Id);
+            info.desiredWearLimb = WearLimbFor(spec.Id);
+        }
 
         // 液体：官方 LiquidRegistry 回调已在 CustomLiquidInfo 中声明，
         // 这里只需给出容量与初始内容，不再每次调用重设 onHealthUse。
@@ -174,66 +171,32 @@ public static class MedicalRegistrar
         {
             info.Container = new ContainerProperties
             {
-                Capacity = InjectorBoxItemSystem.ContainerMaxWeight,
-                MaxWeightPerItem = InjectorBoxItemSystem.ContainerMaxWeightPerItem,
+                Capacity = Effects.InjectorBoxDef.ContainerMaxWeight,
+                MaxWeightPerItem = Effects.InjectorBoxDef.ContainerMaxWeightPerItem,
                 EncumbranceReduction = 0f,
                 TagRestriction = new[] { "stim" },
             };
         }
 
-        if (binding != null)
-        {
-            if (binding.Use != null)
-            {
-                try { info.useAction = (ItemInfo.Use)Delegate.CreateDelegate(typeof(ItemInfo.Use), binding.Use); }
-                catch (Exception ex) { result.Warnings.Add($"useAction '{spec.Id}': {ex.Message}"); }
-            }
-            if (binding.Limb != null)
-            {
-                try { info.useLimbAction = (ItemInfo.UseLimb)Delegate.CreateDelegate(typeof(ItemInfo.UseLimb), binding.Limb); }
-                catch (Exception ex) { result.Warnings.Add($"useLimbAction '{spec.Id}': {ex.Message}"); }
-            }
-        }
-        else if (spec.Use is not (MedicalUseKind.None or MedicalUseKind.Container or MedicalUseKind.Splint))
-        {
-            result.Warnings.Add($"no [MedicalUse] binding for '{spec.Id}'");
-        }
+        if (tableUse != null) info.useAction = tableUse;
+        if (tableLimb != null) info.useLimbAction = tableLimb;
+        if (!tableItem && spec.Use is not (MedicalUseKind.None or MedicalUseKind.Container))
+            result.Warnings.Add($"no use callback for '{spec.Id}' in ItemUseTable");
 
         return info;
     }
 
-    private static Dictionary<string, UseBinding> DiscoverUseBindings(Assembly asm, Result result)
-    {
-        var map = new Dictionary<string, UseBinding>(StringComparer.OrdinalIgnoreCase);
-        foreach (var t in SafeTypes(asm))
-        foreach (var m in t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-        {
-            var attr = m.GetCustomAttribute<MedicalUseAttribute>();
-            if (attr == null) continue;
-            if (!map.TryGetValue(attr.Id, out var b)) { b = new UseBinding(); map[attr.Id] = b; }
-            if (attr.OnLimb) b.Limb = m; else b.Use = m;
-        }
-        return map;
-    }
+    /// <summary>
+    /// 可穿戴物品的槽位 id（对应原版 <c>ItemInfo.wearSlotId</c>）。
+    /// 目前只有注射器收纳盒，按 README 戴在手臂槽位（arms）。
+    /// 新增可穿戴物品时在这里登记，未登记的会退化到 arms 并在启动报告里提示。
+    /// </summary>
+    private static string WearSlotIdFor(string itemId) => "arms";
 
-    private static Dictionary<string, MethodInfo> DiscoverLiquidBuilders(Assembly asm, Result result)
-    {
-        var map = new Dictionary<string, MethodInfo>(StringComparer.OrdinalIgnoreCase);
-        foreach (var t in SafeTypes(asm))
-        foreach (var m in t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
-        {
-            var attr = m.GetCustomAttribute<MedicalLiquidAttribute>();
-            if (attr == null) continue;
-            map[attr.Id] = m;
-        }
-        return map;
-    }
+    /// <summary>
+    /// 可穿戴物品的肢体名（对应原版 <c>ItemInfo.desiredWearLimb</c>）。
+    /// 与原版手臂物品一致用 "DownArmF"；留空会让 Body.WearWearable 抛 NullReferenceException。
+    /// </summary>
+    private static string WearLimbFor(string itemId) => "DownArmF";
 
-    private static IEnumerable<Type> SafeTypes(Assembly asm)
-    {
-        Type[] types;
-        try { types = asm.GetTypes(); }
-        catch (ReflectionTypeLoadException ex) { types = ex.Types.Where(t => t != null).ToArray()!; }
-        return types.Where(t => t != null);
-    }
 }

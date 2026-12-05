@@ -39,10 +39,19 @@ internal static class OrganSupportItems
             rec = new Recognition(spec.Recognition),
         };
         info.SetTags();
-        info.usable = !surgery;
+        // v0.5.1：Together 5.5.5 的 Server_RequestUseItem 校验
+        // (Stats.usable || Stats.wearable)。手术药若 usable=false，客机使用会被
+        // 服务器直接 SERVER DENY（双端日志 L7340/L7345: res: renal_surgery），
+        // 并连带造成物品状态不同步。手术药仍只是 CMS 手术菜单的材料：
+        // 给一个只记录日志的空 useAction，让请求能通过网络校验但不产生效果。
+        info.usable = true;
         info.usableOnLimb = false;
         info.usableWithLMB = false;
-        info.useAction = surgery ? null : Use;
+        if (surgery)
+            info.useAction = (Body b, Item i) =>
+                Plugin.Log.LogInfo($"[OrganSupport] '{i.id}' is a surgery-menu material; open the CMS menu first.");
+        else
+            info.useAction = Use;
 
         Sprite? icon = surgery ? (id == LiverSurgeryId ? OrganPanelIcons.Liver : OrganPanelIcons.Kidney) : null;
         if (icon == null)
@@ -63,7 +72,7 @@ internal static class OrganSupportItems
 
     private static void Use(Body body, Item item)
     {
-        if (body == null || item == null || item.condition <= 0f || !MedicalAuthorityService.IsAuthority ||
+        if (body == null || item == null || item.condition <= 0f || !Core.MedicalExecution.IsAuthority ||
             !KrokMpHelper.ShouldApplyUseEffect(body, item)) return;
 
         // 手术包不再支持直接使用：衰竭修复只能走 CMS 手术小游戏。

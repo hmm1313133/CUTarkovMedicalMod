@@ -16,12 +16,28 @@ internal static class LimbSurgery
     internal static bool CanFracture(Limb limb) => limb != null && (limb.broken || limb.dislocated);
     internal static bool CanShrapnel(Limb limb) => limb.shrapnel > 0;
 
-    /// <summary>止血：清空该肢体出血，少量疼痛。返回是否真的执行了。</summary>
+    /// <summary>止血时创口消毒的秒数（与手术小游戏主机分支原本的 300 秒一致）。</summary>
+    internal const float BleedDisinfectSeconds = 300f;
+
+    /// <summary>
+    /// 止血：清空该肢体出血，少量疼痛，并消毒。
+    ///
+    /// v0.6（第二轮）：消毒原先只在 <c>OrganRepairMinigame.ApplyProcedure</c> 的主机本地分支，
+    /// 客机走 <see cref="LimbProcedureSync"/> 时主机 handler 调用的就是本方法，于是联机止血后从不消毒。
+    /// 第一轮把消毒并入这里后仍然不生效：客机缝合阶段逐针提交 <c>bleedCap</c>，
+    /// 主机执行 <c>bleedAmount = Min(当前, cap)</c>，缝完最后一针时主机出血已归零，
+    /// 随后止血请求在 <see cref="CanStopBleed"/>（要求 bleedAmount &gt; 0.05）处直接 return false，
+    /// 消毒与疼痛都被跳过（实机日志：6 次 <c>[LimbProc] op=bleed ok=False</c>）。
+    ///
+    /// 因此消毒改为独立于出血量：只要确认做了止血处置就消毒。
+    /// 手术菜单的 <c>CanStopBleed</c> 入口检查保持不变（没有出血时菜单本来就不该让玩家点）。
+    /// </summary>
     internal static bool StopBleed(Limb limb)
     {
-        if (!CanStopBleed(limb)) return false;
+        if (limb == null) return false;
         limb.bleedAmount = 0f;
         limb.pain += 6f;
+        Runtime.Simulation.FieldWrites.SetDisinfect(limb, BleedDisinfectSeconds);
         return true;
     }
 
@@ -128,7 +144,7 @@ internal static class LimbProcedureSync
 
             var body = string.IsNullOrEmpty(pid)
                 ? null
-                : EffectSyncNetwork.FindBodyByPid(pid!);
+                : Runtime.Compat.TogetherCompat.BodyOf(pid!);
             if (body == null || body.limbs == null || limbIndex >= body.limbs.Length) return new JObject();
 
             var limb = body.limbs[limbIndex];
@@ -150,20 +166,7 @@ internal static class LimbProcedureSync
         return new JObject();
     }
 
-    private static string? PidOf(Body body)
-    {
-        try
-        {
-            var dict = EffectBackup.GetBodyToPlayerDict();
-            if (dict.TryGetValue(body, out var player) && player != null)
-                return EffectBackup.InvokeGetPersistentId(player);
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[LimbProc] pid lookup failed: {ex.Message}");
-        }
-        return null;
-    }
+    private static string? PidOf(Body body) => Runtime.Compat.TogetherCompat.PidOf(body);
 
     private static void ApplyLocal(Limb limb, string op, bool isCms)
     {

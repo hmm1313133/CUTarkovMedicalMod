@@ -264,43 +264,6 @@ public static class SkillEffectHelper
         };
     }
 
-    /// <summary>
-    /// 向身体注入兴奋剂震颤（miscShakeIntensity）。
-    /// 这是游戏原生兴奋剂（Liquids.HighGradeStimulantStep 等）使用的同一字段，
-    /// 在 HandleVisuals 中以 Mathf.Clamp01(miscShakeIntensity) * 0.05 叠加到视觉抖动。
-    /// 值越大震颤越剧烈，每帧由 MoveTowards 衰减回 0。
-    /// </summary>
-    public static void AddStimulantTremor(Body? body, float intensity)
-    {
-        if (body == null || intensity <= 0f) return;
-        // 多人模式下只对本地玩家操作屏幕震动
-        if (!MedicalAuthorityService.IsAuthority && body != PlayerCamera.main?.body) return;
-        try
-        {
-            body.miscShakeIntensity += intensity;
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[SkillEffectHelper] AddStimulantTremor(intensity={intensity}) failed: {ex.Message}");
-        }
-    }
-
-    /// <summary>
-    /// 维持兴奋剂震颤强度（每帧调用，防止自然衰减过快消除震颤）。
-    /// </summary>
-    public static void MaintainStimulantTremor(Body? body, float targetIntensity)
-    {
-        if (body == null || targetIntensity <= 0f) return;
-        // 多人模式下只对本地玩家操作屏幕震动
-        if (!MedicalAuthorityService.IsAuthority && body != PlayerCamera.main?.body) return;
-        try
-        {
-            if (body.miscShakeIntensity < targetIntensity)
-                body.miscShakeIntensity = targetIntensity;
-        }
-        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
-    }
-
     // ===== 管视效应 (Tunnel Vision) =====
     // 使用 Screen Space - Overlay Canvas + 程序化径向渐变纹理实现暗角效果：
     // 视野中央透明，边缘逐渐变黑，模拟"透过管子看东西"的视野受限。
@@ -335,11 +298,9 @@ public static class SkillEffectHelper
     /// </summary>
     public static void SetTunnelVision(Body? body, float min, float max)
     {
-        if (body != null && body != PlayerCamera.main?.body)
-        {
-            if (MedicalAuthorityService.IsAuthority) MedicalAuthorityService.SetTunnel(body, min, max);
-            return;
-        }
+        // P0：跨体分支原先把参数写进 MedicalAuthorityService.TunnelViews（只写不读的死字典），
+        // 删除后行为等价。真正的跨体管视状态由 P1 的 MedicalBodyState 接管。
+        if (body != null && body != PlayerCamera.main?.body) return;
 
         var overlay = TunnelVisionOverlay.Instance;
         if (overlay == null)
@@ -366,11 +327,7 @@ public static class SkillEffectHelper
     /// </summary>
     public static void ClearTunnelVision(Body? body)
     {
-        if (body != null && body != PlayerCamera.main?.body)
-        {
-            if (MedicalAuthorityService.IsAuthority) MedicalAuthorityService.ClearTunnel(body);
-            return;
-        }
+        if (body != null && body != PlayerCamera.main?.body) return;
 
         var overlay = TunnelVisionOverlay.Instance;
         if (overlay == null || !overlay.Active) return;

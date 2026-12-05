@@ -50,6 +50,9 @@ internal sealed class SourceIndex
         return text;
     }
 
+    /// <summary>结构性断言用：确认某个文件确实不存在（P0 死代码清障）。</summary>
+    public bool Exists(string relativePath) => _files.ContainsKey(relativePath);
+
     /// <summary>去掉 // 行注释，避免静态规则被文档注释里的历史说明误伤。</summary>
     public static string CodeOnly(string content) =>
         Regex.Replace(content, @"//[^\r\n]*", "");

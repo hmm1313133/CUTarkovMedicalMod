@@ -1,4 +1,5 @@
 using System;
+using CUTarkovMedicalMod.Core.Effects;
 using HarmonyLib;
 using TMPro;
 using UnityEngine;
@@ -29,7 +30,9 @@ internal static class OrganMedicalPanel
         if (__instance == null || __instance.body == null) return;
         if (__instance.sickText == null || __instance.weightText == null) return;
 
-        var state = OrganFunctionState.Get(__instance.body);
+        // v0.6：读复制来的只读状态。打开队友的健康面板时显示的是队友的肝肾（v0.5 客户端恒显示默认 100/0）。
+        // 复制尚未到达时按默认值显示。
+        var state = OrganFunctionState.Read(__instance.body) ?? new OrganData();
         EnsureViews(__instance);
         LogLayoutOnce(__instance);
 
@@ -45,7 +48,7 @@ internal static class OrganMedicalPanel
     }
 
     private static void UpdateRow(TextMeshProUGUI? label, TextMeshProUGUI? source, float columnX,
-        OrganFunctionState state, bool liver, Color normalColor, Color critColor)
+        OrganData state, bool liver, Color normalColor, Color critColor)
     {
         if (label == null || source == null) return;
 
@@ -155,7 +158,7 @@ internal static class OrganMedicalPanel
         rect.position = new Vector3(worldX, worldY, rect.position.z);
     }
 
-    private static void SetTip(GameObject? hit, OrganFunctionState state, bool liver)
+    private static void SetTip(GameObject? hit, OrganData state, bool liver)
     {
         if (hit == null) return;
         var tip = hit.GetComponent<UITooltip>();

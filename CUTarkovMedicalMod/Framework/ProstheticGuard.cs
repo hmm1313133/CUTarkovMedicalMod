@@ -18,15 +18,15 @@ public static class ProstheticGuardPatch
 {
     private static readonly HashSet<string> HealingItems = new(StringComparer.OrdinalIgnoreCase)
     {
-        GrizzlyKitItemSystem.ItemKey,
-        IfakKitItemSystem.ItemKey,
-        SalewaKitItemSystem.ItemKey,
-        AfakKitItemSystem.ItemKey,
-        CmsKitItemSystem.ItemKey,
-        MultiToolItemSystem.ItemKey,
-        AluSplintItemSystem.ItemKey,
-        TigzresqItemSystem.ItemKey,
-        AI2ItemSystem.ItemKey,
+        "grizzlykit",
+        "ifak",
+        "salewa",
+        "afak",
+        "cms",
+        "multitool",
+        "alusplint",
+        "tigzresq",
+        "ai2",
     };
 
     [HarmonyPrefix]

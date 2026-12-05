@@ -49,24 +49,28 @@ internal static class ProsthesisInstallBridge
 
     private static void Begin(Limb limb, Item item, string id)
     {
-        if (!TryFindTarget(limb, out var target)) return;
-
-        // v0.5.1：统一 host-authoritative。旧版用 IsLocalHealer() 反射 Together 私有
-        // 字段判断「谁在操刀」，Together 5.5.5 下客户端恒为 False，导致木质假肢
-        // 不发请求、钢/PEO 小游戏根本不启动。现在菜单在调用端打开，结算统一由
-        // MedicalSync 交给主机；非权威端绝不直接 AttachProsthetic。
-        bool clientSide = !MedicalExecution.IsAuthority;
+        // v0.6：按回调角色分派。Together 下「A 给 B 装假肢」会在 A 的客户端（预测）和主机
+        // （ForceApplyWoundItem，权威）各触发一次 useLimbAction：
+        // - 木质假肢没有小游戏，由能改数值的一端（单机 / 主机）直接安装，客户端什么都不做；
+        //   v0.5 客户端还会再发一次安装请求，主机会重复安装。
+        // - 钢制 / PEO 的小游戏只在施救者本机打开，完成后由小游戏把结果交给主机；
+        //   主机为客户端执行时不开界面、不弹提示。
+        var role = Runtime.Invocation.MedicalInvocation.Resolve();
+        bool healerLocal = Runtime.Invocation.MedicalInvocation.HealerIsLocalForLimbUse(role);
+        bool simulate = Runtime.Invocation.MedicalInvocation.AppliesSimulation(role);
+        Plugin.Log?.LogInfo($"[ProsthesisInstall] {id} role={role} healerLocal={healerLocal}");
 
         if (id == WoodId)
         {
-            if (clientSide)
-                ProsthesisInstallSync.RequestInstall(limb, WoodId);
-            else
-                target.AttachProsthetic(Item.PegLimbInfo());
+            if (!simulate) return;
+            if (!TryFindTarget(limb, healerLocal, out var woodTarget)) return;
+            woodTarget.AttachProsthetic(Item.PegLimbInfo());
             UnityEngine.Object.Destroy(item.gameObject);
             return;
         }
 
+        if (!healerLocal) return;
+        if (!TryFindTarget(limb, alert: true, out var target)) return;
         if (MinigameBase.main == null) return;
         if (MinigameBase.main.currentMinigame != null) return;
 
@@ -81,12 +85,12 @@ internal static class ProsthesisInstallBridge
         }
     }
 
-    private static bool TryFindTarget(Limb limb, out Limb target)
+    private static bool TryFindTarget(Limb limb, bool alert, out Limb target)
     {
         target = null!;
         if (!limb.isAbdomen && !limb.isVital)
         {
-            PlayerCamera.main.DoAlert(Locale.GetOther("alertprosthesisbody"));
+            if (alert) PlayerCamera.main.DoAlert(Locale.GetOther("alertprosthesisbody"));
             return false;
         }
 
@@ -99,15 +103,9 @@ internal static class ProsthesisInstallBridge
             }
         }
 
-        PlayerCamera.main.DoAlert(Locale.GetOther(limb.isVital ? "alertprosthesisarm" : "alertprosthesisleg"));
+        if (alert) PlayerCamera.main.DoAlert(Locale.GetOther(limb.isVital ? "alertprosthesisarm" : "alertprosthesisleg"));
         return false;
     }
-
-    /// <summary>联机是否运行：改用 CUCoreLib 官方 MultiplayerApi，不再反射 Together.Net 私有状态。</summary>
-    internal static bool IsMultiplayerRunning() => MedicalExecution.IsRunning;
-
-    /// <summary>是否服务器：与 MedicalExecution.IsAuthority 共用同一个权威源。</summary>
-    internal static bool IsMultiplayerServer() => MultiplayerApi.IsServer;
 
     internal static Limb.ProstheticInfo BuildInfo(string id)
     {

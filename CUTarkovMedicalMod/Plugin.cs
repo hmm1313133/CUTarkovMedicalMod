@@ -16,7 +16,7 @@ public sealed class Plugin : BaseUnityPlugin
 {
     public const string ModGuid = "com.yourname.cu.tarkovmedicalmod";
     public const string ModName = "Casualties: Unknown - Tarkov-Style Medical Mod";
-    public const string ModVersion = "0.5.0";
+    public const string ModVersion = "0.6.0";
 
     internal static ManualLogSource Log = null!;
     internal static Plugin Instance = null!;
@@ -46,11 +46,16 @@ public sealed class Plugin : BaseUnityPlugin
         MedicalRegistrar.Result? registration = null;
         Run("registration", () => registration = MedicalRegistrar.RegisterAll(Settings));
 
-        Run("effect self-check", () => MedicalEffects.SelfCheck());
         Run("consistency checks", () => MedicalDiagnostics.Validate());
+
+        // v0.6：Together 反射解析必须在打补丁前完成（部分补丁的 TargetMethod 依赖它）。
+        Run("together compat", () => Runtime.Compat.TogetherCompat.Initialize());
 
         var harmony = new Harmony(ModGuid);
         PatchAllIsolated(harmony);
+
+        Run("effect presenter", () => Runtime.Presentation.EffectPresenter.Register());
+        Run("state replicator", () => Runtime.Replication.StateReplicator.Install(gameObject));
 
         Run("sync handlers", () =>
         {
@@ -59,8 +64,8 @@ public sealed class Plugin : BaseUnityPlugin
             OrganRepairSync.Install();
             ProsthesisInstallSync.Install();
             LimbProcedureSync.Install();
+            SurgerySideEffectSync.Install();
         });
-        Run("multiplayer sync", () => MedicalAuthorityService.Install());
         Run("nightmare system", () =>
         {
             gameObject.AddComponent<NightmareSystem>();
@@ -81,8 +86,8 @@ public sealed class Plugin : BaseUnityPlugin
 
     private void Update()
     {
-        Run("authority tick", () => MedicalAuthorityService.Tick());
         Run("nightmare settings", () => NightmareSettings.Tick());
+        Run("effect presenter tick", () => Runtime.Presentation.EffectPresenter.Tick());
         _updateNotifier?.Tick();
     }
 
