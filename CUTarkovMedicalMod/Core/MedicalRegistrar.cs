@@ -113,8 +113,7 @@ public static class MedicalRegistrar
         }
     }
 
-    private static CustomItemInfo BuildInfo(MedicalItemSpec spec, Result result)
-    {
+    private static CustomItemInfo BuildInfo(MedicalItemSpec spec, Result result)    {
         var info = new CustomItemInfo
         {
             fullName = I18n.Tr(spec.Id + ".name"),
@@ -139,6 +138,16 @@ public static class MedicalRegistrar
         info.usableWithLMB = false;
         info.destroyAtZeroCondition = spec.Use != MedicalUseKind.Container;
         info.wearable = spec.Wearable;
+
+        // 可穿戴物品必须给出穿戴部位，否则原版 Body.WearWearable 会在
+        // LimbByName(item.Stats.desiredWearLimb) 拿到 null 后直接 limb.dismembered 抛 NullReferenceException
+        // （v0.6 实机：注射器收纳盒拖到身上穿戴失败，两端各 4~9 次同样堆栈）。
+        // 取值与原版手臂物品一致：wearSlotId="arms"、desiredWearLimb="DownArmF"（README 记的"手臂（arms）"）。
+        if (spec.Wearable)
+        {
+            info.wearSlotId = WearSlotIdFor(spec.Id);
+            info.desiredWearLimb = WearLimbFor(spec.Id);
+        }
 
         // 液体：官方 LiquidRegistry 回调已在 CustomLiquidInfo 中声明，
         // 这里只需给出容量与初始内容，不再每次调用重设 onHealthUse。
@@ -176,5 +185,18 @@ public static class MedicalRegistrar
 
         return info;
     }
+
+    /// <summary>
+    /// 可穿戴物品的槽位 id（对应原版 <c>ItemInfo.wearSlotId</c>）。
+    /// 目前只有注射器收纳盒，按 README 戴在手臂槽位（arms）。
+    /// 新增可穿戴物品时在这里登记，未登记的会退化到 arms 并在启动报告里提示。
+    /// </summary>
+    private static string WearSlotIdFor(string itemId) => "arms";
+
+    /// <summary>
+    /// 可穿戴物品的肢体名（对应原版 <c>ItemInfo.desiredWearLimb</c>）。
+    /// 与原版手臂物品一致用 "DownArmF"；留空会让 Body.WearWearable 抛 NullReferenceException。
+    /// </summary>
+    private static string WearLimbFor(string itemId) => "DownArmF";
 
 }

@@ -503,10 +503,10 @@ internal sealed class OrganRepairMinigame : Minigame
                     _cutProgress = target;                 // 完全跟手，没有限速
                     // 按推进量收费：划得越快，每推进 1% 的疼痛/出血代价越高
                     float k = 1f + rush * 7f;
-                    _limb.pain += dp * 15f * k;                 // 慢划很轻
-                    _limb.bleedAmount += dp * 2.5f * k;
-                    // 皮肤按进度扣：一刀划满扣 20
-                    _limb.skinHealth = Mathf.Max(0f, _limb.skinHealth - dp * 20f * k);
+                    SurgerySideEffectSync.AddLimbDelta(_limb,
+                        dp * 15f * k,          // 慢划很轻
+                        dp * 2.5f * k,
+                        dp * 20f * k);         // 皮肤按进度扣：一刀划满扣 20
                     // 划得越快，失败进度涨得越多
                     _cutMisstep = Mathf.Min(1f, _cutMisstep + dp * rush * 0.25f);
                     if (_cutMisstep >= 1f)
@@ -528,7 +528,7 @@ internal sealed class OrganRepairMinigame : Minigame
                 while (_straySkinTimer >= 0.2f)
                 {
                     _straySkinTimer -= 0.2f;
-                    _limb.skinHealth = Mathf.Max(0f, _limb.skinHealth - 1f);
+                    SurgerySideEffectSync.AddLimbDelta(_limb, 0f, 0f, 1f);
                 }
                 // 还没真正下刀（进度为 0）时不涨失误条，避免刚进界面就 1/4
                 if (_cutProgress > 0.02f)
@@ -540,8 +540,7 @@ internal sealed class OrganRepairMinigame : Minigame
                 {
                     _strayCooldown = 0.22f;
                     SpawnStrayCut(hand);
-                    _limb.bleedAmount += 2.5f;
-                    _limb.skinHealth = Mathf.Max(0f, _limb.skinHealth - 1.5f);
+                    SurgerySideEffectSync.AddLimbDelta(_limb, 0f, 2.5f, 1.5f);
                 }
                 if (_cutMisstep >= 1f)
                 {
@@ -815,7 +814,9 @@ internal sealed class OrganRepairMinigame : Minigame
         {
             if (done) return;
             injected = Mathf.Clamp01(injected + amount);
-            if (medicine != null) medicine.SetCondition(Mathf.Clamp01(1f - injected));
+            // v0.6：药品耐久由主机权威持有，客机本地写会被覆盖，改为按增量同步。
+            if (medicine != null)
+                SurgerySideEffectSync.ConsumeCondition(medicine, amount, "inject-dose");
             if (injected >= 0.999f)
             {
                 done = true;
@@ -867,8 +868,8 @@ internal sealed class OrganRepairMinigame : Minigame
             Plugin.Log.LogWarning($"[OrganRepair] injection incomplete ({injected:0.00}); surgery cancelled.");
             var body2 = PlayerCamera.main?.body ?? limb.body;
             if (body2 != null && body2.FindByIdThorough(id, out var med2) && med2 != null)
-                med2.SetCondition(0f);
-            if (limb != null) limb.pain += 5f;
+                SurgerySideEffectSync.ConsumeCondition(med2, med2.condition, "inject-abort");
+            SurgerySideEffectSync.AddLimbDelta(limb, 5f, 0f, 0f);
             PlayerCamera.main?.DoAlert(I18n.Tr("organRepair.failed.inject"), true);
             yield break;
         }
@@ -897,15 +898,11 @@ internal sealed class OrganRepairMinigame : Minigame
         if (limb == null) return;
         injected = Mathf.Clamp01(injected);
 
-        var healer = PlayerCamera.main?.body ?? limb.body;
-        string id = liver ? OrganSupportItems.LiverSurgeryId : OrganSupportItems.KidneySurgeryId;
-        if (healer != null && healer.FindByIdThorough(id, out var med) && med != null)
-            med.SetCondition(Mathf.Clamp01(1f - injected));
-
+        // 药品耐久已在 onUse 里按增量同步扣过，这里不再重复扣（v0.6）。
         if (item != null)
         {
             float dur = (isCms ? 0.5f : 0.3f) * injected;
-            item.SetCondition(Mathf.Max(0f, item.condition - dur));
+            SurgerySideEffectSync.ConsumeCondition(item, dur, "inject-tool");
         }
 
         if (injected >= 0.5f)
@@ -915,7 +912,7 @@ internal sealed class OrganRepairMinigame : Minigame
             else if (limb.body != null)
                 OrganFunctionState.Get(limb.body).Repair(liver);
         }
-        limb.pain += 10f * injected;
+        SurgerySideEffectSync.AddLimbDelta(limb, 10f * injected, 0f, 0f);
     }
 
     // ---------------------------------------------------------- Suture
@@ -964,13 +961,13 @@ internal sealed class OrganRepairMinigame : Minigame
 
         // 缝一针止一部分血：缝完最后一针就完全止住（无需等到敷纱布）
         // 同时皮肤完整度线性回升到 90
+        // v0.6：这两个字段是 HealthSynced，客机本地写会被主机快照覆盖，
+        // 改为把「目标值」交给主机，由主机在权威状态上取 Min/Max。
         if (_limb != null)
         {
             float bleedTarget = Mathf.Lerp(_sutureStartBleed, 0f, done);
-            _limb.bleedAmount = Mathf.Min(_limb.bleedAmount, bleedTarget);
-
             float skinTarget = Mathf.Lerp(_sutureStartSkin, 90f, done);
-            _limb.skinHealth = Mathf.Max(_limb.skinHealth, skinTarget);
+            SurgerySideEffectSync.ApplySutureTargets(_limb, bleedTarget, skinTarget);
         }
         // 只让表皮那圈黄色逐渐消失，创口内部不露
         var tint = new Color(1f, 1f, 1f, Mathf.Clamp01(k));
@@ -1048,9 +1045,7 @@ internal sealed class OrganRepairMinigame : Minigame
         {
             if (_sutureWrongCooldown <= 0f)
             {
-                _limb.pain += 4f;
-                _limb.bleedAmount += 1.5f;
-                _limb.skinHealth = Mathf.Max(0f, _limb.skinHealth - 0.8f);
+                SurgerySideEffectSync.AddLimbDelta(_limb, 4f, 1.5f, 0.8f);
                 _sutureWrongCooldown = 0.45f;
                 Sound.Play("prosthesisclick", Vector2.zero, true, false, null, 0.6f, 0.7f, true);
 
@@ -1297,15 +1292,12 @@ internal sealed class OrganRepairMinigame : Minigame
         if (_limb != null && _gapXs.Length > 0)
         {
             float p = (float)_stapledCount / _gapXs.Length;
-            _limb.boneHealTimer = Mathf.Lerp(_fractureStartTimer, 0f, p);
-            if (_stapledCount >= _gapXs.Length)
-            {
-                _limb.broken = false;
-                _limb.boneHealTimer = 0f;
-            }
+            bool healed = _stapledCount >= _gapXs.Length;
+            SurgerySideEffectSync.SetFractureProgress(_limb,
+                healed ? 0f : Mathf.Lerp(_fractureStartTimer, 0f, p), healed);
         }
         _stapleCooldown = 0.35f;
-        if (_limb != null) _limb.pain += 2f;
+        if (_limb != null) SurgerySideEffectSync.AddLimbDelta(_limb, 2f, 0f, 0f);
         Sound.Play("prosthesisclick", Vector2.zero, true, false, null, 1f, 1f, true);
 
         if (_stapledCount >= _gapXs.Length)
@@ -1386,7 +1378,7 @@ internal sealed class OrganRepairMinigame : Minigame
     {
         SurgeryCost.Consume(_item, SurgeryCost.BleedGauze(_isCms), "gauze");
         ApplyProcedure(LimbSurgery.OpStopBleed);
-        _limb.pain += 4f;
+        SurgerySideEffectSync.AddLimbDelta(_limb, 4f, 0f, 0f);
         if (_gauze != null)
         {
             _gauze.color = Color.white;
@@ -1404,9 +1396,9 @@ internal sealed class OrganRepairMinigame : Minigame
     {
         ApplyProcedure(LimbSurgery.OpFixFracture);
         // 和器官修复一样收尾：皮肤拉到及格线、出血清零
-        _limb.skinHealth = Mathf.Max(_limb.skinHealth, 85f);
-        _limb.bleedAmount = 0f;
-        _limb.pain += 12f;
+        SurgerySideEffectSync.RaiseSkinFloor(_limb, 85f);
+        SurgerySideEffectSync.ClearBleed(_limb);
+        SurgerySideEffectSync.AddLimbDelta(_limb, 12f, 0f, 0f);
         Alert("organRepair.fracture.done");
         if (_sutureNeedle != null) _sutureNeedle.gameObject.SetActive(false);
         Minigame.game.EndMinigame();
@@ -1424,10 +1416,11 @@ internal sealed class OrganRepairMinigame : Minigame
             return;
         }
 
+        // 止血与消毒现在都由 LimbSurgery.StopBleed 统一处理（v0.6 修复联机不消毒），
+        // 这里不再重复写，避免单机与联机行为分叉。
         if (op == LimbSurgery.OpStopBleed)
         {
-            _limb.bleedAmount = 0f;
-            _limb.SetDisinfect(300f);
+            LimbSurgery.StopBleed(_limb);
         }
         else if (op == LimbSurgery.OpFixFracture)
         {
@@ -1438,8 +1431,8 @@ internal sealed class OrganRepairMinigame : Minigame
 
     private void FinishSurgery()
     {
-        _limb.skinHealth = Mathf.Max(_limb.skinHealth, 85f);
-        _limb.bleedAmount = 0f;
+        SurgerySideEffectSync.RaiseSkinFloor(_limb, 85f);
+        SurgerySideEffectSync.ClearBleed(_limb);
         if (IsClientSide)
             OrganRepairSync.RequestFinalize(_limb, _liver);
         Alert("organRepair.done");
@@ -1465,24 +1458,30 @@ internal sealed class OrganRepairMinigame : Minigame
 
     private void ConsumeMedicine()
     {
-        // 修复药由治疗者提供，从治疗者背包消耗（多人时目标可能是他人）
+        // 修复药由治疗者提供，从治疗者背包消耗（多人时目标可能是他人）。
+        // v0.6：耐久是主机权威，客机本地 SetCondition 会被覆盖回满，改为经同步扣减。
         var healer = PlayerCamera.main?.body ?? _limb.body;
         if (healer == null) return;
         string id = _liver ? OrganSupportItems.LiverSurgeryId : OrganSupportItems.KidneySurgeryId;
-        if (healer.FindByIdThorough(id, out var med) && med != null) med.SetCondition(0f);
+        if (!healer.FindByIdThorough(id, out var med) || med == null) return;
+        SurgerySideEffectSync.ConsumeCondition(med, med.condition, "medicine");
     }
 
     private void DeductDurability(float amount)
     {
-        if (_item == null) return;
-        _item.SetCondition(Mathf.Max(0f, _item.condition - amount));
+        SurgeryCost.Consume(_item, amount, "fail");
     }
 
+    /// <summary>
+    /// 持续性副作用（每帧调用）。v0.6：这三个字段属于 FieldSync.HealthSynced，
+    /// 客机本地写会被主机快照覆盖，因此统一经 SurgerySideEffectSync 交给主机累加。
+    /// </summary>
     private void ApplyPain(float painPerSec, float bleedPerSec, float skinPerSec)
     {
-        _limb.pain += painPerSec * Time.deltaTime;
-        _limb.bleedAmount += bleedPerSec * Time.deltaTime;
-        _limb.skinHealth = Mathf.Max(0f, _limb.skinHealth - skinPerSec * Time.deltaTime);
+        SurgerySideEffectSync.AddLimbDelta(_limb,
+            painPerSec * Time.deltaTime,
+            bleedPerSec * Time.deltaTime,
+            skinPerSec * Time.deltaTime);
     }
 
     private void Fail(string key, float bleed, float pain, float skin)

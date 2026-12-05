@@ -64,6 +64,7 @@ public sealed class Plugin : BaseUnityPlugin
             OrganRepairSync.Install();
             ProsthesisInstallSync.Install();
             LimbProcedureSync.Install();
+            SurgerySideEffectSync.Install();
         });
         Run("nightmare system", () =>
         {

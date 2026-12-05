@@ -386,6 +386,40 @@ internal static class FieldWrites
     /// <summary>"disinfectionTime"：原版 SetDisinfect = Max(当前, seconds)。</summary>
     public static void SetDisinfect(Limb limb, float seconds) => limb.SetDisinfect(seconds);
 
+    // ---- 手术副作用（Framework/SurgerySideEffectSync 的主机侧写入）----
+    // 这几个字段都是 HealthSynced：只有主机写，客机经 SurgerySideEffectSync 提交增量。
+
+    /// <summary>手术副作用增量：pain += pain、bleedAmount += bleed、skinHealth -= skin。</summary>
+    public static void AddLimbSurgeryDelta(Limb limb, float pain, float bleed, float skin)
+    {
+        if (pain != 0f) limb.pain += pain;
+        if (bleed != 0f) limb.bleedAmount += bleed;
+        if (skin != 0f) limb.skinHealth = Mathf.Max(0f, limb.skinHealth - skin);
+    }
+
+    /// <summary>缝合收敛：bleedAmount = Min(当前, cap)、skinHealth = Max(当前, floor)。</summary>
+    public static void ApplySutureTargets(Limb limb, float bleedCap, float skinFloor)
+    {
+        if (bleedCap >= 0f) limb.bleedAmount = Mathf.Min(limb.bleedAmount, bleedCap);
+        if (skinFloor > 0f) limb.skinHealth = Mathf.Max(limb.skinHealth, skinFloor);
+    }
+
+    /// <summary>皮肤完整度下限（收尾用）。</summary>
+    public static void RaiseSkinFloor(Limb limb, float floor) =>
+        limb.skinHealth = Mathf.Max(limb.skinHealth, floor);
+
+    /// <summary>出血清零（收尾用）。</summary>
+    public static void ClearBleed(Limb limb) => limb.bleedAmount = 0f;
+
+    /// <summary>骨折内固定：boneHealTimer 按进度推进，healed 时解除骨折。</summary>
+    public static void SetFractureProgress(Limb limb, float healTimer, bool healed)
+    {
+        limb.boneHealTimer = healTimer;
+        if (!healed) return;
+        limb.broken = false;
+        limb.boneHealTimer = 0f;
+    }
+
     /// <summary>消耗物品耐久；snapBelow &gt; 0 时把残余的极小值归零（v0.5 双氧水，保证 destroyAtZeroCondition 触发）。</summary>
     public static void ConsumeCondition(Item item, float cost, float snapBelow = 0f)
     {

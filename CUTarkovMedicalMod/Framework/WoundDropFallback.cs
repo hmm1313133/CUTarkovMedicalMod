@@ -124,6 +124,12 @@ internal static class WoundDropFallbackPatch
             try { __instance.ApplyWoundItem(item); }
             catch (Exception ex) { Plugin.Log.LogWarning($"[WoundDrop] ApplyWoundItem failed: {ex}"); }
 
+            // 诊断（排查联机拾取不同步）：这里 return false 会跳过原版 HandleReleaseDragging，
+            // 原版的 body.DoPickupCheck / TryPerformUIActions / TryPerformWorldActions 都不执行。
+            Plugin.Log.LogInfo($"[PickupDiag] WoundDrop SKIPS vanilla release: id={item.id} " +
+                               $"inst={item.GetInstanceID()} syncId={Runtime.Compat.TogetherCompat.ItemSyncIdOf(item)} " +
+                               $"limb={limb.fullName}");
+
             // 复刻原版松开后的收尾：不返回原方法就必须自己清理，
             // 否则拖影(dragImage)会残留、背包不刷新，导致后面几次拖动点不起来
             __instance.dragItem = null;

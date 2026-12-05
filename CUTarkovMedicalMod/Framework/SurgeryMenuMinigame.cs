@@ -224,8 +224,7 @@ internal sealed class SurgeryMenuMinigame : Minigame
 
     private void ConsumeDurability(float amount)
     {
-        if (_item == null) return;
-        _item.SetCondition(Mathf.Max(0f, _item.condition - amount));
+        SurgeryCost.Consume(_item, amount, "menu");
     }
 
     private void ShowOrganChoice()

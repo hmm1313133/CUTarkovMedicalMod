@@ -1,3 +1,4 @@
+using CUTarkovMedicalMod.Core;
 using UnityEngine;
 
 namespace CUTarkovMedicalMod.Framework;
@@ -42,10 +43,19 @@ internal static class SurgeryCost
     internal static float Shrapnel(bool cms) => cms ? CmsShrapnel : SurvShrapnel;
     internal static float Dislocation(bool cms) => cms ? CmsDislocation : SurvDislocation;
 
-    /// <summary>扣一次耐久并打日志（stage 仅用于排查）。</summary>
+    /// <summary>
+    /// 扣一次耐久并打日志（stage 仅用于排查）。
+    /// 联机客机不能本地扣：主机的权威耐久会把它覆盖回满（v0.6 日志里每次都从 1 起算），
+    /// 因此客机改为经 <see cref="SurgerySideEffectSync"/> 让主机按网络 id 扣自己那份。
+    /// </summary>
     internal static void Consume(Item item, float amount, string stage)
     {
         if (item == null || amount <= 0f) return;
+        if (!MedicalExecution.IsAuthority)
+        {
+            SurgerySideEffectSync.ConsumeCondition(item, amount, stage);
+            return;
+        }
         try
         {
             float before = item.condition;
