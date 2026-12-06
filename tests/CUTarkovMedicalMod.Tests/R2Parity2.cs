@@ -58,13 +58,26 @@ internal static class R2Parity2
             Check.Close(100f, exp.Amount, 0f);
         });
 
-        runner.Add("parity xtg12: 300s 免疫 +70、清除毒液、前 120s 清除 95% 感染与 70 败血症、第 180s 20% 呕吐、60s 颤抖 60", () =>
+        runner.Add("parity xtg12: 300s 免疫 +70、毒素每秒 -0.1ppm 渐进清除（不锁 0）、前 120s 清除 95% 感染与 70 败血症、第 180s 20% 呕吐、60s 颤抖 60", () =>
         {
             var s = Get("xtg12");
             Check.Equal(2, s.Phases.Count);
             Check.Close(300f, s.FindPhase("detox")!.Duration, 0f);
             Check.Close(60f, s.FindPhase("tremor")!.Duration, 0f);
-            Check.Close(70f, s.FindPhase("detox")!.Ops.Single(o => o.Kind == OpKind.ImmunityBonus).A, 0f);
+            var detox = s.FindPhase("detox")!;
+            Check.Close(70f, detox.Ops.Single(o => o.Kind == OpKind.ImmunityBonus).A, 0f);
+            // 2026-12-06 实机反馈：毒素渐进清除，每秒 0.1 游戏单位（ppm），不再注射瞬间清零、也不再锁 0。
+            // 原版 WoundView 用 venomCurrent × 0.1 显示 ppm，所以 1 ppm = 10 代码单位，每秒扣 1 个代码单位。
+            Check.Close(10f, CUTarkovMedicalMod.Core.Effects.Xtg12Effect.VenomUnitsPerPpm, 0f, "1 ppm = 10 代码单位");
+            Check.Close(1f, CUTarkovMedicalMod.Core.Effects.Xtg12Effect.VenomClearPerSecond, 1e-6f, "0.1 ppm/s = 1 代码单位/s");
+            foreach (var field in new[] { BodyField.VenomCurrent, BodyField.VenomTotal })
+            {
+                var venom = detox.Ops.Single(o => o.Kind == OpKind.FieldTick && o.Field == field);
+                Check.Close(-1f, venom.A, 1e-6f, "每秒 -1 代码单位 = -0.1 ppm");
+                Check.Close(1f, venom.Interval, 0f, "每秒一次");
+                Check.Close(0f, venom.Min, 0f, "下限 0");
+            }
+            Check.False(s.OnApply.Any(a => a.Kind == ActionKind.AddField && a.Field == BodyField.VenomTotal), "不再注射瞬间清零");
             Check.Close(60f, s.FindPhase("tremor")!.Ops.Single(o => o.Kind == OpKind.TremorOverride).A, 0f);
             var clear = s.FindWindow("clear")!;
             Check.Close(120f, clear.Duration, 0f);

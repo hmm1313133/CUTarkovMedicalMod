@@ -452,15 +452,19 @@ public static class P22Effect
 }
 
 /// <summary>
-/// eTG-change：60 秒每秒肢体肌肉 +1（上限 100）、血容量 +0.8（只补到 100）；
+/// eTG-change：60 秒每秒肢体肌肉 +1（上限 100）、血容量每秒 +0.1L（游戏显示的升数，补到满为止）；
 /// 之后胸口疼痛 +40、力量经验 -200，再 20 秒每秒饱食 / 水分 -1。
 /// v0.5 注释写每秒 +2、胸口 +15，代码分别是 +1 和 +40。
+/// 血容量原为内部刻度 +0.8/秒（bloodScale = 1 时约 0.02L/秒），2026-12-06 改为按升给药：
+/// 角色 bloodScale 不同，同样的内部增量换算出的升数不同，固定内部增量对不同角色并不等量。
 /// </summary>
 public static class EtgCEffect
 {
     public const float DurationSeconds = 60f;
     public const float HealPerSecondPerLimb = 1f;
-    public const float BloodAdjustPerSecond = 0.8f;
+    /// <summary>每秒回升的血量（升，游戏显示单位）。</summary>
+    public const float BloodLitersPerSecond = 0.1f;
+    /// <summary>内部刻度的满值（原版每秒朝 100 再生，100 = 满）。</summary>
     public const float TargetBloodVolume = 100f;
     public const float DebuffDurationSeconds = 20f;
     public const float DebuffDrain = 1f;
@@ -480,7 +484,7 @@ public static class EtgCEffect
                 Ops =
                 {
                     OpSpec.LimbFieldTick(LimbFilter.All, BodyField.LimbMuscleHealth, HealPerSecondPerLimb, max: 100f),
-                    OpSpec.FieldTick(BodyField.BloodVolume, BloodAdjustPerSecond, max: TargetBloodVolume, soft: true),
+                    OpSpec.BloodVolumeLiters(BloodLitersPerSecond, max: TargetBloodVolume, soft: true),
                 },
             },
             new PhaseSpec

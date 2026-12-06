@@ -93,6 +93,30 @@ internal static class OrganBurdenRules
         ["obdolbos2"] = "obdolbos"
     };
 
+    /// <summary>
+    /// 液体 id → 独立规则键：液体与固体物品同名但数值不同时用。
+    /// cereal：液体（bowlofcereal 里的麦片）按每 100ml 2/1，固体 cereal 每次 0/0。
+    /// </summary>
+    private static readonly Dictionary<string, string> LiquidOverrides = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["cereal"] = "cereal_liquid",
+    };
+
+    /// <summary>
+    /// 肢体使用时自己 Drain 液体、不经过 WaterContainerItem.Inject / ApplyToLimb 的物品。
+    /// lrd / makeshiftlrd 直接 component.Drain(CalculateDrainSingleLiquid("lrdserum", 25f))，
+    /// 液体路径不会触发，负担改由物品路径按实际扣掉的毫升结算。
+    /// </summary>
+    private static readonly HashSet<string> ItemDrainItems = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "lrd",
+        "makeshiftlrd",
+    };
+
+    /// <summary>该物品的液体是否由物品路径（手动 Drain）结算，而不是液体路径。</summary>
+    internal static bool SettlesByItemDrain(string id)
+        => !string.IsNullOrEmpty(id) && ItemDrainItems.Contains(id);
+
     private const string Table = @"
 S|naloxone|5|4|100
 S|ceftriaxone|4|10|100
@@ -117,11 +141,11 @@ D|localanesthetic|2|1|2|1|100
 D|antiserum|24|8|24|8|100
 D|antivenom|6|8|24|9|100
 D|radwater|13|27|13|26|100
-D|saline|0|-10|0|-1|100
-D|ringersolution|0|-12|0|-1|100
-D|blood|0|-8|4|5|100
-D|bloodbag|0|-8|4|5|100
-D|bloodbaghuman|0|-8|4|5|100
+D|saline|0|-4|0|-1|100
+D|ringersolution|0|-5|0|-1|100
+D|blood|0|-3|4|5|100
+D|bloodbag|0|-3|4|5|100
+D|bloodbaghuman|0|-3|4|5|100
 D|redblood|21|32|5|11|100
 D|bloodsac|0|-8|4|5
 D|alienblood|15|22|5|10
@@ -147,17 +171,18 @@ S|clottingmush|12|3
 S|water|0|-1|100
 S|carbonatedwater|0|0|100
 S|sportsdrink|0|3|100
-S|milk|3|2|100
-S|powderedmilk|3|2|100
+S|milk|2|1|100
+S|powderedmilk|1.5|1|100
 S|applejuice|0|0|100
-S|orangejuice|-1|-1|100
-S|lemonade|-1|0|100
+S|orangejuice|0|0|100
+S|lemonade|0|0|100
 S|icetea|1|3|100
 S|producejuice|1|1|100
 S|refinedjuice|2|1|100
 S|soup|5|6|100
-S|cereal|2|1
-S|ketchup|1|15|100
+S|cereal|0|0
+S|cereal_liquid|2|1|100
+S|ketchup|1|8|100
 S|coffee|20|1|100
 S|soda|2|1|100
 S|energydrink|25|2|100
@@ -174,7 +199,7 @@ S|oliveoil|4|1.5|100
 S|icecream|1.5|1.5|100
 S|yogurt|1.5|1.5|100
 S|hotsauce|2.5|1.5|100
-S|chocolatemilk|40|7|100
+S|chocolatemilk|40|17|100
 S|dogfood|0|0
 S|bread|0|0
 S|banana|0|0
@@ -218,6 +243,11 @@ S|rosepod|0|0
 S|helluce|-5|0
 S|browncap|8.5|8.5
 S|venomgland|23|13
+S|spicevineleaf|2|1
+S|bulbskin|3|1
+S|heatfernsponge|3|2
+S|redfoliage|21|10
+S|funguschunk|15|10
 S|alyonka|14|0.5
 S|cookednoodles|1|1
 S|crackers|0.5|1
@@ -227,7 +257,7 @@ S|mre|3|2
 S|noodles|2|2.5
 S|peas|-0.5|-0.5
 S|slickers|23|4
-S|sugar|1.2|3.5
+S|sugar|1.2|0.1
 S|tarker|1.5|3
 S|etg_c|27|22|0|2|1260
 S|zagustin|4|14|0|1.5|900
@@ -283,14 +313,13 @@ S|pancake|2.3|1
 S|popcorn|3.3|0
 S|cookies|2.6|1.3
 S|chips|2.6|0
-S|cereal|2.6|1.3
+S|cereal_liquid|2.6|1.3
 S|hardcandy|1.3|1.3
 S|candybar|3.9|1.3
 S|chocolatebar|3|1.6
 S|nutrientbar|1.3|0
 S|alyonka|2.2|0.6
 S|slickers|5.9|5.2
-S|sugar|1.6|6.6
 S|crackers|0.6|1.3
 S|croutons|1.3|0.6
 S|noodles|2.6|3.2
@@ -394,12 +423,37 @@ S|mushpear|4.2|1.4
         return false;
     }
 
-    /// <summary>统一结算入口。amountMl 只对 UnitMl &gt; 0 的液体规则生效，也可用于 minDose 判定。</summary>
+    /// <summary>
+    /// 液体 id 解析：先查液体覆盖表（同名液体与固体物品数值不同），再走通用解析。
+    /// 容器里的液体一律用这个入口，物品 id 用 <see cref="TryResolve"/>。
+    /// </summary>
+    internal static bool TryResolveLiquid(string id, out string key, out OrganBurdenRule rule)
+    {
+        if (!string.IsNullOrEmpty(id) && LiquidOverrides.TryGetValue(id, out var mapped))
+            return TryResolve(mapped, out key, out rule);
+        return TryResolve(id, out key, out rule);
+    }
+
+    /// <summary>物品结算入口。amountMl 只对 UnitMl &gt; 0 的液体规则生效，也可用于 minDose 判定。</summary>
     internal static void Apply(Body body, string id, OrganRoute route, float amountMl = 0f)
     {
         if (body == null) return;
         if (!TryResolve(id, out var key, out _)) return;
+        Dispatch(body, key, route, amountMl);
+    }
 
+    /// <summary>
+    /// 液体结算入口（容器里实际被扣掉的那几毫升）：同名液体与固体物品数值不同时走覆盖表。
+    /// </summary>
+    internal static void ApplyLiquid(Body body, string liquidId, OrganRoute route, float amountMl)
+    {
+        if (body == null) return;
+        if (!TryResolveLiquid(liquidId, out var key, out _)) return;
+        Dispatch(body, key, route, amountMl);
+    }
+
+    private static void Dispatch(Body body, string key, OrganRoute route, float amountMl)
+    {
         // 多人：负担只在主机结算，但吃喝/用药是客户端本地执行的，
         // 把这份剂量转发给主机，否则客户端的器官负担永远是 0。
         if (!Core.MedicalExecution.IsAuthority)
@@ -428,6 +482,7 @@ S|mushpear|4.2|1.4
         float scale = rule.UnitMl > 0f ? amount / rule.UnitMl : 1f;
         float liver = rule.LiverOf(route) * scale;
         float kidney = rule.KidneyOf(route) * scale;
+        // 结算：0 负担不累积（显示层照写 0，这里不写）。
         if (liver == 0f && kidney == 0f) return;
 
         // 诊断（排查器官负担静默堆积）：记录每次结算的来源与增量。
@@ -460,11 +515,11 @@ S|mushpear|4.2|1.4
         if (info == null) return;
         // 先移除上一次写入的负担段：热重载 / 语言切换后可按当前语言重写。
         string desc = StripBlock(info.description ?? string.Empty);
-        if (!TryResolve(id, out _, out var rule)) return;
+        if (!TryResolve(id, out var key, out var rule)) return;
 
         string block = BuildBlock(rule);
         if (block.Length == 0) return;
-        if (DuneRules.TryGetValue(id, out var dune))
+        if (DuneRules.TryGetValue(key, out var dune))
             block = block.Replace("</color>",
                 I18n.TrFmt("organ.load.dune", FormatAmount(dune.LiverOral), FormatAmount(dune.KidneyOral)) + "</color>");
         // 无法识别的旧块（例如自定义颜色标记被改过）不重复追加。
@@ -494,14 +549,97 @@ S|mushpear|4.2|1.4
         }
     }
 
+    /// <summary>
+    /// 容器内每种液体的器官负担介绍（悬停描述用）。
+    /// 原版 tooltip 由 PlayerCamera.ItemHoverDescription 拼装，液体那一行只取 Locale 里的液体描述，
+    /// 不经过 ItemInfo.description，所以 DescribeAll 写进物品描述的负担段对容器里的液体无效
+    /// （实机反馈 2026-12-06：所有容器中的液体都看不到肝肾负担介绍）。
+    /// </summary>
+    internal static string DescribeLiquids(Item item)
+    {
+        // 未识别的物品原版会整段替换成「未知物品」，这里不能泄露负担信息。
+        if (item == null || item.Stats == null || !item.Stats.rec.recognizable) return string.Empty;
+        if (!item.TryGetComponent<WaterContainerItem>(out var water) || water?.stack == null) return string.Empty;
+
+        // 物品描述里已经写过负担段（DescribeAll）：液体解析到同一条规则、或数值完全等价的另一条规则时，
+        // 这里不再重复写。实机反馈 2026-12-06：血袋物品 id 是 bloodbag、袋里液体 id 是 blood，
+        // 两条规则 id 不同但数值完全一样，于是同一个 tooltip 里出现两张负担表。
+        bool itemHasRule = TryResolve(item.id, out var itemKey, out var itemRule);
+
+        var text = new StringBuilder();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var stack in water.stack)
+        {
+            if (stack == null || string.IsNullOrEmpty(stack.liquidId)) continue;
+            if (!TryResolveLiquid(stack.liquidId, out var key, out var rule)) continue;
+            if (itemHasRule && (string.Equals(key, itemKey, StringComparison.OrdinalIgnoreCase) || SameRule(rule, itemRule)))
+                continue;
+            // 同一容器里同一种液体被拆成多条 stack 时只写一次。
+            if (!seen.Add(key)) continue;
+
+            string body = BuildBody(rule);
+            if (body.Length == 0) continue;
+
+            // 每种液体一行「名字（ml）」，后面跟与物品描述完全相同的途径 / 单位 / 重复使用明细。
+            text.Append(I18n.TrFmt("organ.load.liquid", LiquidDisplayName(stack.liquidId),
+                Mathf.RoundToInt(stack.amount)));
+            text.Append(body);
+            if (DuneRules.TryGetValue(key, out var dune))
+                text.Append(I18n.TrFmt("organ.load.dune", FormatAmount(dune.LiverOral), FormatAmount(dune.KidneyOral)));
+        }
+
+        // 没有任何液体带负担时不写标题，避免出现空的「器官负担」。
+        if (text.Length == 0) return string.Empty;
+        // 与物品描述里的负担段同一套外观：标题（开颜色）+ 各液体明细 + 收尾颜色标签。
+        return I18n.Tr("organ.load.title") + text + "</color>";
+    }
+
+    /// <summary>
+    /// 两条规则是否数值等价（Kind + 全部字段）。物品描述里已经写过等价规则时，容器里的液体不再重复写负担表。
+    /// </summary>
+    private static bool SameRule(OrganBurdenRule a, OrganBurdenRule b)
+        => a.Kind == b.Kind
+           && Mathf.Approximately(a.LiverOral, b.LiverOral)
+           && Mathf.Approximately(a.KidneyOral, b.KidneyOral)
+           && Mathf.Approximately(a.LiverInjection, b.LiverInjection)
+           && Mathf.Approximately(a.KidneyInjection, b.KidneyInjection)
+           && Mathf.Approximately(a.LiverLimb, b.LiverLimb)
+           && Mathf.Approximately(a.KidneyLimb, b.KidneyLimb)
+           && Mathf.Approximately(a.UnitMl, b.UnitMl)
+           && Mathf.Approximately(a.Multiplier, b.Multiplier)
+           && Mathf.Approximately(a.Window, b.Window)
+           && Mathf.Approximately(a.MinDose, b.MinDose)
+           && a.MinRepeats == b.MinRepeats;
+
+    /// <summary>液体显示名：与原版 tooltip 同一套取法（localeFromItem 走物品名，否则走液体 localeName）。</summary>
+    private static string LiquidDisplayName(string liquidId)
+    {
+        try
+        {
+            if (Liquids.Registry.TryGetValue(liquidId, out var type) && type != null)
+                return type.localeFromItem ? Locale.GetItem(liquidId) : Locale.GetOther(type.localeName);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogDebug($"[OrganBurdenRules] liquid name failed for '{liquidId}': {ex.Message}");
+        }
+        return liquidId;
+    }
+
     private static string BuildBlock(OrganBurdenRule rule)
     {
-        string amount = rule.UnitMl > 0f
-            ? I18n.TrFmt("organ.load.perMl", FormatAmount(rule.UnitMl))
-            : I18n.Tr("organ.load.perUse");
+        string body = BuildBody(rule);
+        if (body.Length == 0) return string.Empty;
+        return I18n.Tr("organ.load.title") + body + "</color>";
+    }
 
-        string title = I18n.Tr("organ.load.title");
-        var text = new StringBuilder(title);
+    /// <summary>
+    /// 规则正文（各给药途径 + 单位 + 重复使用代价），不含标题与收尾的颜色标签。
+    /// 途径值为 0 也照写，玩家能看到「口服 0 / 肾脏 0」这类明确的 0。
+    /// </summary>
+    private static string BuildBody(OrganBurdenRule rule)
+    {
+        var text = new StringBuilder();
         switch (rule.Kind)
         {
             case 'D':
@@ -517,11 +655,12 @@ S|mushpear|4.2|1.4
                 break;
         }
 
-        // 所有途径都是 0/0 的物品不写描述。
-        if (text.Length == title.Length) return string.Empty;
+        if (text.Length == 0) return string.Empty;
+        string amount = rule.UnitMl > 0f
+            ? I18n.TrFmt("organ.load.perMl", FormatAmount(rule.UnitMl))
+            : I18n.Tr("organ.load.perUse");
         text.Append(I18n.TrFmt("organ.load.note", amount));
         AppendRepeat(text, rule);
-        text.Append("</color>");
         return text.ToString();
     }
 
@@ -552,9 +691,14 @@ S|mushpear|4.2|1.4
         }
     }
 
+    /// <summary>
+    /// 写一条给药途径的负担。
+    /// 实机反馈 2026-12-06：值为 0 的途径以前整行跳过，结果肥皂这类「负担为 0」的物品
+    /// 完全看不到负担段，玩家分不清是「表里没有」还是「值就是 0」。
+    /// 现在 0 也照写（显示层），数值本身不变；结算层仍然不加负担。
+    /// </summary>
     private static void AppendRoute(StringBuilder text, string key, float liver, float kidney)
     {
-        if (Mathf.Approximately(liver, 0f) && Mathf.Approximately(kidney, 0f)) return;
         text.Append(I18n.TrFmt(key, Signed(liver), Signed(kidney)));
     }
 

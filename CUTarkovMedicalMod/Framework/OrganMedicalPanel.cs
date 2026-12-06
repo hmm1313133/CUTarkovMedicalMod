@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.Text;
 using CUTarkovMedicalMod.Core.Effects;
 using HarmonyLib;
 using TMPro;
@@ -43,8 +45,8 @@ internal static class OrganMedicalPanel
 
         PlaceHit(_liverHit, columnX, RowCenter(__instance.sickText));
         PlaceHit(_kidneyHit, columnX, RowCenter(__instance.weightText));
-        SetTip(_liverHit, state, true);
-        SetTip(_kidneyHit, state, false);
+        SetTip(_liverHit, state, true, __instance.body);
+        SetTip(_kidneyHit, state, false, __instance.body);
     }
 
     private static void UpdateRow(TextMeshProUGUI? label, TextMeshProUGUI? source, float columnX,
@@ -158,7 +160,7 @@ internal static class OrganMedicalPanel
         rect.position = new Vector3(worldX, worldY, rect.position.z);
     }
 
-    private static void SetTip(GameObject? hit, OrganData state, bool liver)
+    private static void SetTip(GameObject? hit, OrganData state, bool liver, Body body)
     {
         if (hit == null) return;
         var tip = hit.GetComponent<UITooltip>();
@@ -172,7 +174,45 @@ internal static class OrganMedicalPanel
 
         tip.tipName = I18n.TrFmt("organ.tip.name", organ, integrity, load);
         tip.tipDesc = I18n.TrFmt("organ.tip.desc", organ, integrity, stageName, load, loadName,
+            StressLines(state, liver, body),
             I18n.Tr(liver ? "organ.hint.liver" : "organ.hint.kidney"));
+    }
+
+    /// <summary>
+    /// 当前正在影响该器官的身体因素（血氧低、饥饿、毒素等），带当前数值、触发阈值与每秒影响。
+    /// 数值与结算共用 <see cref="OrganMath.StressorAt"/>：面板上看到的就是实际结算用的那一份，
+    /// 不会出现「面板列了因素、实际没结算」的漂移。只列出对这个器官有影响的因素。
+    /// </summary>
+    private static string StressLines(OrganData state, bool liver, Body body)
+    {
+        if (body == null) return string.Empty;
+        var v = OrganFunctionState.VitalsOf(body);
+        // 支持剂把外界压力降到 30%（与 OrganMath.ExternalStress 一致），显示折算后的实际速率。
+        bool support = liver ? state.LiverSupport > 0f : state.KidneySupport > 0f;
+
+        var text = new StringBuilder();
+        for (int i = 0; i < OrganMath.StressorCount; i++)
+        {
+            var s = OrganMath.StressorAt(v, i);
+            float loadRate = liver ? s.LiverLoad : s.KidneyLoad;
+            float erosion = liver ? s.LiverErosion : s.KidneyErosion;
+            if (loadRate <= 0f && erosion <= 0f) continue;
+            if (support) loadRate *= 0.3f;
+
+            var effects = new StringBuilder();
+            if (loadRate > 0f) effects.Append(I18n.TrFmt("organ.stress.load", OrganPanelText.Num(loadRate)));
+            if (erosion > 0f)
+            {
+                if (effects.Length > 0) effects.Append(I18n.Tr("organ.stress.sep"));
+                effects.Append(I18n.TrFmt("organ.stress.erosion", OrganPanelText.Num(erosion)));
+            }
+
+            text.Append(I18n.TrFmt(float.IsNaN(s.Threshold) ? "organ.stress.line.plain" : "organ.stress.line.below",
+                I18n.Tr("organ.stress." + s.Key), OrganPanelText.Num(s.Value), OrganPanelText.Num(s.Threshold),
+                effects.ToString()));
+        }
+
+        return text.Length == 0 ? I18n.Tr("organ.stress.none") : I18n.Tr("organ.stress.title") + text;
     }
 
     private static string LoadName(LoadStage stage) => I18n.Tr(stage switch
@@ -213,4 +253,14 @@ internal static class OrganMedicalPanel
         rect.GetWorldCorners(Corners);
         return $"{rect.name}(L{Corners[0].x:0.#},R{Corners[2].x:0.#},B{Corners[0].y:0.#},T{Corners[2].y:0.#},w{rect.rect.width:0},h{rect.rect.height:0})";
     }
+}
+
+/// <summary>
+/// 面板文本用的数值格式化。放在补丁类之外：Harmony 分析器会把补丁类里方法的参数当成补丁参数，
+/// 在补丁类内写 <c>number.ToString(...)</c> 会报 Harmony003 警告。
+/// </summary>
+internal static class OrganPanelText
+{
+    /// <summary>固定不变文化，避免小数点跟着系统区域变成逗号。</summary>
+    internal static string Num(float number) => number.ToString("0.##", CultureInfo.InvariantCulture);
 }

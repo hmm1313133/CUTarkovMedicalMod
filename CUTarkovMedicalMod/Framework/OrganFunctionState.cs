@@ -71,13 +71,29 @@ internal sealed class OrganFunctionState : MonoBehaviour
         Touch();
     }
 
-    /// <summary>CMS / 多功能工具多环节手术的修复结算：只允许在器官低于衰竭阈值时执行。</summary>
-    internal bool Repair(bool liver)
+    /// <summary>
+    /// CMS / 多功能工具多环节手术的修复结算：只允许在器官低于衰竭阈值、且该器官的修复次数未用尽时执行。
+    /// 返回值区分「没衰竭」与「修复次数用尽」，调用方据此提示玩家（不消耗手术包）。
+    /// </summary>
+    internal RepairResult Repair(bool liver)
     {
-        if (!MedicalExecution.IsAuthority || _body == null) return false;
-        var ok = OrganMath.Repair(Data, liver);
-        if (ok) { Touch(); TogetherCompat.PushHealth(_body); }
-        return ok;
+        if (!MedicalExecution.IsAuthority || _body == null) return RepairResult.NotFailing;
+        var result = OrganMath.Repair(Data, liver);
+        if (result == RepairResult.Ok) { Touch(); TogetherCompat.PushHealth(_body); }
+        return result;
+    }
+
+    /// <summary>
+    /// 完全治疗：原版 heal 指令（<c>Body.Heal</c>）之后把肝肾状态一起恢复。
+    /// 写成静态方法是为了不依赖推进组件是否已经挂上（世界生成阶段也会调用 <c>Body.Heal</c>）。
+    /// </summary>
+    internal static void HealState(Body? body)
+    {
+        if (!MedicalExecution.IsAuthority || body == null) return;
+        var state = body.GetStatus<MedicalBodyState>();
+        OrganMath.Heal(state.Organs);
+        state.Revision++;
+        TogetherCompat.PushHealth(body);
     }
 
     private void Touch() => _body.GetStatus<MedicalBodyState>().Revision++;
@@ -159,17 +175,23 @@ internal sealed class OrganFunctionState : MonoBehaviour
     }
 
     private bool HasExternalStress() =>
-        _body.venomTotal > 0f || _body.septicShock > 0f || _body.bloodVolume < 65f ||
-        _body.thirst < 30f || _body.hunger < 30f || _body.bloodOxygen < 88f;
+        _body.venomTotal > 0f || _body.septicShock > 0f ||
+        _body.bloodVolume < OrganMath.LowBloodVolumeThreshold ||
+        _body.thirst < OrganMath.ThirstStressThreshold ||
+        _body.hunger < OrganMath.HungerStressThreshold ||
+        _body.bloodOxygen < OrganMath.HypoxiaThreshold;
 
-    private BodyVitals Vitals() => new()
+    private BodyVitals Vitals() => VitalsOf(_body);
+
+    /// <summary>读取原版身体数值快照：主机结算与健康面板的「当前影响因素」共用同一份。</summary>
+    internal static BodyVitals VitalsOf(Body body) => new()
     {
-        VenomTotal = _body.venomTotal,
-        SepticShock = _body.septicShock,
-        BloodVolume = _body.bloodVolume,
-        Thirst = _body.thirst,
-        Hunger = _body.hunger,
-        BloodOxygen = _body.bloodOxygen,
+        VenomTotal = body.venomTotal,
+        SepticShock = body.septicShock,
+        BloodVolume = body.bloodVolume,
+        Thirst = body.thirst,
+        Hunger = body.hunger,
+        BloodOxygen = body.bloodOxygen,
     };
 
     /// <summary>按每秒总速率损耗全身肌肉（平摊到所有未截肢肢体）。</summary>
@@ -216,18 +238,13 @@ internal static class OrganRunnerAttachPatch
 [HarmonyPatch(typeof(Body), "HandlePeriodicChecks")]
 internal static class OrganClottingPatch
 {
-    private static readonly System.Reflection.FieldInfo SecondCheckField =
-        AccessTools.Field(typeof(Body), "secondCheckTime");
-
     private static void Prefix(Body __instance, out float __state)
-        => __state = (float)(SecondCheckField?.GetValue(__instance) ?? 0f);
+        => __state = PeriodicChecks.Second(__instance);
 
     private static void Postfix(Body __instance, float __state)
     {
-        if (!MedicalExecution.IsAuthority || SecondCheckField == null) return;
-        float now = (float)SecondCheckField.GetValue(__instance);
         // 原版只在 secondCheckTime 越过 1 秒时重置凝血速度；只在那一帧补一次器官惩罚，避免每帧复利叠乘。
-        if (now >= __state) return;
+        if (!MedicalExecution.IsAuthority || !PeriodicChecks.SecondTicked(__instance, __state)) return;
         var o = OrganFunctionState.Read(__instance);
         if (o != null) __instance.bleedClottingSpeed *= 1f - 0.6f * OrganMath.LiverSeverity(o.LiverIntegrity);
     }
@@ -263,29 +280,26 @@ internal static class OrganToxinClearancePatch
     }
 }
 
-/// <summary>肝脏合成的蛋白直接影响免疫：原版每半秒重算 immunity，这里在同一结算帧追加肝损伤的免疫压制。</summary>
-[HarmonyPatch(typeof(Body), "HandlePeriodicChecks")]
-internal static class OrganImmunityPatch
+/// <summary>
+/// 术后虚弱：每次器官手术后耐力上限 −20%，持续 10 分钟（遏制「无脑手术包恢复」）。
+/// 原版每帧都会把耐力恢复回自然上限，所以裁剪也必须每帧做；
+/// stamina 属于主机权威字段，只有主机裁剪，客户端由 HealthSync 同步结果。
+/// 原版字段只经 FieldWrites 写入。
+/// </summary>
+[HarmonyPatch(typeof(Body), "Update")]
+internal static class OrganStaminaPenaltyPatch
 {
-    private static readonly System.Reflection.FieldInfo HalfSecondField =
-        AccessTools.Field(typeof(Body), "halfSecondCheckTime");
-
-    private static void Prefix(Body __instance, out float __state)
-        => __state = (float)(HalfSecondField?.GetValue(__instance) ?? 0f);
-
-    private static void Postfix(Body __instance, float __state)
+    private static void Postfix(Body __instance)
     {
-        if (!MedicalExecution.IsAuthority || HalfSecondField == null) return;
-        float now = (float)HalfSecondField.GetValue(__instance);
-        if (now >= __state) return;
-
+        if (__instance == null || !MedicalExecution.IsAuthority) return;
         var o = OrganFunctionState.Read(__instance);
-        if (o == null) return;
-        float severity = OrganMath.LiverSeverity(o.LiverIntegrity);
-        if (severity <= 0f) return;
+        if (o == null || o.StaminaPenalty <= 0f) return;
 
-        __instance.immunity = Mathf.Clamp(__instance.immunity - severity * 45f, 0f, 200f);
-        __instance.curImmunityMult = __instance.immunityInfectionSpeed.Evaluate(__instance.immunity);
+        float cap = OrganMath.StaminaCapWithPenalty(
+            OrganMath.NaturalStaminaCap,
+            StaminaCapBonusManager.GetTopBonus(__instance),
+            OrganMath.PostRepairStaminaPenalty);
+        FieldWrites.ClampStamina(__instance, cap);
     }
 }
 

@@ -283,27 +283,12 @@ public static class PodStimSpawner
 [HarmonyPatch(typeof(CorpseScript), nameof(CorpseScript.Start))]
 public static class CorpseLootSpawner
 {
+    /// <summary>药品权重表——与容器掉落共用唯一物品表派生，不再手写第二份 id 清单。</summary>
     private static readonly (string itemKey, int weight)[] WeightedMedicines =
-    {
-        ("ai2", 8),
-        ("goldenstar", 10),
-        ("vaseline", 14),
-        ("libatine", 11),
-        ("ibuprofen", 10),
-        ("grizzlykit", 4),
-        ("afak", 6),
-        ("ifak", 10),
-        ("salewa", 8),
-        ("multitool", 2),
-        ("cms", 4),
-        ("alusplint", 6),
-        ("tigzresq", 4),
-        ("h2o2", 8),
-        ("multivitamin", 10),
-        ("aquapeps", 10),
-        (OrganSupportItems.LiverId, 7),
-        (OrganSupportItems.KidneyId, 7),
-    };
+        Core.MedicalItems.All
+            .Where(s => s.LootGroup == "medicine")
+            .Select(s => (s.Id, s.LootWeight))
+            .ToArray();
 
     private static readonly int TotalMedicineWeight;
     private static Dictionary<string, System.Action<Item>>? _configurators;

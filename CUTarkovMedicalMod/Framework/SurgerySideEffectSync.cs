@@ -141,16 +141,17 @@ internal static class SurgerySideEffectSync
     }
 
     /// <summary>
-    /// 手术包耐久消耗。客机不能本地扣（主机的权威耐久会覆盖回来），
+    /// 手术包 / 修复药耐久消耗。客机不能本地扣（主机的权威耐久会覆盖回来），
     /// 必须按物品网络 id 让主机扣自己那份。
+    /// keepFloor 随请求一起提交：手术包要留下限（避免中途归零被销毁），修复药要能扣到 0。
     /// </summary>
-    internal static void ConsumeCondition(Item item, float amount, string stage)
+    internal static void ConsumeCondition(Item item, float amount, string stage, bool keepFloor = false)
     {
         if (item == null || amount <= 0f) return;
 
         if (MedicalExecution.IsAuthority)
         {
-            SurgeryCost.Consume(item, amount, stage);
+            SurgeryCost.Consume(item, amount, stage, keepFloor);
             return;
         }
 
@@ -169,6 +170,7 @@ internal static class SurgerySideEffectSync
                 ["itemSyncId"] = syncId,
                 ["amount"] = amount,
                 ["stage"] = stage ?? "",
+                ["keepFloor"] = keepFloor,
             });
             Plugin.Log?.LogInfo($"[SurgerySideEffect] submitted durability '{stage}' -{amount:0.###} (itemSyncId={syncId}).");
         }
@@ -216,6 +218,7 @@ internal static class SurgerySideEffectSync
             {
                 var amount = payload.Value<float?>("amount") ?? 0f;
                 var stage = payload.Value<string>("stage") ?? "";
+                var keepFloor = payload.Value<bool?>("keepFloor") ?? false;
                 if (amount <= 0f) return new JObject();
 
                 var item = Runtime.Compat.TogetherCompat.ItemOfSyncId(itemSyncId);
@@ -224,7 +227,7 @@ internal static class SurgerySideEffectSync
                     Plugin.Log.LogWarning($"[SurgerySideEffect] durability '{stage}': no item for syncId {itemSyncId}.");
                     return new JObject();
                 }
-                SurgeryCost.Consume(item, amount, stage);
+                SurgeryCost.Consume(item, amount, stage, keepFloor);
                 return new JObject();
             }
 

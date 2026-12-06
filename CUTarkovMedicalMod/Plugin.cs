@@ -16,7 +16,7 @@ public sealed class Plugin : BaseUnityPlugin
 {
     public const string ModGuid = "com.yourname.cu.tarkovmedicalmod";
     public const string ModName = "Casualties: Unknown - Tarkov-Style Medical Mod";
-    public const string ModVersion = "0.6.0";
+    public const string ModVersion = "0.6.5";
 
     internal static ManualLogSource Log = null!;
     internal static Plugin Instance = null!;
@@ -55,6 +55,7 @@ public sealed class Plugin : BaseUnityPlugin
         PatchAllIsolated(harmony);
 
         Run("effect presenter", () => Runtime.Presentation.EffectPresenter.Register());
+        Run("organ moodles", () => Framework.OrganMoodleIndicator.Register());
         Run("state replicator", () => Runtime.Replication.StateReplicator.Install(gameObject));
 
         Run("sync handlers", () =>

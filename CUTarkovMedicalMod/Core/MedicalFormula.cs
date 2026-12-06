@@ -1,8 +1,6 @@
 using System;
 using CUCoreLib.Helpers;
 using CUTarkovMedicalMod.Framework;
-using HarmonyLib;
-using UnityEngine;
 
 namespace CUTarkovMedicalMod.Core;
 
@@ -10,7 +8,8 @@ namespace CUTarkovMedicalMod.Core;
 /// 数值加成统一走 CUCoreLib CCLBody（其内部 BodyFormulaData 由 CUCoreLib 自己维护
 /// HandlePeriodicChecks 的 IL 锚点），彻底删除本 mod 的两个脆弱 Transpiler
 /// （MuleEncumberancePatch / ImmunityReductionPatch，即 v0.4.6 changelog 的未修根因）。
-/// 免疫力「减幅」必须在 Clamp 之后生效，因此用一个稳定的 Postfix 实现。
+/// 免疫力「减幅」不在这里：它必须在 Clamp 之后、且只在原版重算 immunity 的那一帧应用一次，
+/// 见 Runtime/Simulation/ImmunityModifiers.cs。
 /// </summary>
 public static class MedicalFormula
 {
@@ -53,28 +52,6 @@ public static class MedicalFormula
         catch (Exception ex)
         {
             Plugin.Log.LogWarning($"[MedicalFormula] Reset failed: {ex.Message}");
-        }
-    }
-}
-
-/// <summary>
-/// 免疫力减幅在原生 Clamp 之后应用（与原 Transpiler 语义一致），
-/// 用 Postfix 而非 IL 注入，游戏版本更新不会失效。
-/// </summary>
-[HarmonyPatch(typeof(Body), "HandlePeriodicChecks")]
-internal static class MedicalImmunityReductionPostfix
-{
-    private static void Postfix(Body __instance)
-    {
-        try
-        {
-            var reduction = ImmunityReductionManager.GetTotalReduction(__instance);
-            if (reduction > 0f && __instance != null)
-                __instance.immunity = Mathf.Max(0f, __instance.immunity - reduction);
-        }
-        catch (Exception ex)
-        {
-            Plugin.Log.LogWarning($"[MedicalFormula] immunity reduction postfix failed: {ex.Message}");
         }
     }
 }

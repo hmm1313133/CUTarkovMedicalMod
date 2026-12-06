@@ -30,6 +30,11 @@ public enum OpKind
     FieldRate,
     /// <summary>每满 Interval 秒 Field += A，再按 [Min, Max] 钳制。进入时累加器清零。</summary>
     FieldTick,
+    /// <summary>
+    /// 每帧按「游戏显示的升数」给血容量加 A 升/秒：内部刻度增量 = A ÷（原版 bloodToLiters(1) × body.bloodScale），
+    /// 再按 [Min, Max] 钳制（内部刻度，100 = 满）。角色 bloodScale 不同，同样的升数换算出的内部增量不同。
+    /// </summary>
+    BloodVolumeLiters,
     /// <summary>每满 Interval 秒，对符合 Limbs 的每个肢体 Field += A，再按 [Min, Max] 钳制。</summary>
     LimbFieldTick,
     /// <summary>Field 不高于 A。Interval &gt; 0 时按该周期节流，否则每帧。</summary>
@@ -249,6 +254,10 @@ public sealed class OpSpec
     public static OpSpec FieldTick(string field, float perTick, float interval = 1f, float min = float.NaN,
         float max = float.NaN, bool soft = false) =>
         new() { Kind = OpKind.FieldTick, Field = field, A = perTick, Interval = interval, Min = min, Max = max, Soft = soft };
+    public static OpSpec BloodVolumeLiters(float litersPerSecond, float min = float.NaN, float max = float.NaN,
+        bool soft = false) =>
+        new() { Kind = OpKind.BloodVolumeLiters, A = litersPerSecond, Min = min, Max = max, Soft = soft };
+
     public static OpSpec LimbFieldTick(LimbFilter limbs, string field, float perTick, float interval = 1f,
         float min = float.NaN, float max = float.NaN, bool soft = false) =>
         new() { Kind = OpKind.LimbFieldTick, Limbs = limbs, Field = field, A = perTick, Interval = interval, Min = min, Max = max, Soft = soft };

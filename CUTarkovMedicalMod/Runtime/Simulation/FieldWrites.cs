@@ -150,11 +150,33 @@ internal static class FieldWrites
     public static float GetStamina(Body body) => body.stamina;
     public static void SetStamina(Body body, float value) => body.stamina = value;
 
+    /// <summary>
+    /// 耐力上限裁剪（只降不升）。术后虚弱每帧把耐力压到上限以内：
+    /// 原版耐力恢复会一直把 stamina 顶回自然上限，必须每帧裁一次。
+    /// </summary>
+    public static void ClampStamina(Body body, float cap)
+    {
+        if (body == null) return;
+        if (body.stamina > cap) body.stamina = cap;
+    }
+
     /// <summary>staminaStrength.Evaluate(energy × 0.01)，与 v0.5 耐力恢复加成 / 惩罚的公式一致。</summary>
     public static float StaminaRecoveryRate(Body body) =>
         body.staminaStrength != null ? body.staminaStrength.Evaluate(body.energy * 0.01f) : 0f;
 
     public static void SetHardStimulants(Body body) => body.onHardStimulants = true;
+
+    /// <summary>
+    /// 1 个内部血容量单位对应多少升：原版 bloodToLiters(1) × body.bloodScale（角色血容量倍率）。
+    /// 原版显示的血量升数 = bloodToLitersBody(bloodVolume) × bloodScale = (2.5 + bloodVolume × 0.025) × bloodScale，
+    /// 所以按升给药时要除以这个值换算回内部刻度（内部 100 = 满，各角色都一样）。
+    /// </summary>
+    public static float BloodLitersPerUnit(Body body)
+    {
+        if (body == null) return 0f;
+        float perUnit = body.bloodToLiters(1f) * body.bloodScale;
+        return perUnit > 0f ? perUnit : 0f;
+    }
 
     /// <summary>技能经验（"skills"）。沿用 v0.5 的升降级逻辑。</summary>
     public static void ReduceExp(Body body, int stat, float amount) =>
@@ -303,6 +325,19 @@ internal static class FieldWrites
         ImmunityReductionManager.AddReduction(body, Ai2Dose.ImmunityReduce * p, Ai2Dose.ImmunityReduceSeconds);
         body.Eat(-Ai2Dose.FoodWaterCost * p, 0f);
         body.Drink(-Ai2Dose.FoodWaterCost * p);
+    }
+
+    /// <summary>
+    /// 免疫修正的唯一写入口：原版重算 immunity 之后，一次性减去本 mod 的全部修正量（药物减幅 + 肝损伤压制），
+    /// 并同步刷新 curImmunityMult（原版在同一处重算里已经算过一次，这里按修正后的值重算）。
+    /// 只保证不低于 0；上界由原版 Clamp 与 CUCoreLib 的公式加成决定，这里不再二次封顶。
+    /// 调用方必须保证只在原版重算 immunity 的那一帧调用（见 ImmunityModifiers）。
+    /// </summary>
+    public static void ApplyImmunityModifiers(Body body, float suppression)
+    {
+        if (body == null || suppression <= 0f) return;
+        body.immunity = Mathf.Max(0f, body.immunity - suppression);
+        body.curImmunityMult = body.immunityInfectionSpeed.Evaluate(body.immunity);
     }
 
     /// <summary>凡士林一次涂抹（v0.5 onHealthUse，与毫升数无关）："dirtyness"、肢体 "skinHealth"、手臂时 "clawHealth"。</summary>

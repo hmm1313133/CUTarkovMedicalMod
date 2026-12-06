@@ -102,6 +102,16 @@ internal static class OrganRepairSync
                 return new JObject();
             }
 
+            // 上限疲劳：修复次数用尽后主机拒绝，避免手术包白费。
+            var organData = OrganFunctionState.Read(body);
+            if (organData != null &&
+                Core.Effects.OrganMath.CheckRepair(organData, liver) ==
+                Core.Effects.RepairResult.Exhausted)
+            {
+                Plugin.Log.LogWarning($"[OrganRepairSync] reject: repair limit reached (liver={liver}).");
+                return new JObject();
+            }
+
             // 缺 int 字段一律拒绝（旧实现 ?? 99 放行，属于可伪造漏洞）。
             int surgeonInt = payload.Value<int?>("int") ?? 0;
             if (surgeonInt <= OrganSurgeryGate.MinIntellect)
@@ -110,7 +120,12 @@ internal static class OrganRepairSync
                 return new JObject();
             }
 
-            organState.Repair(liver);
+            var result = organState.Repair(liver);
+            if (result != Core.Effects.RepairResult.Ok)
+            {
+                Plugin.Log.LogWarning($"[OrganRepairSync] reject: repair not applied ({result}, liver={liver}).");
+                return new JObject();
+            }
             if (finalize)
             {
                 limb.skinHealth = Mathf.Max(limb.skinHealth, 85f);

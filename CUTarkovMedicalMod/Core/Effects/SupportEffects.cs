@@ -7,10 +7,20 @@ namespace CUTarkovMedicalMod.Core.Effects;
 /// 布洛芬（v0.5 IbuprofenEffectController，overdose 恒为 false，过量分支从未执行，不迁移）。
 /// 喝一口：免疫 +100、耐力恢复 +20% 各 420 秒；心情 −3；
 /// 60 秒内每个肢体感染降到 10%、30 秒内疼痛降到 30%（每帧按快照覆盖）、60 秒内败血症 −20；
+/// 每次服用后 60 秒内，体温从「当次服用时的体温」再平滑降 2°C，可叠加（v0.5 漏实现，物品描述一直写着，2026-12-06 补上）；
 /// 第 420 / 600 秒各 10% 概率呕吐；第 620 秒结束。
 /// </summary>
 public static class IbuprofenEffect
 {
+    /// <summary>降温幅度（°C）：物品描述写「体温降低2°C」。</summary>
+    private const float CoolOffset = 2f;
+
+    /// <summary>降温用时（秒）：解热药不是瞬间掉体温，60 秒内平滑降到位。</summary>
+    private const float CoolSeconds = 60f;
+
+    /// <summary>每秒降温（°C/s）。</summary>
+    private const float CoolPerSecond = CoolOffset / CoolSeconds;
+
     public static EffectSpec Build()
     {
         var spec = new EffectSpec { Id = "ibuprofen", ItemId = "ibuprofen", Hidden = true, UseSound = "" };
@@ -44,6 +54,16 @@ public static class IbuprofenEffect
             Id = "vomit600", PhaseId = "tail", Start = 180f, Duration = 20f,
             OnOpen = { ActionSpec.Chance(0.1f, ActionSpec.Vomit()) },
         });
+        // 体温：每次服用后 60 秒内，从「当次服用时的体温」再平滑降 2°C，到界限后被钳住。
+        // 基准放在 OnApply（每次服用都重记），所以降温可以叠加：效果期间再喝一口，就在当前体温上再降 2°C；
+        // 液体版一瓶 5 口累计可降 10°C，是否冻伤由原版体温机制决定，这里不加额外下限。
+        spec.Windows.Add(new WindowSpec
+        {
+            Id = "cooling", PhaseId = "main", Start = 0f, Duration = CoolSeconds,
+            Ops = { OpSpec.TemperatureDrift(-CoolPerSecond, -CoolOffset) },
+        });
+        // 基准必须先于窗口打开记录，所以写在 OnApply 的最前面（刷新路径也会执行 OnApply）。
+        spec.OnApply.Add(ActionSpec.RecordTemperatureBaseline());
         spec.OnApply.Add(ActionSpec.AddField(BodyField.Happiness, -3f, min: -100f));
         return spec;
     }

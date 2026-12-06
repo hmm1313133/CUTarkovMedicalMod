@@ -11,7 +11,7 @@ internal static class R4Parity
 {
     public static void Register(TestRunner runner)
     {
-        runner.Add("parity ibuprofen: 免疫 +100 / 耐力恢复 +20% 420 秒、感染 60 秒到 10%、疼痛 30 秒到 30%、败血症 60 秒 −20、心情 −3、420/600 秒 10% 呕吐、620 秒结束", () =>
+        runner.Add("parity ibuprofen: 免疫 +100 / 耐力恢复 +20% 420 秒、感染 60 秒到 10%、疼痛 30 秒到 30%、败血症 60 秒 −20、心情 −3、420/600 秒 10% 呕吐、620 秒结束、体温 60 秒降 2°C 可叠加", () =>
         {
             var s = Spec("ibuprofen");
             Check.True(s.Hidden, "v0.5 has no buff UI");
@@ -37,10 +37,18 @@ internal static class R4Parity
             var v600 = s.FindWindow("vomit600")!;
             Check.Close(600f, 420f + v600.Start, 0f, "vomit at 600s");
             Check.Close(0.1f, v600.OnOpen.Single().Amount, 0f);
-            var happy = s.OnApply.Single();
+            var happy = s.OnApply.Single(a => a.Kind == ActionKind.AddField);
             Check.Close(-3f, happy.Amount, 0f);
             Check.Close(-100f, happy.Min, 0f);
-            Check.False(s.Phases.SelectMany(p => p.Ops).Any(o => o.Kind == OpKind.TemperatureDrift), "comment says -2°C, code never does");
+            // 文案写「体温降低2°C」但 v0.5 从未实现，2026-12-06 补上（不属于 v0.5 parity，是描述对齐）。
+            var cool = s.FindWindow("cooling")!;
+            Check.Close(60f, cool.Duration, 0f, "60 秒内降到位");
+            Check.Close(-2f / 60f, cool.Ops.Single().A, 1e-6f);
+            Check.Close(-2f, cool.Ops.Single().B, 0f, "界限 = 当次服用时体温 −2°C");
+            Check.True(s.OnApply.Any(a => a.Kind == ActionKind.RecordTemperatureBaseline),
+                "基准每次服用都重记：再喝一口就在当前体温上再降 2°C（叠加）");
+            Check.False(s.OnFirstApply.Any(a => a.Kind == ActionKind.RecordTemperatureBaseline),
+                "基准不能只记首次，否则降温不叠加");
         });
 
         runner.Add("parity libatine: 免疫 +80 300 秒、感染 60 秒到 60%、心情 −3、300/420/600 秒 5% 呕吐、620 秒结束", () =>

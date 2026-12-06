@@ -140,23 +140,35 @@ internal sealed class SurgeryMenuMinigame : Minigame
     {
         if (_limb.dismembered) { Alert("surgery.menu.not_abdomen"); return; }
         if (!LimbSurgery.CanStopBleed(_limb)) { Alert("surgery.menu.no_bleed"); return; }
+        // 止血按针收费：只要还能支付一针就允许开刀，缝到耐久用尽为止（剩余出血保留）。
+        if (!SurgeryCost.CanStartBleed(_item, _isCms))
+        {
+            Alert("surgery.menu.kit_worn");
+            return;
+        }
 
         // 耐久按阶段扣（缝合 / 敷纱布），这里不预扣
         LaunchRepairMinigame(OrganRepairMinigame.RepairMode.Bleed);
     }
 
-    /// <summary>治疗骨折：脱臼先复位（原版小游戏），骨折则加速愈合。</summary>
     /// <summary>复位脱臼：两种手术包都能做。</summary>
     private void DoDislocation()
     {
         if (_limb.dismembered) { Alert("surgery.menu.not_abdomen"); return; }
         if (!_limb.dislocated) { Alert("surgery.menu.no_dislocation"); return; }
+        if (!SurgeryCost.CanAfford(_item, SurgeryCost.Dislocation(_isCms)))
+        {
+            Alert("surgery.menu.kit_worn");
+            return;
+        }
 
-        SurgeryCost.Consume(_item, SurgeryCost.Dislocation(_isCms), "dislocation");
+        // 耐久等原版小游戏真的开起来才扣：槽位被占时小游戏开不起来，旧实现先扣后开等于白扣。
         // wrench = true：用扳手复位（疼痛 4~10，徒手是 15~24）
-        LaunchVanilla(limb => new DislocationMinigame(limb, true));
+        LaunchVanilla(limb => new DislocationMinigame(limb, true), null, _item,
+            SurgeryCost.Dislocation(_isCms), "dislocation");
     }
 
+    /// <summary>骨折内固定：只有真的骨折才能做；脱臼请用「复位脱臼」。</summary>
     private void DoFracture()
     {
         if (_limb.dismembered) { Alert("surgery.menu.not_abdomen"); return; }
@@ -165,6 +177,11 @@ internal sealed class SurgeryMenuMinigame : Minigame
         if (_isCms) { Alert("surgery.menu.fracture_surv12_only"); return; }
 
         if (!LimbSurgery.CanFracture(_limb)) { Alert("surgery.menu.no_fracture"); return; }
+        if (!SurgeryCost.CanAfford(_item, SurgeryCost.RequiredFracture()))
+        {
+            Alert("surgery.menu.kit_worn");
+            return;
+        }
 
         LaunchRepairMinigame(OrganRepairMinigame.RepairMode.Fracture);
     }
@@ -174,11 +191,17 @@ internal sealed class SurgeryMenuMinigame : Minigame
     {
         if (_limb.dismembered) { Alert("surgery.menu.not_abdomen"); return; }
         if (!LimbSurgery.CanShrapnel(_limb)) { Alert("surgery.menu.no_shrapnel"); return; }
+        if (!SurgeryCost.CanAfford(_item, SurgeryCost.Shrapnel(_isCms)))
+        {
+            Alert("surgery.menu.kit_worn");
+            return;
+        }
 
-        SurgeryCost.Consume(_item, SurgeryCost.Shrapnel(_isCms), "shrapnel");
         // 用镊子小游戏取破片；必须把手术包作为 currentItem 传进去，
         // 否则 ShrapnelMinigame 的 hasTweezers 分支会判定"没有镊子"直接结束
-        LaunchVanilla(limb => new ShrapnelMinigame(limb, true), _item);
+        // 耐久同样等小游戏真的开起来才扣。
+        LaunchVanilla(limb => new ShrapnelMinigame(limb, true), _item, _item,
+            SurgeryCost.Shrapnel(_isCms), "shrapnel");
     }
 
     /// <summary>关闭菜单，下一帧启动我们自己的手术小游戏（止血 / 骨折专有流程）。</summary>
@@ -200,17 +223,17 @@ internal sealed class SurgeryMenuMinigame : Minigame
         MinigameBase.main.StartMinigame(new OrganRepairMinigame(limb, item, isCms, mode), item);
     }
 
-    /// <summary>关闭菜单，下一帧启动原版小游戏。</summary>
-    private void LaunchVanilla(System.Func<Limb, Minigame> factory, Item? item = null)
+    /// <summary>关闭菜单，下一帧启动原版小游戏；小游戏真的开起来之后才扣手术包耐久。</summary>
+    private void LaunchVanilla(System.Func<Limb, Minigame> factory, Item? item, Item kit, float cost, string stage)
     {
         var limb = _limb;
         var host = Minigame.game;
         Minigame.game.EndMinigame();
-        host.StartCoroutine(LaunchVanillaNextFrame(limb, factory, item));
+        host.StartCoroutine(LaunchVanillaNextFrame(limb, factory, item, kit, cost, stage));
     }
 
     private static System.Collections.IEnumerator LaunchVanillaNextFrame(Limb limb,
-        System.Func<Limb, Minigame> factory, Item? item)
+        System.Func<Limb, Minigame> factory, Item? item, Item kit, float cost, string stage)
     {
         yield return null;
         yield return null;
@@ -220,11 +243,13 @@ internal sealed class SurgeryMenuMinigame : Minigame
         Runtime.Compat.TogetherCompat.StartLimbMinigame(factory(limb), limb, item);
         var opened = MinigameBase.main.currentMinigame;
         Plugin.Log.LogInfo($"[SurgeryMenu] vanilla minigame -> {(opened != null ? opened.GetType().Name : "not opened")}");
-    }
-
-    private void ConsumeDurability(float amount)
-    {
-        SurgeryCost.Consume(_item, amount, "menu");
+        // 旧实现先扣耐久再启动：槽位被占时小游戏开不起来，耐久白扣且玩家看不到任何提示。
+        if (opened == null)
+        {
+            Plugin.Log.LogWarning($"[SurgeryMenu] {stage}: vanilla minigame was not opened; kit durability not charged.");
+            yield break;
+        }
+        SurgeryCost.Consume(kit, cost, stage);
     }
 
     private void ShowOrganChoice()
@@ -291,12 +316,30 @@ internal sealed class SurgeryMenuMinigame : Minigame
             return;
         }
 
-        // v0.6：客户端也能读到复制来的真实器官状态；复制尚未到达时交给服务器 handler 裁决。
-        var state = OrganFunctionState.Read(_limb.body);
-        if (state != null && !Core.Effects.OrganMath.IsFailing(liver, liver ? state.LiverIntegrity : state.KidneyIntegrity))
+        if (!SurgeryCost.CanAfford(_item, SurgeryCost.RequiredOrgan(_isCms)))
         {
-            Alert("surgery.menu.not_failing");
+            Alert("surgery.menu.kit_worn");
             return;
+        }
+
+        // v0.6：客户端也能读到复制来的真实器官状态；复制尚未到达时交给服务器 handler 裁决。
+        // 上限疲劳：修复次数用尽后不再开手术，手术包也不消耗。
+        var state = OrganFunctionState.Read(_limb.body);
+        if (state != null)
+        {
+            var check = Core.Effects.OrganMath.CheckRepair(state, liver);
+            if (check == Core.Effects.RepairResult.NotFailing)
+            {
+                Alert("surgery.menu.not_failing");
+                return;
+            }
+            if (check == Core.Effects.RepairResult.Exhausted)
+            {
+                int used = Core.Effects.OrganMath.Repairs(state, liver);
+                Alert("surgery.menu.repair_limit",
+                    new object[] { used, Core.Effects.OrganMath.MaxOrganRepairs });
+                return;
+            }
         }
 
         // 先关闭菜单，下一帧启动手术小游戏，避免在 Update 中途销毁/重建屏幕。
@@ -455,9 +498,13 @@ internal sealed class SurgeryMenuMinigame : Minigame
         try { Minigame.game.guideText.text = text; } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
-    private void Alert(string key)
+    private void Alert(string key) => Alert(key, null);
+
+    /// <summary>带参数的提示（例如「已修复 3/3 次」）。</summary>
+    private void Alert(string key, object[]? args)
     {
-        PlayerCamera.main?.DoAlert(I18n.Tr(key), true);
+        string text = args != null && args.Length > 0 ? I18n.TrFmt(key, args) : I18n.Tr(key);
+        PlayerCamera.main?.DoAlert(text, true);
         Sound.Play("prosthesisclick", Vector2.zero, true, false, null, 1f, 1f, true);
     }
 

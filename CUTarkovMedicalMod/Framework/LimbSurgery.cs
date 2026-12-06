@@ -5,15 +5,23 @@ using UnityEngine;
 
 namespace CUTarkovMedicalMod.Framework;
 
-/// <summary>手术菜单里的三种肢体处置：止血 / 拔破片 / 治疗骨折（含脱臼复位）。</summary>
+/// <summary>手术菜单里的肢体处置：止血 / 缝合收尾 / 拔破片 / 骨折内固定（脱臼复位走原版 DislocationMinigame，不在这里）。</summary>
 internal static class LimbSurgery
 {
     internal const string OpStopBleed = "bleed";
     internal const string OpFracture = "fracture";
     internal const string OpFixFracture = "fracture_fix";
+    /// <summary>缝合收尾：消毒 + 术后疼痛，保留剩余出血（旧 OpStopBleed 会把出血清零）。</summary>
+    internal const string OpCloseWound = "close_wound";
 
     internal static bool CanStopBleed(Limb limb) => limb != null && limb.bleedAmount > 0.05f;
-    internal static bool CanFracture(Limb limb) => limb != null && (limb.broken || limb.dislocated);
+    /// <summary>
+    /// 能不能做骨折内固定：只认骨折。
+    /// 原版 <c>dislocated</c> 与 <c>broken</c> 是两个独立字段，而 <see cref="FixFracture"/> 只解除 broken，
+    /// 旧写法 <c>broken || dislocated</c> 让纯脱臼也能开这台手术：白扣整台耐久，脱臼却没解决。
+    /// 脱臼要走「复位脱臼」（DoDislocation → 原版 DislocationMinigame）。
+    /// </summary>
+    internal static bool CanFracture(Limb limb) => limb != null && limb.broken;
     internal static bool CanShrapnel(Limb limb) => limb.shrapnel > 0;
 
     /// <summary>止血时创口消毒的秒数（与手术小游戏主机分支原本的 300 秒一致）。</summary>
@@ -38,6 +46,21 @@ internal static class LimbSurgery
         limb.bleedAmount = 0f;
         limb.pain += 6f;
         Runtime.Simulation.FieldWrites.SetDisinfect(limb, BleedDisinfectSeconds);
+        return true;
+    }
+
+    /// <summary>
+    /// 缝合收尾：消毒 + 术后疼痛，**不清空剩余出血**。
+    /// 止血手术每针只减掉 0.05 升/分钟（见 <see cref="BleedSuturePlan"/>），
+    /// 缝不完的出血要留给下一次手术，所以不能再走 <see cref="StopBleed"/>（它会把出血直接清零）。
+    /// 疼痛与消毒都经同步通道写：Framework 里直接写原版字段的位置已被冻结，
+    /// 新增写入一律走 FieldWrites / SurgerySideEffectSync。
+    /// </summary>
+    internal static bool CloseWound(Limb limb)
+    {
+        if (limb == null) return false;
+        SurgerySideEffectSync.AddLimbDelta(limb, 6f, 0f, 0f);
+        SurgerySideEffectSync.Disinfect(limb, BleedDisinfectSeconds);
         return true;
     }
 
@@ -77,6 +100,7 @@ internal static class LimbSurgery
         return op switch
         {
             OpStopBleed => StopBleed(limb),
+            OpCloseWound => CloseWound(limb),
             OpFracture => AccelerateFracture(limb, isCms),
             OpFixFracture => FixFracture(limb),
             _ => false,
@@ -153,6 +177,7 @@ internal static class LimbProcedureSync
             bool ok = op switch
             {
                 LimbSurgery.OpStopBleed => LimbSurgery.StopBleed(limb),
+                LimbSurgery.OpCloseWound => LimbSurgery.CloseWound(limb),
                 LimbSurgery.OpFracture => LimbSurgery.AccelerateFracture(limb, cms),
                 LimbSurgery.OpFixFracture => LimbSurgery.FixFracture(limb),
                 _ => false,
@@ -180,6 +205,9 @@ internal static class LimbProcedureSync
                 break;
             case LimbSurgery.OpFixFracture:
                 LimbSurgery.FixFracture(limb);
+                break;
+            case LimbSurgery.OpCloseWound:
+                LimbSurgery.CloseWound(limb);
                 break;
         }
     }

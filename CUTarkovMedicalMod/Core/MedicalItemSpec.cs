@@ -119,7 +119,8 @@ public static class MedicalItems
             ["cms"] = ("medicine", 4), ["alusplint"] = ("medicine", 6),
             ["tigzresq"] = ("medicine", 4), ["h2o2"] = ("medicine", 8),
             ["multivitamin"] = ("medicine", 10), ["aquapeps"] = ("medicine", 10),
-            ["hepatic_support"] = ("medicine", 7), ["renal_support"] = ("medicine", 7),
+            ["hepatic_support"] = ("medicine", 10), ["renal_support"] = ("medicine", 10),
+            ["hepatic_surgery"] = ("medicine", 4), ["renal_surgery"] = ("medicine", 4),
         };
 
     public static string LootGroupOf(string id) =>
@@ -232,9 +233,10 @@ public static class MedicalItems
         {
             Id = id,
             Prefab = MedicalPrefab.Bruisekit,
-            IconFile = "",
+            // 贴图文件按 id 命名（Framework/Assets/{id}.png），没有专属贴图时注册阶段会退回预制体贴图。
+            IconFile = id + ".png",
             Tags = Tags(surgery ? "drug,medicine,medical,surgery" : "drug,medicine,medical"),
-            Weight = surgery ? 0.35f : 0.1f,
+            Weight = surgery ? 0.2f : 0.35f,   // 手术药剂 0.2u，支持剂 0.35u
             Value = surgery ? 120 : 18,
             Recognition = surgery ? 12 : 8,
             Use = surgery ? MedicalUseKind.None : MedicalUseKind.Instant,

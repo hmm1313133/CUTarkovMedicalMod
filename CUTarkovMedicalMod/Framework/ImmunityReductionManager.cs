@@ -9,17 +9,17 @@ namespace CUTarkovMedicalMod.Framework;
 
 /// <summary>
 /// 管理临时免疫力降低效果。
-/// 游戏 Body.HandlePeriodicChecks 每帧调用，但 immunity 重算在定时器条件块内（约每 0.5 秒一次）：
+/// 游戏 Body.HandlePeriodicChecks 每帧调用，但 immunity 重算在 halfSecondCheckTime 的条件块内（约每 0.5 秒一次）：
 ///   immunity = 100 + (hunger-70)*0.75 + (thirst-60)*0.3 + (energy-60)*0.2
 ///              + (temp-37)*8 + (bloodVol-100)*0.2 - max(0,dirty-50)
 ///              - sickness*0.8 - rad*0.5
 ///   if (antibioticImmunityTime > 0) immunity += 70
 ///   immunity = Clamp(immunity, 0, 200)
 ///
-/// 直接修改 body.immunity 会被下一次重算覆盖（蓝血"立即回升"问题的根因）。
-/// 使用 Postfix 会在非重算帧重复减幅，导致免疫力在 0 和正确值之间跳动。
-/// 本管理器通过 Transpiler 在 IL 的 stfld immunity（Clamp 后的最终写入）前插入减法，
-/// 确保只在 immunity 实际被重算时应用一次减幅。
+/// 直接修改 body.immunity 会被下一次重算覆盖（蓝血"立即回升"问题的根因）；
+/// 无门控的 Postfix 则会在非重算帧重复减幅，导致免疫力在 0 和正确值之间跳动（v0.5 的回归）。
+/// 本文件只负责登记 / 汇总 / 过期清理；减幅的时机与唯一写入口在
+/// Runtime/Simulation/ImmunityModifiers.cs + FieldWrites.ApplyImmunityModifiers。
 /// </summary>
 public static class ImmunityReductionManager
 {

@@ -26,10 +26,10 @@ public static class MedicalLocalization
     {
         foreach (var kv in _infos)
         {
-            var name = I18n.Tr(kv.Key + ".name");
-            var desc = I18n.Tr(kv.Key + ".desc");
-            if (!string.IsNullOrEmpty(name)) kv.Value.fullName = name;
-            if (!string.IsNullOrEmpty(desc)) kv.Value.description = desc;
+            // Tr 找不到 key 时返回 key 本身，所以必须先判断 key 是否存在：
+            // 否则注册时写好的描述会被覆盖成 "hepatic_support.desc" 这种字面量（实机反馈 2026-12-06）。
+            if (I18n.Has(kv.Key + ".name")) kv.Value.fullName = I18n.Tr(kv.Key + ".name");
+            if (I18n.Has(kv.Key + ".desc")) kv.Value.description = I18n.Tr(kv.Key + ".desc");
             LocaleRegistry.Register(LocaleRegistry.LocaleCategory.Item, kv.Key, kv.Value.fullName ?? kv.Key);
             LocaleRegistry.Register(LocaleRegistry.LocaleCategory.Item, kv.Key + "dsc", kv.Value.description ?? "");
         }

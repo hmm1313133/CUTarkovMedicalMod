@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CUTarkovMedicalMod.Core;
 using HarmonyLib;
 using UnityEngine;
 
@@ -62,47 +63,131 @@ internal static class OrganBurdenPatchHelper
         }
 
         for (int i = 0; i < state.Ids.Count; i++)
-            OrganBurdenRules.Apply(body, state.Ids[i], route, state.Amounts[i]);
+            OrganBurdenRules.ApplyLiquid(body, state.Ids[i], route, state.Amounts[i]);
     }
 
     internal sealed class ItemUse
     {
         internal Item? Item;
         internal WaterContainerItem? Water;
-        internal float WaterBefore;
+        /// <summary>使用前的耐久：用来判断这次调用是否真的把物品用掉了。</summary>
+        internal float ConditionBefore;
+        internal int InstanceId;
+        /// <summary>使用前容器里每种液体的毫升数：只对手动 Drain 的物品（lrd / makeshiftlrd）有用。</summary>
+        internal Dictionary<string, float>? LiquidsBefore;
     }
 
     internal static ItemUse? CaptureItem(Item? item)
     {
         if (item == null || item.Stats == null) return null;
-        var state = new ItemUse { Item = item };
+        var state = new ItemUse
+        {
+            Item = item,
+            ConditionBefore = item.condition,
+            InstanceId = item.GetInstanceID(),
+        };
         if (item.TryGetComponent<WaterContainerItem>(out var water))
         {
             state.Water = water;
-            state.WaterBefore = water.CurrentTotal;
+            state.LiquidsBefore = LiquidTotals(water);
         }
         return state;
     }
 
+    /// <summary>按液体 id 汇总容器里的毫升数；读取失败返回 null（调用方按「不结算」处理）。</summary>
+    private static Dictionary<string, float>? LiquidTotals(WaterContainerItem water)
+    {
+        try
+        {
+            var totals = new Dictionary<string, float>(StringComparer.OrdinalIgnoreCase);
+            foreach (var stack in water.stack)
+            {
+                if (stack == null || string.IsNullOrEmpty(stack.liquidId)) continue;
+                totals[stack.liquidId] = totals.TryGetValue(stack.liquidId, out var v) ? v + stack.amount : stack.amount;
+            }
+            return totals;
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.LogWarning($"[OrganBurden] liquid totals failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 手动 Drain 的容器物品（lrd / makeshiftlrd）：按使用前后每种液体的差额结算。
+    /// 它们的 useLimbAction 直接 component.Drain(CalculateDrainSingleLiquid(...))，
+    /// 不调用 WaterContainerItem.Inject / ApplyToLimb，液体路径永远不会触发。
+    /// </summary>
+    private static void ApplyDrainedLiquids(Body body, ItemUse state, OrganRoute route)
+    {
+        if (state.Water == null || state.LiquidsBefore == null) return;
+        var after = LiquidTotals(state.Water);
+        if (after == null) return;
+
+        foreach (var pair in state.LiquidsBefore)
+        {
+            after.TryGetValue(pair.Key, out var left);
+            float drained = pair.Value - left;
+            if (drained > 0.001f) OrganBurdenRules.ApplyLiquid(body, pair.Key, route, drained);
+        }
+    }
+
     internal static void ApplyItem(Body? body, ItemUse? state, OrganRoute route)
     {
-        // 注意：不能写 state.Item == null。useAction 常会 Destroy(item)，
-        // UnityEngine.Object 的 == 重载会把它当成 null，从而漏掉结算。
         if (body == null || state == null) return;
-
-        if (state.Water != null)
-        {
-            bool consumed;
-            try { consumed = state.Water.CurrentTotal < state.WaterBefore - 0.001f; }
-            catch { consumed = false; }
-            if (consumed) return;
-        }
 
         string? id;
         try { id = state.Item?.id; }
         catch { return; }
         if (string.IsNullOrEmpty(id)) return;
+
+        // 液体容器物品：液体路径按实际毫升结算，是唯一权威，物品路径一律不结算。
+        // 实机 2026-12-06：布洛芬瓶喝空后，原版按住攻击键时每帧调用 UseItemInHand（PlayerCamera.HandleAttacks），
+        // 液体没被扣掉，旧逻辑就每帧按「整件物品」结算一次（+55 肝 / +18 肾），几帧内把肝肾负担顶到 200。
+        if (state.Water != null)
+        {
+            // 唯一例外：lrd / makeshiftlrd 自己 Drain 液体，液体路径不会触发，改为按实际扣量结算。
+            if (OrganBurdenRules.SettlesByItemDrain(id!)) ApplyDrainedLiquids(body, state, route);
+            return;
+        }
+
+        if (!Consumed(state))
+        {
+            // 没被用掉就不结算：被重复使用守卫 / 冷却拦下的调用、没生效的使用都不该再加一份负担。
+            // 联机客户端不本地消耗物品（数值由主机结算），看不到耐久变化，此时按「实例 + 1 秒」转发一次。
+            if (MedicalExecution.IsAuthority) return;
+            if (!ForwardOnce(state)) return;
+        }
+
         OrganBurdenRules.Apply(body, id!, route);
+    }
+
+    /// <summary>
+    /// 物品是否真的被用掉：被销毁（一次性针剂 / 耐久归零）或耐久下降（多次使用的物品）。
+    /// 这里正是要利用 UnityEngine.Object 的 == 重载：已销毁对象会被当成 null。
+    /// </summary>
+    private static bool Consumed(ItemUse state)
+    {
+        try
+        {
+            if (state.Item == null) return true;
+            return state.Item.condition < state.ConditionBefore - 0.001f;
+        }
+        catch { return false; }
+    }
+
+    private static int _lastForwardInstance;
+    private static float _lastForwardTime;
+
+    /// <summary>联机客户端转发去重：同一物品实例 1 秒内只转发一次剂量，避免每帧重复转发。</summary>
+    private static bool ForwardOnce(ItemUse state)
+    {
+        float now = Time.unscaledTime;
+        if (state.InstanceId == _lastForwardInstance && now - _lastForwardTime < 1f) return false;
+        _lastForwardInstance = state.InstanceId;
+        _lastForwardTime = now;
+        return true;
     }
 }
 

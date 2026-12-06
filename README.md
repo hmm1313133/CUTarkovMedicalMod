@@ -2,13 +2,15 @@
 
 > `未知伤亡（Casualties: Unknown）：塔科夫医疗模组`
 >
-> **v0.6.0** — 面向 **Casualties: Unknown v1.0.2 / CUCoreLib 1.1 / Together-CasualtiesMP 5.5.5 / HarmonyX 2.9** 的分层框架重写版
+> **v0.6.5** — 面向 **Casualties: Unknown v1.0.2 / CUCoreLib 1.1 / Together-CasualtiesMP 5.5.5 / HarmonyX 2.9** 的器官负担与手术流程修正版
 
 一个为 **Casualties: Unknown** 开发的 BepInEx 模组，将《逃离塔科夫》中的 21 种战斗兴奋剂注射器、16 种医疗物品及其完整医疗系统引入游戏。
 
 > **相关模组：** 枪械/弹药/弹匣系统已拆分至独立模组 [CUTarkovWeaponMod](https://github.com/hmm1313133/CUTarkovWeaponMod)（`com.yourname.cu.tarkovweaponmod`）。
 > 武器模组依赖本医疗模组，需同时安装。
 > 本模组硬依赖 **CUCoreLib 1.1**（`net.cucorelib`）；多人部分依赖 **Together / CasualtiesMP 5.5.5**。
+
+**v0.6.5**：器官负担与免疫修正、止血按针计费、多处伤口依次缝合、手术包耐久重做。说明见 [Release/CHANGELOG_v0.6.5.md](Release/CHANGELOG_v0.6.5.md)。
 
 **v0.6.0 分层重写**：模拟只在主机、表现只画本机、物品全部是数据定义，删除 38 个物品系统文件。说明见 [docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md)、[docs/REWRITE_PLAN_V0.6.md](docs/REWRITE_PLAN_V0.6.md) 与 [Release/CHANGELOG_v0.6.0.md](Release/CHANGELOG_v0.6.0.md)。
 

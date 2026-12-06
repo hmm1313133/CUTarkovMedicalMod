@@ -151,16 +151,18 @@ internal static class R2Parity
             Check.True(side.OnOpen.Any(a => a.Kind == ActionKind.Note && a.Key == "p22.ot.1" && a.Negative), "note");
         });
 
-        runner.Add("parity etg_c: 60s 每秒肌肉 +1、血容量 +0.8（只补到 100）；之后胸痛 +40、力量经验 -200、20s 每秒饱食/水分 -1", () =>
+        runner.Add("parity etg_c: 60s 每秒肌肉 +1、血容量每秒 +0.1L（补到满）；之后胸痛 +40、力量经验 -200、20s 每秒饱食/水分 -1", () =>
         {
             var s = Get("etg_c");
             Phases(s, ("buff", 60f), ("debuff", 20f));
             var buff = s.FindPhase("buff")!.Ops;
             Check.True(buff.Any(o => o.Kind == OpKind.LimbFieldTick && o.Field == BodyField.LimbMuscleHealth && o.A == 1f && o.Max == 100f), "muscle +1");
-            var blood = buff.Single(o => o.Kind == OpKind.FieldTick && o.Field == BodyField.BloodVolume);
-            Check.Close(0.8f, blood.A, 1e-6f);
-            Check.Close(100f, blood.Max, 0f);
-            Check.True(blood.Soft, "only tops up below 100");
+            var blood = buff.Single(o => o.Kind == OpKind.BloodVolumeLiters);
+            Check.Close(0.1f, blood.A, 1e-6f, "0.1L/秒（游戏显示的升数）");
+            Check.Close(100f, blood.Max, 0f, "内部刻度满值 100");
+            Check.True(blood.Soft, "只补到满，不把已高于 100 的压回");
+            Check.False(buff.Any(o => o.Kind == OpKind.FieldTick && o.Field == BodyField.BloodVolume),
+                "不再用固定内部增量（角色 bloodScale 不同，升数不等量）");
             var debuff = s.FindPhase("debuff")!;
             var pain = debuff.OnEnter.Single(a => a.Kind == ActionKind.AddFirstLimbField);
             Check.Equal(LimbFilter.VitalNonHead, pain.Limbs);

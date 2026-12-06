@@ -28,9 +28,7 @@ internal static class OrganSupportItems
         var info = new CustomItemInfo
         {
             fullName = I18n.Tr(id + ".name"),
-            description = I18n.Tr(surgery
-                ? (id == LiverSurgeryId ? "organ.surgery.desc.hepatic" : "organ.surgery.desc.kidney")
-                : (id == LiverId ? "organ.support.desc.hepatic" : "organ.support.desc.kidney")),
+            description = I18n.Tr(id + ".desc"),
             category = "ModStim",
             weight = spec.Weight,
             value = spec.Value,
@@ -53,7 +51,10 @@ internal static class OrganSupportItems
         else
             info.useAction = Use;
 
-        Sprite? icon = surgery ? (id == LiverSurgeryId ? OrganPanelIcons.Liver : OrganPanelIcons.Kidney) : null;
+        // 贴图：先用本物品自己的 PNG（Framework/Assets/{id}.png），
+        // 没有就退回手术用的肝/肾面板图，最后才退回 bruisekit 预制体的贴图。
+        Sprite? icon = Core.MedicalAssets.GetIcon(spec.IconFile);
+        if (icon == null && surgery) icon = id == LiverSurgeryId ? OrganPanelIcons.Liver : OrganPanelIcons.Kidney;
         if (icon == null)
         {
             var prefab = Resources.Load<GameObject>("bruisekit");

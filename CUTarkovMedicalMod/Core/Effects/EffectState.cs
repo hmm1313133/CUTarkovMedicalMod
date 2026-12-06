@@ -85,6 +85,13 @@ public sealed class OrganData
     public float LiverSupport { get; set; }
     public float KidneySupport { get; set; }
 
+    /// <summary>肝 / 肾已经做过的手术修复次数（上限疲劳：75 / 60 / 40，第 4 次起拒绝）。</summary>
+    public int LiverRepairs { get; set; }
+    public int KidneyRepairs { get; set; }
+
+    /// <summary>术后虚弱剩余秒数：期间耐力上限下降 <see cref="OrganMath.PostRepairStaminaPenalty"/>。</summary>
+    public float StaminaPenalty { get; set; }
+
     /// <summary>重复用药窗口（剩余秒数）、窗口内次数、窗口内累计剂量（v0.5 的 _recent / _recentCounts / _recentDose）。</summary>
     public Dictionary<string, float> Recent { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, int> RecentCounts { get; set; } = new(StringComparer.Ordinal);

@@ -1,5 +1,6 @@
 using System;
 using CUTarkovMedicalMod.Core;
+using CUTarkovMedicalMod.Core.Effects;
 
 namespace CUTarkovMedicalMod.Tests;
 
@@ -110,6 +111,37 @@ internal static class PureLogicTests
                 Check.False(float.IsNaN(v) || float.IsInfinity(v), $"non-finite for ({a}, {b})");
                 Check.True(v >= 0f, $"negative for ({a}, {b})");
             }
+        });
+
+        runner.Add("器官 heal: 完全治疗恢复肝肾，但不清掉修复次数", () =>
+        {
+            var o = new OrganData
+            {
+                LiverLoad = 120f,
+                KidneyLoad = 90f,
+                LiverIntegrity = 10f,
+                KidneyIntegrity = 20f,
+                LiverSupport = 250f,
+                KidneySupport = 200f,
+                StaminaPenalty = 420f,
+            };
+
+            OrganMath.Heal(o);
+
+            Check.Close(100f, o.LiverIntegrity, 0.001f, "肝完好度回到 100");
+            Check.Close(100f, o.KidneyIntegrity, 0.001f, "肾完好度回到 100");
+            Check.Close(0f, o.LiverLoad, 0.001f, "肝负担清零");
+            Check.Close(0f, o.KidneyLoad, 0.001f, "肾负担清零");
+            Check.Close(0f, o.LiverSupport, 0.001f, "肝支持计时清零");
+            Check.Close(0f, o.KidneySupport, 0.001f, "肾支持计时清零");
+            Check.Close(0f, o.StaminaPenalty, 0.001f, "术后虚弱清零");
+
+            // 修过 2 次的器官：heal 只能回到该上限，且不重置修复次数（不能被用来绕过上限疲劳）
+            var repaired = new OrganData { LiverIntegrity = 5f, LiverLoad = 80f, LiverRepairs = 2 };
+            OrganMath.Heal(repaired);
+            Check.Close(60f, repaired.LiverIntegrity, 0.001f, "修过 2 次的肝只能回到 60");
+            Check.Close(0f, repaired.LiverLoad, 0.001f, "负担清零");
+            Check.True(repaired.LiverRepairs == 2, "修复次数保留");
         });
     }
 

@@ -126,8 +126,9 @@ public static class ThreeBtgEffect
 }
 
 /// <summary>
-/// xTG-12：免疫力 +70（登记 300 秒）、清除毒液；300 秒内每秒清除毒液，前 120 秒每秒清除初始感染的 0.95/120、败血症 -70/120；
-/// 第 180 秒 20% 概率呕吐；之后 60 秒颤抖覆盖为 60。
+/// xTG-12：免疫力 +70（登记 300 秒）；毒素渐进清除——每秒 -0.1 游戏单位（ppm），即每秒 -1 代码单位（下限 0），
+/// 不再注射瞬间清零、也不再把毒素锁在 0（实机反馈 2026-12-06）；
+/// 前 120 秒每秒清除初始感染的 0.95/120、败血症 -70/120；第 180 秒 20% 概率呕吐；之后 60 秒颤抖覆盖为 60。
 /// v0.5 注释写「败血症 -20%」「+70% 抵抗力」，代码是累计 -70 点和 +70 点（取所有来源最大值）。
 /// </summary>
 public static class Xtg12Effect
@@ -141,6 +142,12 @@ public static class Xtg12Effect
     public const float SepsisReduceAmount = 70f;
     public const float VomitTriggerTime = 180f;
     public const float VomitChance = 0.2f;
+    /// <summary>游戏内毒素显示单位换算：原版 WoundView 用 venomCurrent × 0.1 显示 ppm，1 ppm = 10 代码单位。</summary>
+    public const float VenomUnitsPerPpm = 10f;
+    /// <summary>每秒清除 0.1 游戏单位（ppm）毒素（实机反馈 2026-12-06）。</summary>
+    public const float VenomClearPpmPerSecond = 0.1f;
+    /// <summary>换算成代码单位的每秒清除量：0.1 ppm × 10 = 1 代码单位/秒。</summary>
+    public const float VenomClearPerSecond = VenomClearPpmPerSecond * VenomUnitsPerPpm;
 
     public static EffectSpec Build() => new()
     {
@@ -156,8 +163,9 @@ public static class Xtg12Effect
                 {
                     // v0.5 登记 300 秒，到 360 秒（颤抖结束）才清除；管理器 300 秒后自动过期，效果等价于只覆盖 detox 阶段。
                     OpSpec.ImmunityBonus(ImmunityBonus),
-                    OpSpec.FieldTick(BodyField.VenomCurrent, 0f, max: 0f),
-                    OpSpec.FieldTick(BodyField.VenomTotal, 0f, max: 0f),
+                    // 毒素渐进清除：每秒 -0.1 游戏单位（ppm）= 每秒 -1 代码单位；300 秒最多清 30 ppm，下限 0，不锁 0。
+                    OpSpec.FieldTick(BodyField.VenomCurrent, -VenomClearPerSecond, min: 0f),
+                    OpSpec.FieldTick(BodyField.VenomTotal, -VenomClearPerSecond, min: 0f),
                 },
             },
             new PhaseSpec
@@ -189,11 +197,7 @@ public static class Xtg12Effect
             },
         },
         OnRefresh = { ActionSpec.Note("xtg12.ot.0") },
-        OnApply =
-        {
-            ActionSpec.AddField(BodyField.VenomCurrent, 0f, max: 0f),
-            ActionSpec.AddField(BodyField.VenomTotal, 0f, max: 0f),
-        },
+        // 不再有 OnApply：毒素不再注射瞬间清零，改由 detox 阶段的 FieldTick 每秒扣 0.1 ppm（= 1 代码单位）。
     };
 }
 

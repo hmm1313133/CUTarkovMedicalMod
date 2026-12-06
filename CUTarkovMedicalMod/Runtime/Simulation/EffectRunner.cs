@@ -357,6 +357,19 @@ public sealed class EffectRunner : MonoBehaviour
                     FieldWrites.TrySet(_body, op.Field, EffectTimeline.Clamp(rateValue + op.A * dt, op.Min, op.Max));
                 break;
 
+            case OpKind.BloodVolumeLiters:
+            {
+                // 按「游戏显示的升数」给血容量：A 升/秒 ÷ 每内部单位升数 = 内部刻度/秒（角色 bloodScale 不同，换算不同）。
+                var perUnit = FieldWrites.BloodLitersPerUnit(_body);
+                if (perUnit <= 0f) break;
+                if (!FieldWrites.TryGet(_body, BodyField.BloodVolume, out var bv)) break;
+                var next = bv + op.A / perUnit * dt;
+                FieldWrites.TrySet(_body, BodyField.BloodVolume,
+                    op.Soft ? EffectTimeline.SoftClamp(bv, next, op.Min, op.Max)
+                            : EffectTimeline.Clamp(next, op.Min, op.Max));
+                break;
+            }
+
             case OpKind.FieldTick:
             {
                 int n = Tick(instance, key, dt, op.Interval);

@@ -18,6 +18,28 @@ internal sealed class OrganRepairMinigame : Minigame
     /// <summary>这次手术要做什么：器官衰竭修复 / 单纯止血 / 骨折内固定。</summary>
     internal enum RepairMode { Organ, Bleed, Fracture }
 
+    /// <summary>一处创口：切口贴图 + 它自己的针眼。止血手术会同时摆出多处，逐处缝合。</summary>
+    private sealed class Wound
+    {
+        internal float Y;
+        internal int PlannedStitches;
+        internal readonly List<Image> Points = new();
+
+        internal Sprite? CavityArt;
+        internal Sprite? SkinArt;
+        internal Sprite? SkinUpperArt;
+        internal Sprite? SkinLowerArt;
+        internal Sprite? FaceUpperArt;
+        internal Sprite? FaceLowerArt;
+
+        internal Image? Cavity;
+        internal Image? Skin;
+        internal Image? SkinUpper;
+        internal Image? SkinLower;
+        internal Image? FaceUpper;
+        internal Image? FaceLower;
+    }
+
     private const float ScreenSize = 1048f;
     private const float CutY = 40f;
 
@@ -43,8 +65,8 @@ internal sealed class OrganRepairMinigame : Minigame
     private bool _gauzeDragging;
     private Vector2 _gauzePos;
     private static readonly Vector2 GauzeHome = new Vector2(250f, -170f);   // 初始放在离伤口较远的地方
-    private static readonly Vector2 GauzeSize = new Vector2(300f, 260f);    // 拖动时大小
-    private static readonly Vector2 GauzePlaced = new Vector2(386f, 206f);  // 盖到创口后的大小（盖满整个伤口）
+    private static readonly Vector2 GauzeSize = new Vector2(360f, 340f);    // 拖动时大小（贴图是 300x300 方形，保持接近方形）
+    private static readonly Vector2 GauzePlaced = new Vector2(400f, 360f);  // 盖上后的大小：宽过 380 的创口，高过最多 3 处伤口（±140）
     private RectTransform? _boneClip;      // 断骨裁剪容器（RectMask2D）
     private float[] _gapXs = System.Array.Empty<float>();     // 本次手术的断口位置
     private float[] _pieceXs = System.Array.Empty<float>();   // 每节骨头的中心
@@ -58,7 +80,6 @@ internal sealed class OrganRepairMinigame : Minigame
     private Image? _cutSkinLower;     // 下唇（皮肤）
     private Image? _cutFaceUpper;     // 上唇切面（肌肉断面 + 阴影）
     private Image? _cutFaceLower;     // 下唇切面
-    private readonly List<Image> _stitches = new();
     private readonly List<Image> _threads = new();   // 缝合线（点与点之间的淡蓝线）
     private readonly List<Image> _dashes = new();
     private Image? _upperClamp;
@@ -101,6 +122,17 @@ internal sealed class OrganRepairMinigame : Minigame
     private float _sutureStartBleed;
     private float _sutureStartSkin;
     private float _sutureMisstep;      // 缝合失误条：扎错一次 +0.2，约 5 次失败
+    private float _sutureDx;           // 相邻针眼水平间距（针数多时收窄）
+    private float _sutureHitRadius;    // 本次缝合的判定半径（密时收窄，避免点哪都算中）
+    private float _suturePointSize;    // 针眼贴图边长（密时收窄，避免重叠）
+    private float _bleedPerStitch;     // 止血：每缝一针减掉的 bleedAmount
+    private float _bleedLitersPerUnit; // 止血：1 点 bleedAmount 等于多少升/分钟
+    private float _kitSpent;           // 本次小游戏已提交/扣掉的手术包耐久（客机本地 condition 不变）
+    private readonly List<Wound> _bleedWounds = new();   // 止血手术摆出来的所有伤口
+    private Wound? _activeWound;        // 当前正在缝的那一处
+    private int _woundIndex;            // 当前是第几处伤口
+    private int _stitchedTotal;         // 本次手术已缝的总针数（跨伤口）
+    private int _bleedTotalStitches;    // 本次止血手术规划的总针数
     private float _fractureStartTimer;  // 进骨钉阶段时的剩余愈合时间
     private bool _inputArmed;           // 鼠标松开过一次才允许判定（防止进界面那一帧误触）
 
@@ -161,11 +193,44 @@ internal sealed class OrganRepairMinigame : Minigame
             return;
         }
 
+        // 上限疲劳：该器官的修复次数已用尽时直接退出，手术包不会被消耗。
+        if (_mode == RepairMode.Organ && !_resumeSuture && RepairLimitReached(out int used, out int limit))
+        {
+            Plugin.Log?.LogInfo($"[OrganRepair] aborted: repair limit reached ({used}/{limit}).");
+            Alert("surgery.menu.repair_limit", new object[] { used, limit });
+            Minigame.game.EndMinigame();
+            return;
+        }
+
         // 兜底：智力不足不能做器官衰竭修复（多人时以操刀者为准）
         if (!_resumeSuture && !OrganSurgeryGate.CanOperate(out int intellect))
         {
             Plugin.Log?.LogInfo($"[OrganRepair] 智力不足：INT={intellect}（需要 > {OrganSurgeryGate.MinIntellect}），取消手术");
             Alert("surgery.menu.need_int");
+            Minigame.game.EndMinigame();
+            return;
+        }
+
+        // 状态守卫：骨折内固定只解除 broken、清空 boneHealTimer，脱臼要做的是复位。
+        // 菜单入口已有 CanFracture 检查，这里再挡一道，防止任何绕过菜单的启动路径白扣一整台耐久。
+        if (_mode == RepairMode.Fracture && !LimbSurgery.CanFracture(_limb))
+        {
+            Plugin.Log?.LogInfo("[OrganRepair] aborted: limb is not fractured.");
+            Alert("surgery.menu.no_fracture");
+            Minigame.game.EndMinigame();
+            return;
+        }
+
+        // 耐久预检：器官 / 骨折要求付清整台（切开 + 撑开 + 注射 + 缝合），不够就拒绝开工；
+        // 止血按针收费，只要还能支付一针就允许开刀，缝到耐久用尽为止。
+        // 旧实现不检查，耐久中途归零会被原版销毁手术包，MinigameBase 随即静默结束小游戏：
+        // 器官可能已经修好，但创口不缝合、玩家也看不到任何提示。
+        // 从注射小游戏回来（_resumeSuture）时前面的阶段已经扣过，只剩注射 + 缝合，不再重复预检。
+        if (!_resumeSuture && !CanStartMode())
+        {
+            float have = _item != null ? _item.condition : 0f;
+            Plugin.Log?.LogInfo($"[OrganRepair] aborted: kit durability {have:0.###} cannot cover this procedure.");
+            Alert("surgery.menu.kit_worn");
             Minigame.game.EndMinigame();
             return;
         }
@@ -189,7 +254,7 @@ internal sealed class OrganRepairMinigame : Minigame
         BuildMisstepBar();
         if (_mode == RepairMode.Bleed)
         {
-            SetupClosedWound();
+            // 止血的创口在 BeginSuture 里按规划摆（可能多处），不用主切口的单伤口外观。
             BeginSuture();
         }
         else if (_resumeSuture)
@@ -200,7 +265,7 @@ internal sealed class OrganRepairMinigame : Minigame
             _phase = Phase.Suture;
             _withdrawing = true;
             _withdrawT = 0f;
-            SetGuide("organRepair.guide.suture");
+            SetGuide("organRepair.guide.suture", new object[] { SutureDefaultPoints, 1, 1 });
         }
         else
         {
@@ -326,88 +391,139 @@ internal sealed class OrganRepairMinigame : Minigame
         CreateIncisionObjects();
     }
 
-    /// <summary>创建创口腔体和上下皮缘（不含引导虚线）。</summary>
+    /// <summary>创建主切口（器官 / 骨折用）：结果写回主切口字段，切开与撑开阶段都读它们。</summary>
     private void CreateIncisionObjects()
     {
-        _cutBaseArt = SurgeryArt.Get("surgery_incision_cavity.png");
-        _cutSkinArt = SurgeryArt.Get("surgery_incision_skin.png");
-        _cutSkinUpperArt = SurgeryArt.Get("surgery_incision_skin_upper.png");
-        _cutSkinLowerArt = SurgeryArt.Get("surgery_incision_skin_lower.png");
-        bool splitLip = _cutSkinUpperArt != null && _cutSkinLowerArt != null;
+        var wound = CreateIncisionAt(CutY);
+        _cutBaseArt = wound.CavityArt;
+        _cutSkinArt = wound.SkinArt;
+        _cutSkinUpperArt = wound.SkinUpperArt;
+        _cutSkinLowerArt = wound.SkinLowerArt;
+        _cutFaceUpperArt = wound.FaceUpperArt;
+        _cutFaceLowerArt = wound.FaceLowerArt;
+        _cutBase = wound.Cavity;
+        _cutSkin = wound.Skin;
+        _cutSkinUpper = wound.SkinUpper;
+        _cutSkinLower = wound.SkinLower;
+        _cutFaceUpper = wound.FaceUpper;
+        _cutFaceLower = wound.FaceLower;
+    }
 
-        _cutBase = AddImage(_cutBaseArt ?? WhiteSprite(null), new Vector2(-180f, CutY),
-            _cutBaseArt != null ? new Vector2(360f, IncisionCavityH) : new Vector2(1f, 6f),
-            _cutBaseArt != null ? Color.white : new Color(0.35f, 0.02f, 0.02f, 1f));
-        if (_cutBase != null) _cutBase.rectTransform.pivot = new Vector2(0f, 0.5f);
-        if (_cutBaseArt != null && _cutBase != null)
+    /// <summary>
+    /// 在指定高度建一条切口（腔体 + 上下皮缘 + 上下切面），初始全部隐藏。
+    /// 主切口与止血手术的多处伤口共用这一个构建器，保证外观完全一致。
+    /// </summary>
+    private Wound CreateIncisionAt(float y)
+    {
+        var wound = new Wound { Y = y };
+        wound.CavityArt = SurgeryArt.Get("surgery_incision_cavity.png");
+        wound.SkinArt = SurgeryArt.Get("surgery_incision_skin.png");
+        wound.SkinUpperArt = SurgeryArt.Get("surgery_incision_skin_upper.png");
+        wound.SkinLowerArt = SurgeryArt.Get("surgery_incision_skin_lower.png");
+        wound.FaceUpperArt = SurgeryArt.Get("surgery_incision_cutface_upper.png");
+        wound.FaceLowerArt = SurgeryArt.Get("surgery_incision_cutface_lower.png");
+        bool splitLip = wound.SkinUpperArt != null && wound.SkinLowerArt != null;
+
+        wound.Cavity = AddImage(wound.CavityArt ?? WhiteSprite(null), new Vector2(-180f, y),
+            wound.CavityArt != null ? new Vector2(360f, IncisionCavityH) : new Vector2(1f, 6f),
+            wound.CavityArt != null ? Color.white : new Color(0.35f, 0.02f, 0.02f, 1f));
+        if (wound.Cavity != null) wound.Cavity.rectTransform.pivot = new Vector2(0f, 0.5f);
+        if (wound.CavityArt != null && wound.Cavity != null)
         {
-            SetFilled(_cutBase);
-            _cutBase.fillAmount = 0f;
+            SetFilled(wound.Cavity);
+            wound.Cavity.fillAmount = 0f;
         }
-        if (_cutBase != null) _cutBase.gameObject.SetActive(false);
-
-        _cutFaceUpperArt = SurgeryArt.Get("surgery_incision_cutface_upper.png");
-        _cutFaceLowerArt = SurgeryArt.Get("surgery_incision_cutface_lower.png");
+        if (wound.Cavity != null) wound.Cavity.gameObject.SetActive(false);
 
         if (splitLip)
         {
             // 上唇：皮肤（锚在切缘向上长）+ 切面（锚在切缘向下长）
-            _cutSkinUpper = AddImage(_cutSkinUpperArt!, new Vector2(-190f, CutY),
+            wound.SkinUpper = AddImage(wound.SkinUpperArt!, new Vector2(-190f, y),
                 new Vector2(380f, IncisionSkinH2), Color.white);
-            if (_cutSkinUpper != null)
+            if (wound.SkinUpper != null)
             {
-                _cutSkinUpper.rectTransform.pivot = new Vector2(0f, 0f);
-                _cutSkinUpper.rectTransform.anchoredPosition = new Vector2(-190f, CutY);
-                SetFilled(_cutSkinUpper);
-                _cutSkinUpper.fillAmount = 0f;
-                _cutSkinUpper.gameObject.SetActive(false);
+                wound.SkinUpper.rectTransform.pivot = new Vector2(0f, 0f);
+                wound.SkinUpper.rectTransform.anchoredPosition = new Vector2(-190f, y);
+                SetFilled(wound.SkinUpper);
+                wound.SkinUpper.fillAmount = 0f;
+                wound.SkinUpper.gameObject.SetActive(false);
             }
-            _cutFaceUpper = AddImage(_cutFaceUpperArt ?? WhiteSprite(null), new Vector2(-190f, CutY),
-                new Vector2(380f, IncisionFaceH), _cutFaceUpperArt != null ? Color.white : new Color(0.94f, 0.75f, 0f, 1f));
-            if (_cutFaceUpper != null)
+            wound.FaceUpper = AddImage(wound.FaceUpperArt ?? WhiteSprite(null), new Vector2(-190f, y),
+                new Vector2(380f, IncisionFaceH), wound.FaceUpperArt != null ? Color.white : new Color(0.94f, 0.75f, 0f, 1f));
+            if (wound.FaceUpper != null)
             {
-                _cutFaceUpper.rectTransform.pivot = new Vector2(0f, 1f);
-                _cutFaceUpper.rectTransform.anchoredPosition = new Vector2(-190f, CutY);
-                if (_cutFaceUpperArt != null) SetFilled(_cutFaceUpper);
-                _cutFaceUpper.fillAmount = 0f;
-                _cutFaceUpper.gameObject.SetActive(false);
+                wound.FaceUpper.rectTransform.pivot = new Vector2(0f, 1f);
+                wound.FaceUpper.rectTransform.anchoredPosition = new Vector2(-190f, y);
+                if (wound.FaceUpperArt != null) SetFilled(wound.FaceUpper);
+                wound.FaceUpper.fillAmount = 0f;
+                wound.FaceUpper.gameObject.SetActive(false);
             }
 
             // 下唇：皮肤向下长 + 切面向上长
-            _cutSkinLower = AddImage(_cutSkinLowerArt!, new Vector2(-190f, CutY),
+            wound.SkinLower = AddImage(wound.SkinLowerArt!, new Vector2(-190f, y),
                 new Vector2(380f, IncisionSkinH2), Color.white);
-            if (_cutSkinLower != null)
+            if (wound.SkinLower != null)
             {
-                _cutSkinLower.rectTransform.pivot = new Vector2(0f, 1f);
-                _cutSkinLower.rectTransform.anchoredPosition = new Vector2(-190f, CutY);
-                SetFilled(_cutSkinLower);
-                _cutSkinLower.fillAmount = 0f;
-                _cutSkinLower.gameObject.SetActive(false);
+                wound.SkinLower.rectTransform.pivot = new Vector2(0f, 1f);
+                wound.SkinLower.rectTransform.anchoredPosition = new Vector2(-190f, y);
+                SetFilled(wound.SkinLower);
+                wound.SkinLower.fillAmount = 0f;
+                wound.SkinLower.gameObject.SetActive(false);
             }
-            _cutFaceLower = AddImage(_cutFaceLowerArt ?? WhiteSprite(null), new Vector2(-190f, CutY),
-                new Vector2(380f, IncisionFaceH), _cutFaceLowerArt != null ? Color.white : new Color(0.94f, 0.75f, 0f, 1f));
-            if (_cutFaceLower != null)
+            wound.FaceLower = AddImage(wound.FaceLowerArt ?? WhiteSprite(null), new Vector2(-190f, y),
+                new Vector2(380f, IncisionFaceH), wound.FaceLowerArt != null ? Color.white : new Color(0.94f, 0.75f, 0f, 1f));
+            if (wound.FaceLower != null)
             {
-                _cutFaceLower.rectTransform.pivot = new Vector2(0f, 0f);
-                _cutFaceLower.rectTransform.anchoredPosition = new Vector2(-190f, CutY);
-                if (_cutFaceLowerArt != null) SetFilled(_cutFaceLower);
-                _cutFaceLower.fillAmount = 0f;
-                _cutFaceLower.gameObject.SetActive(false);
+                wound.FaceLower.rectTransform.pivot = new Vector2(0f, 0f);
+                wound.FaceLower.rectTransform.anchoredPosition = new Vector2(-190f, y);
+                if (wound.FaceLowerArt != null) SetFilled(wound.FaceLower);
+                wound.FaceLower.fillAmount = 0f;
+                wound.FaceLower.gameObject.SetActive(false);
             }
         }
         else
         {
             // 没有拆分的皮缘贴图时，回退到整张皮缘图（不能上下撑开）。
-            _cutSkin = AddImage(_cutSkinArt ?? WhiteSprite(null), new Vector2(_cutSkinArt != null ? -190f : -180f, CutY),
-                _cutSkinArt != null ? new Vector2(380f, IncisionSkinH) : new Vector2(1f, 10f),
-                _cutSkinArt != null ? Color.white : new Color(0.9f, 0.55f, 0.5f, 0.9f));
-            if (_cutSkin != null) _cutSkin.rectTransform.pivot = new Vector2(0f, 0.5f);
-            if (_cutSkinArt != null && _cutSkin != null)
+            wound.Skin = AddImage(wound.SkinArt ?? WhiteSprite(null), new Vector2(wound.SkinArt != null ? -190f : -180f, y),
+                wound.SkinArt != null ? new Vector2(380f, IncisionSkinH) : new Vector2(1f, 10f),
+                wound.SkinArt != null ? Color.white : new Color(0.9f, 0.55f, 0.5f, 0.9f));
+            if (wound.Skin != null) wound.Skin.rectTransform.pivot = new Vector2(0f, 0.5f);
+            if (wound.SkinArt != null && wound.Skin != null)
             {
-                SetFilled(_cutSkin);
-                _cutSkin.fillAmount = 0f;
+                SetFilled(wound.Skin);
+                wound.Skin.fillAmount = 0f;
             }
-            if (_cutSkin != null) _cutSkin.gameObject.SetActive(false);
+            if (wound.Skin != null) wound.Skin.gameObject.SetActive(false);
+        }
+        return wound;
+    }
+
+    /// <summary>把一处切口摆成「已切开、待缝合」的样子（止血手术用）。</summary>
+    private static void ShowClosedIncision(Wound wound)
+    {
+        if (wound.Cavity != null)
+        {
+            wound.Cavity.gameObject.SetActive(true);
+            if (wound.CavityArt != null) wound.Cavity.fillAmount = 1f;
+        }
+        if (wound.SkinUpper != null) { wound.SkinUpper.gameObject.SetActive(true); wound.SkinUpper.fillAmount = 1f; }
+        if (wound.SkinLower != null) { wound.SkinLower.gameObject.SetActive(true); wound.SkinLower.fillAmount = 1f; }
+        if (wound.Skin != null)
+        {
+            wound.Skin.gameObject.SetActive(true);
+            if (wound.SkinArt != null) wound.Skin.fillAmount = 1f;
+        }
+        if (wound.FaceUpper != null)
+        {
+            wound.FaceUpper.gameObject.SetActive(true);
+            if (wound.FaceUpperArt != null) wound.FaceUpper.fillAmount = 1f;
+            wound.FaceUpper.color = Color.white;
+        }
+        if (wound.FaceLower != null)
+        {
+            wound.FaceLower.gameObject.SetActive(true);
+            if (wound.FaceLowerArt != null) wound.FaceLower.fillAmount = 1f;
+            wound.FaceLower.color = Color.white;
         }
     }
 
@@ -621,8 +737,14 @@ internal sealed class OrganRepairMinigame : Minigame
     // 针相对手的位置（画面单位，想调针的位置改这里）
     private const float SutureNeedleH = 190f;
 
-    // 缝合判定半径（越小越难，鼠标必须压在针眼上）
-    private const float SutureHitRadius = 22f;
+    // 缝合判定半径：6 针时是 22（越小越难，鼠标必须压在针眼上）；针数变密时按间距收窄。
+    private const float SutureHitRadiusMax = 22f;
+    private const float SutureHitRadiusMin = 10f;
+    private const int SutureDefaultPoints = 6;      // 器官 / 骨折：固定 6 针
+    private const float WoundSpacing = 140f;         // 多处伤口上下间距（手术视野高 620）
+    private const float SutureSpanX = 160f;         // 针眼左右各到 160（创口 360 宽）
+    private const float SutureRowOffset = 20f;      // 上下交错，避免相邻针眼挤在一条线上
+    private const float SuturePointSize = 18f;
 
     // 「手 + 针」贴图里针尖的像素坐标（改这两个数就能把判定点对准针头）
     private const float NeedleTipPxX = 8f;
@@ -790,11 +912,13 @@ internal sealed class OrganRepairMinigame : Minigame
         if (MinigameBase.main == null || MinigameBase.main.currentMinigame != null)
         {
             Plugin.Log.LogWarning("[OrganRepair] inject aborted: minigame slot still occupied.");
+            AbortAlert("organRepair.aborted");
             yield break;
         }
         if (limb?.body == null)
         {
             Plugin.Log.LogWarning("[OrganRepair] inject aborted: target limb/body lost.");
+            AbortAlert("organRepair.aborted");
             yield break;
         }
 
@@ -804,19 +928,26 @@ internal sealed class OrganRepairMinigame : Minigame
         if (healer == null || !healer.FindByIdThorough(id, out med) || med == null || med.condition <= 0f)
         {
             Plugin.Log.LogWarning($"[OrganRepair] inject aborted: no usable '{id}' in healer inventory.");
+            AbortAlert("organRepair.aborted");
             yield break;
         }
 
         float injected = 0f;
         bool done = false;
         var medicine = med;
+        // 原版注射小游戏把 currentItem.condition 当进度：condition 归零就停止回调 OnUse。
+        // 旧实现按 amount 原样扣药，condition < 1 的药必然在 injected 推满之前归零，
+        // 于是必然落进「注射中断」分支（整支药作废 + 手术取消）。
+        // 改为按初始 condition 归一化：推入比例 = 药品消耗比例，injected 推满时药正好用完。
+        // 客机本地 condition 不会变（耐久由主机扣），归一化后两端扣掉的药量一致。
+        float doseStart = Mathf.Max(1e-4f, medicine.condition);
         SyringeMinigame.OnSyringeUse onUse = amount =>
         {
             if (done) return;
             injected = Mathf.Clamp01(injected + amount);
             // v0.6：药品耐久由主机权威持有，客机本地写会被覆盖，改为按增量同步。
             if (medicine != null)
-                SurgerySideEffectSync.ConsumeCondition(medicine, amount, "inject-dose");
+                SurgerySideEffectSync.ConsumeCondition(medicine, amount * doseStart, "inject-dose");
             if (injected >= 0.999f)
             {
                 done = true;
@@ -830,6 +961,7 @@ internal sealed class OrganRepairMinigame : Minigame
         if (MinigameBase.main.currentMinigame == null)
         {
             Plugin.Log.LogWarning("[OrganRepair] inject aborted: syringe minigame was not opened.");
+            AbortAlert("organRepair.aborted");
             yield break;
         }
 
@@ -859,6 +991,7 @@ internal sealed class OrganRepairMinigame : Minigame
         if (injected <= 0.0001f)
         {
             Plugin.Log.LogInfo("[OrganRepair] injection exited before any dose; no medicine consumed.");
+            AbortAlert("organRepair.aborted");
             yield break;
         }
 
@@ -874,36 +1007,37 @@ internal sealed class OrganRepairMinigame : Minigame
             yield break;
         }
 
-        SettleInjection(limb, item, isCms, liver, injected);
+        SettleInjection(limb, liver, injected);
 
         for (int i = 0; i < 30 && MinigameBase.main != null && MinigameBase.main.currentMinigame != null; i++)
             yield return null;
         if (MinigameBase.main == null || MinigameBase.main.currentMinigame != null)
         {
             Plugin.Log.LogWarning("[OrganRepair] cannot resume suture: minigame slot still occupied.");
+            AbortAlert("organRepair.suture_skipped");
             yield break;
         }
         if (item == null || limb?.body == null)
         {
             Plugin.Log.LogWarning("[OrganRepair] cannot resume suture: item or limb lost.");
+            AbortAlert("organRepair.suture_skipped");
             yield break;
         }
         // 回到缝合阶段（进去后会先把夹子收回）
         MinigameBase.main.StartMinigame(new OrganRepairMinigame(limb, item, isCms, liver, true), item);
     }
 
-    /// <summary>注射结束的结算：扣药、扣工具耐久、修复器官、加疼痛。</summary>
-    private static void SettleInjection(Limb limb, Item item, bool isCms, bool liver, float injected)
+    /// <summary>注射结束的结算：修复器官、加疼痛。</summary>
+    /// <remarks>
+    /// 药品耐久已在 onUse 里按增量同步扣过；手术包耐久按阶段在缝合开场（<see cref="Start"/>）扣一次。
+    /// 旧实现在这里又按 injected 扣了一次「inject-tool」（CMS 0.5 / Surv12 0.3），
+    /// 注射环节因此被扣两遍：CMS 一次器官修复合计 1.00、Surv12 合计 0.46。
+    /// 现在只留按阶段的 SurgeryCost.OrganInject：CMS 合计 0.50、Surv12 合计 0.16。
+    /// </remarks>
+    private static void SettleInjection(Limb limb, bool liver, float injected)
     {
         if (limb == null) return;
         injected = Mathf.Clamp01(injected);
-
-        // 药品耐久已在 onUse 里按增量同步扣过，这里不再重复扣（v0.6）。
-        if (item != null)
-        {
-            float dur = (isCms ? 0.5f : 0.3f) * injected;
-            SurgerySideEffectSync.ConsumeCondition(item, dur, "inject-tool");
-        }
 
         if (injected >= 0.5f)
         {
@@ -917,50 +1051,140 @@ internal sealed class OrganRepairMinigame : Minigame
 
     // ---------------------------------------------------------- Suture
 
-    private void BuildSuturePoints()
+    /// <summary>按针数算排版：间距、判定半径、针眼边长。针数多时三者一起收，避免重叠与「点哪都算中」。</summary>
+    private static void ComputeSutureLayout(int count, out float dx, out float hitRadius, out float pointSize)
+    {
+        dx = count > 1 ? (SutureSpanX * 2f) / (count - 1) : 0f;
+        hitRadius = count > 1
+            ? Mathf.Clamp(dx * 0.5f, SutureHitRadiusMin, SutureHitRadiusMax)
+            : SutureHitRadiusMax;
+        pointSize = Mathf.Clamp(dx * 0.6f, 12f, SuturePointSize);
+    }
+
+    /// <summary>在指定高度生成一排针眼放进 into（止血手术每处伤口各有自己的一排）。</summary>
+    private void CreateSuturePoints(int count, float centerY, List<Image> into)
+    {
+        count = Mathf.Clamp(count, 1, BleedSuturePlan.StitchesPerWound);
+        ComputeSutureLayout(count, out float dx, out _, out float pointSize);
+        var pointArt = SurgeryArt.Get("surgery_suture_point.png");
+        for (int i = 0; i < count; i++)
+        {
+            float x = count > 1 ? -SutureSpanX + i * dx : 0f;
+            float y = centerY + (i % 2 == 0 ? SutureRowOffset : -SutureRowOffset);
+            var p = AddImage(pointArt ?? CircleSprite(new Color(0.95f, 0.95f, 0.9f)), new Vector2(x, y),
+                new Vector2(pointSize, pointSize), Color.white);
+            if (p != null) into.Add(p);
+        }
+    }
+
+    /// <summary>主切口（器官 / 骨折）的一排针眼。</summary>
+    private void BuildSuturePoints(int count)
     {
         _sutureIndex = 0;
-        var xs = new[] { -150f, -90f, -30f, 30f, 90f, 150f };
-        var pointArt = SurgeryArt.Get("surgery_suture_point.png");
-        for (int i = 0; i < xs.Length; i++)
-        {
-            float y = CutY + (i % 2 == 0 ? 20f : -20f);
-            var p = AddImage(pointArt ?? CircleSprite(new Color(0.95f, 0.95f, 0.9f)), new Vector2(xs[i], y), new Vector2(18f, 18f), Color.white);
-            if (p != null) _suturePoints.Add(p);
-        }
-        // 判定点标记：红色小圆，显示当前"针尖判定点"到底在哪
+        CreateSuturePoints(count, CutY, _suturePoints);
+        ComputeSutureLayout(_suturePoints.Count, out _sutureDx, out _sutureHitRadius, out _suturePointSize);
+        EnsureTipMarker();
+    }
+
+    /// <summary>判定点标记：红色小圆，显示当前"针尖判定点"到底在哪（整个小游戏只要一个）。</summary>
+    private void EnsureTipMarker()
+    {
+        if (_tipMarker != null) return;
         _tipMarker = AddImage(CircleSprite(new Color(1f, 0.15f, 0.15f)), Vector2.zero,
             new Vector2(14f, 14f), new Color(1f, 1f, 1f, 0.9f));
-
         // 针已经画在"手 + 针"合成贴图里，不再单独生成针图
+    }
+
+    /// <summary>止血手术的规划：总针数拆到几处伤口上，每处最多 6 针。</summary>
+    private BleedSuturePlan PlanBleed()
+    {
+        var plan = BleedSuturePlan.For(_limb, _sutureStartBleed);
+        _bleedPerStitch = plan.BleedPerStitch;
+        _bleedLitersPerUnit = BleedSuturePlan.LitersPerMinutePerBleedUnit(BleedSuturePlan.SpeedMultOf(_limb));
+        _bleedTotalStitches = plan.TotalStitches;
+        Plugin.Log?.LogInfo($"[OrganRepair] bleed plan: {plan.BleedRateLitersPerMinute:0.###} l/m → " +
+                            $"{plan.TotalStitches} stitches over {plan.Wounds} wound(s), " +
+                            $"{plan.BleedPerStitch:0.###} bleedAmount each, " +
+                            $"residual {plan.ResidualLitersPerMinute:0.###} l/m.");
+        return plan;
+    }
+
+    /// <summary>止血手术：按规划把伤口上下排开，针眼先全部藏着，缝到哪处再亮哪处。</summary>
+    private void BuildBleedWounds(BleedSuturePlan plan)
+    {
+        _bleedWounds.Clear();
+        for (int i = 0; i < plan.Wounds; i++)
+        {
+            // 从上往下排，整体以主切口高度为中心
+            float y = CutY + WoundSpacing * ((plan.Wounds - 1) * 0.5f - i);
+            var wound = CreateIncisionAt(y);
+            wound.PlannedStitches = plan.StitchesInWound(i);
+            ShowClosedIncision(wound);
+            CreateSuturePoints(wound.PlannedStitches, y, wound.Points);
+            foreach (var point in wound.Points)
+                if (point != null) point.gameObject.SetActive(false);
+            _bleedWounds.Add(wound);
+        }
+    }
+
+    /// <summary>切到第 index 处伤口：亮出它的针眼，从第一针开始缝。</summary>
+    private void BeginWound(int index)
+    {
+        _woundIndex = index;
+        var wound = _bleedWounds[index];
+        _activeWound = wound;
+        _suturePoints.Clear();
+        _suturePoints.AddRange(wound.Points);
+        foreach (var point in _suturePoints)
+            if (point != null) point.gameObject.SetActive(true);
+        _sutureIndex = 0;
+        ComputeSutureLayout(_suturePoints.Count, out _sutureDx, out _sutureHitRadius, out _suturePointSize);
+        HighlightSuturePoints();
+        SetGuide("organRepair.guide.suture",
+            new object[] { _suturePoints.Count, index + 1, _bleedWounds.Count });
+    }
+
+    /// <summary>当前这一排针眼：第一个待缝的标黄，其余标白。</summary>
+    private void HighlightSuturePoints()
+    {
+        for (int i = 0; i < _suturePoints.Count; i++)
+            _suturePoints[i].color = i == _sutureIndex ? new Color(1f, 0.85f, 0.3f) : new Color(0.9f, 0.9f, 0.85f);
     }
 
     private void BeginSuture()
     {
         _phase = Phase.Suture;
         _sutureIndex = 0;
+        _stitchedTotal = 0;
+        _woundIndex = 0;
         _sutureStartBleed = _limb != null ? _limb.bleedAmount : 0f;   // 作为缝合止血的起点
         _sutureStartSkin = _limb != null ? _limb.skinHealth : 0f;
         _sutureMisstep = 0f;
         _inputArmed = false;
         SurgeryHandScale.Set(0.45f);   // 手小一点，针更显眼
-        SetGuide("organRepair.guide.suture");
+
+        if (_mode == RepairMode.Bleed)
+        {
+            // 止血：可能有多处伤口，逐处缝合
+            BuildBleedWounds(PlanBleed());
+            EnsureTipMarker();
+            BeginWound(0);
+            ApplyBleedProgress();
+            return;
+        }
+
+        BuildSuturePoints(SutureDefaultPoints);
+        SetGuide("organRepair.guide.suture", new object[] { _suturePoints.Count, 1, 1 });
         if (_cutBase != null && _cutBaseArt == null) _cutBase.rectTransform.sizeDelta = new Vector2(360f, 12f);
         if (_cutSkin != null && _cutSkinArt == null) _cutSkin.rectTransform.sizeDelta = new Vector2(360f, 34f);
-        BuildSuturePoints();
         ApplySutureProgress(0);
-        for (int i = 0; i < _suturePoints.Count; i++)
-            _suturePoints[i].color = i == 0 ? new Color(1f, 0.85f, 0.3f) : new Color(0.9f, 0.9f, 0.85f);
+        HighlightSuturePoints();
     }
 
-    /// <summary>缝合进度 → 创口合拢 + 切面/腔体淡出。</summary>
+    /// <summary>器官 / 骨折：缝合把创口合上，出血按进度线性收敛到 0，皮肤回升到 90。</summary>
     private void ApplySutureProgress(int stitched)
     {
         float done = (float)stitched / Mathf.Max(1, _suturePoints.Count);     // 0 → 1
-        float k = 1f - done;                                                  // 1 → 0
-
-        // 缝一针止一部分血：缝完最后一针就完全止住（无需等到敷纱布）
-        // 同时皮肤完整度线性回升到 90
         // v0.6：这两个字段是 HealthSynced，客机本地写会被主机快照覆盖，
         // 改为把「目标值」交给主机，由主机在权威状态上取 Min/Max。
         if (_limb != null)
@@ -969,8 +1193,36 @@ internal sealed class OrganRepairMinigame : Minigame
             float skinTarget = Mathf.Lerp(_sutureStartSkin, 90f, done);
             SurgerySideEffectSync.ApplySutureTargets(_limb, bleedTarget, skinTarget);
         }
-        // 只让表皮那圈黄色逐渐消失，创口内部不露
-        var tint = new Color(1f, 1f, 1f, Mathf.Clamp01(k));
+        FadeIncision(null, done);
+    }
+
+    /// <summary>
+    /// 止血：每缝一针减掉固定的一档出血（0.05 升/分钟），缝完也不清空剩余出血；
+    /// 皮肤按总进度回升到 90；当前这一处伤口按自己的进度合拢。
+    /// </summary>
+    private void ApplyBleedProgress()
+    {
+        if (_limb != null)
+        {
+            float bleedTarget = Mathf.Max(0f, _sutureStartBleed - _stitchedTotal * _bleedPerStitch);
+            float overall = (float)_stitchedTotal / Mathf.Max(1, _bleedTotalStitches);
+            float skinTarget = Mathf.Lerp(_sutureStartSkin, 90f, overall);
+            SurgerySideEffectSync.ApplySutureTargets(_limb, bleedTarget, skinTarget);
+        }
+        FadeIncision(_activeWound, (float)_sutureIndex / Mathf.Max(1, _suturePoints.Count));
+    }
+
+    /// <summary>只让表皮那圈黄色逐渐消失，创口内部不露（wound 为空时淡主切口）。</summary>
+    private void FadeIncision(Wound? wound, float done)
+    {
+        var tint = new Color(1f, 1f, 1f, Mathf.Clamp01(1f - done));
+        if (wound != null)
+        {
+            if (wound.FaceUpper != null) wound.FaceUpper.color = tint;
+            if (wound.FaceLower != null) wound.FaceLower.color = tint;
+            if (wound.Cavity != null) wound.Cavity.color = tint;
+            return;
+        }
         if (_cutFaceUpper != null) _cutFaceUpper.color = tint;
         if (_cutFaceLower != null) _cutFaceLower.color = tint;
         if (_cutBase != null) _cutBase.color = tint;
@@ -989,14 +1241,6 @@ internal sealed class OrganRepairMinigame : Minigame
         float angle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
         img.rectTransform.localRotation = Quaternion.Euler(0f, 0f, angle);
         _threads.Add(img);
-    }
-
-    private void AddStitch(float x)
-    {
-        var art = SurgeryArt.Get("surgery_suture_stitch.png");
-        var img = AddImage(art ?? WhiteSprite(null), new Vector2(x, CutY), new Vector2(28f, 18f),
-            art != null ? Color.white : new Color(0.24f, 0.43f, 0.75f, 1f));
-        if (img != null) _stitches.Add(img);
     }
 
     private void UpdateSuture()
@@ -1041,7 +1285,7 @@ internal sealed class OrganRepairMinigame : Minigame
         float dExp = Vector2.Distance(tip, _suturePoints[expected].rectTransform.anchoredPosition);
 
         // 只要没点中"当前这个针眼"，一律算扎错（空白处也算）
-        if (dExp > SutureHitRadius)
+        if (dExp > _sutureHitRadius)
         {
             if (_sutureWrongCooldown <= 0f)
             {
@@ -1061,15 +1305,33 @@ internal sealed class OrganRepairMinigame : Minigame
         }
 
         int hitIdx = expected;
+
+        // 止血按针收费：手术包付不起下一针就停在这里（创口不缝合、不敷纱布、不消毒）。
+        if (_mode == RepairMode.Bleed && !CanPayStitch())
+        {
+            AbortSutureOutOfKit();
+            return;
+        }
+
         Vector2 stitchedPos = _suturePoints[hitIdx].rectTransform.anchoredPosition;
         _suturePoints[hitIdx].color = new Color(0.4f, 0.9f, 0.4f);
         _sutureIndex++;
+        _stitchedTotal++;      // 跨伤口累计：出血与皮肤按它算
 
         // 连上一个针眼 → 这一段就是缝线
         if (hitIdx > 0)
             AddThread(_suturePoints[hitIdx - 1].rectTransform.anchoredPosition, stitchedPos);
 
-        ApplySutureProgress(_sutureIndex);
+        if (_mode == RepairMode.Bleed)
+        {
+            ChargeKit(SurgeryCost.BleedStitch(_isCms), "bleed-stitch");
+            ApplyBleedProgress();
+        }
+        else
+        {
+            ApplySutureProgress(_sutureIndex);
+        }
+
         Sound.Play("prosthesisclick", Vector2.zero, true, false, null, 1f, 1f, true);
         if (_sutureIndex < _suturePoints.Count)
             _suturePoints[_sutureIndex].color = new Color(1f, 0.85f, 0.3f);
@@ -1078,7 +1340,13 @@ internal sealed class OrganRepairMinigame : Minigame
         {
             if (_mode == RepairMode.Bleed)
             {
-                SurgeryCost.Consume(_item, SurgeryCost.BleedSuture(_isCms), "bleed-suture");
+                // 这一处缝完了：还有伤口就换下一处，全部缝完才敷纱布。
+                if (_woundIndex + 1 < _bleedWounds.Count)
+                {
+                    BeginWound(_woundIndex + 1);
+                    return;
+                }
+                // 每针已经单独扣过耐久，纱布在 FinishBleed 里扣。
                 BeginGauze();
             }
             else if (_mode == RepairMode.Fracture)
@@ -1092,6 +1360,28 @@ internal sealed class OrganRepairMinigame : Minigame
                 FinishSurgery();
             }
         }
+    }
+
+    /// <summary>手术包还能不能支付下一针（客机本地 condition 不变，用本次已提交的量估算余量）。</summary>
+    private bool CanPayStitch() =>
+        SurgeryCost.CanStartBleed(_item, _isCms, LocalKitSpend);
+
+    /// <summary>客机提交给主机的耐久要自己记账：主机的权威值不会立刻反映到本地 condition。</summary>
+    private float LocalKitSpend => MedicalExecution.IsAuthority ? 0f : _kitSpent;
+
+    private void ChargeKit(float amount, string stage)
+    {
+        SurgeryCost.Consume(_item, amount, stage);
+        _kitSpent += amount;
+    }
+
+    /// <summary>手术包付不起下一针：停在这里，创口不缝合、不敷纱布、也不消毒。</summary>
+    private void AbortSutureOutOfKit()
+    {
+        Plugin.Log?.LogWarning($"[OrganRepair] bleed suture aborted: kit durability {_item?.condition:0.###} " +
+                               $"cannot pay another stitch ({_stitchedTotal}/{_bleedTotalStitches} placed).");
+        Alert("organRepair.bleed.kit_spent", new object[] { _stitchedTotal, _bleedTotalStitches });
+        Minigame.game.EndMinigame();
     }
 
     /// <summary>贴图里的针尖相对手部锚点的偏移（含缩放）。</summary>
@@ -1124,29 +1414,6 @@ internal sealed class OrganRepairMinigame : Minigame
         return offset + NeedleTipNudge;
     }
 
-    /// <summary>只显示一条已合拢的切口（止血手术用）。</summary>
-    private void SetupClosedWound()
-    {
-        CreateIncisionObjects();
-        _cutProgress = 1f;
-        if (_cutBase != null) _cutBase.gameObject.SetActive(true);
-        if (_cutBaseArt != null && _cutBase != null) _cutBase.fillAmount = 1f;
-        if (_cutSkinUpper != null) { _cutSkinUpper.gameObject.SetActive(true); _cutSkinUpper.fillAmount = 1f; }
-        if (_cutSkinLower != null) { _cutSkinLower.gameObject.SetActive(true); _cutSkinLower.fillAmount = 1f; }
-        if (_cutFaceUpper != null)
-        {
-            _cutFaceUpper.gameObject.SetActive(true);
-            if (_cutFaceUpperArt != null) _cutFaceUpper.fillAmount = 1f;
-            _cutFaceUpper.color = Color.white;
-        }
-        if (_cutFaceLower != null)
-        {
-            _cutFaceLower.gameObject.SetActive(true);
-            if (_cutFaceLowerArt != null) _cutFaceLower.fillAmount = 1f;
-            _cutFaceLower.color = Color.white;
-        }
-        ApplyRetract(0f, 0f);
-    }
 
     // ---------------------------------------------------------- 骨钉
 
@@ -1324,6 +1591,7 @@ internal sealed class OrganRepairMinigame : Minigame
         _gauzeDelay = 0.25f;      // 抬手/起手时间，避免缝完最后一针立刻误触
         _gauzeDragging = false;
         _gauzePos = GauzeHome;
+        // 纱布固定盖在手术视野正中（CutY）：多处伤口本来就以它为中心上下排开，一次盖全。
         SetGuide("organRepair.guide.gauze_drag");
         SurgeryHandScale.Set(0.5f);
 
@@ -1338,8 +1606,10 @@ internal sealed class OrganRepairMinigame : Minigame
         Vector2 mouse = MinigameBase.main != null ? MinigameBase.main.GetMousePos() : Minigame.game.handPos;
 
         // 按住纱布才能拖动（按住即可，不要求重新点一次）
+        // 按在纱布上就能拖：判定按纱布的实际矩形，纱布放大后不会「点在边上却抓不到」
         if (!_gauzeDragging && _gauzeDelay <= 0f && Minigame.game.handClicking &&
-            Vector2.Distance(mouse, _gauzePos) <= 90f)
+            Mathf.Abs(mouse.x - _gauzePos.x) <= GauzeSize.x * 0.5f &&
+            Mathf.Abs(mouse.y - _gauzePos.y) <= GauzeSize.y * 0.5f)
         {
             _gauzeDragging = true;
             Sound.Play("prosthesisclick", Vector2.zero, true, false, null, 0.7f, 1.2f, true);
@@ -1358,8 +1628,9 @@ internal sealed class OrganRepairMinigame : Minigame
             {
                 _gauzeDragging = false;
                 // 松手时纱布盖在创口上才算敷上
-                bool overWound = Mathf.Abs(_gauzePos.x) <= 150f &&
-                                 Mathf.Abs(_gauzePos.y - CutY) <= 95f;
+                // 松手后一律吸附到正中：范围放宽到能覆盖上中下三处伤口的位置
+                bool overWound = Mathf.Abs(_gauzePos.x) <= 180f &&
+                                 Mathf.Abs(_gauzePos.y - CutY) <= 150f;
                 if (overWound)
                 {
                     FinishBleed();
@@ -1377,7 +1648,8 @@ internal sealed class OrganRepairMinigame : Minigame
     private void FinishBleed()
     {
         SurgeryCost.Consume(_item, SurgeryCost.BleedGauze(_isCms), "gauze");
-        ApplyProcedure(LimbSurgery.OpStopBleed);
+        // 剩余出血保留：缝合只按针数减掉每针 0.05 升/分钟，这里只做消毒与术后疼痛。
+        ApplyProcedure(LimbSurgery.OpCloseWound);
         SurgerySideEffectSync.AddLimbDelta(_limb, 4f, 0f, 0f);
         if (_gauze != null)
         {
@@ -1387,7 +1659,12 @@ internal sealed class OrganRepairMinigame : Minigame
             _gauze.transform.SetAsLastSibling();
         }
         Sound.Play("prosthesisclick", Vector2.zero, true, false, null, 1f, 1f, true);
-        Alert("organRepair.bleed.done");
+        // 针数被上限截断时会剩下出血：明确告诉玩家还剩多少、可以再做一次。
+        float residual = Mathf.Max(0f, _sutureStartBleed - _stitchedTotal * _bleedPerStitch) * _bleedLitersPerUnit;
+        if (residual > 0.005f)
+            Alert("organRepair.bleed.partial", new object[] { residual.ToString("0.00") });
+        else
+            Alert("organRepair.bleed.done");
         if (_sutureNeedle != null) _sutureNeedle.gameObject.SetActive(false);
         Minigame.game.EndMinigame();
     }
@@ -1422,6 +1699,10 @@ internal sealed class OrganRepairMinigame : Minigame
         {
             LimbSurgery.StopBleed(_limb);
         }
+        else if (op == LimbSurgery.OpCloseWound)
+        {
+            LimbSurgery.CloseWound(_limb);
+        }
         else if (op == LimbSurgery.OpFixFracture)
         {
             _limb.broken = false;
@@ -1445,26 +1726,30 @@ internal sealed class OrganRepairMinigame : Minigame
     /// <summary>多人客机：器官/出血/皮肤由服务器裁决，本地仅在已完成的阶段做即时反馈。</summary>
     private static bool IsClientSide => !MedicalExecution.IsAuthority;
 
-    private void ApplyRepair()
+    /// <summary>
+    /// 开场预检：器官 / 骨折要求付清整台；止血按针收费，只要还能支付一针就允许开刀。
+    /// </summary>
+    private bool CanStartMode() => _mode switch
     {
-        if (_limb.body == null) return;
-        if (IsClientSide)
-        {
-            OrganRepairSync.RequestRepair(_limb, _liver);
-            return;
-        }
-        OrganFunctionState.Get(_limb.body).Repair(_liver);
-    }
+        RepairMode.Bleed => SurgeryCost.CanStartBleed(_item, _isCms),
+        RepairMode.Fracture => SurgeryCost.CanAfford(_item, SurgeryCost.RequiredFracture()),
+        _ => SurgeryCost.CanAfford(_item, SurgeryCost.RequiredOrgan(_isCms)),
+    };
 
-    private void ConsumeMedicine()
+    /// <summary>
+    /// 该器官的修复次数是否已经用尽（上限疲劳 75 / 60 / 40，第 4 次起拒绝）。
+    /// 读的是主机复制过来的状态，客户端与主机判定一致。
+    /// </summary>
+    private bool RepairLimitReached(out int used, out int limit)
     {
-        // 修复药由治疗者提供，从治疗者背包消耗（多人时目标可能是他人）。
-        // v0.6：耐久是主机权威，客机本地 SetCondition 会被覆盖回满，改为经同步扣减。
-        var healer = PlayerCamera.main?.body ?? _limb.body;
-        if (healer == null) return;
-        string id = _liver ? OrganSupportItems.LiverSurgeryId : OrganSupportItems.KidneySurgeryId;
-        if (!healer.FindByIdThorough(id, out var med) || med == null) return;
-        SurgerySideEffectSync.ConsumeCondition(med, med.condition, "medicine");
+        used = 0;
+        limit = Core.Effects.OrganMath.MaxOrganRepairs;
+        if (_limb?.body == null) return false;
+        var state = OrganFunctionState.Read(_limb.body);
+        if (state == null) return false;
+        used = Core.Effects.OrganMath.Repairs(state, _liver);
+        return Core.Effects.OrganMath.CheckRepair(state, _liver) ==
+               Core.Effects.RepairResult.Exhausted;
     }
 
     private void DeductDurability(float amount)
@@ -1583,22 +1868,49 @@ internal sealed class OrganRepairMinigame : Minigame
     }
 
     private string _guideKey = "organRepair.guide.cut";
+    private object[]? _guideArgs;
     private bool _guideApplied;
 
-    private void SetGuide(string key)
+    private void SetGuide(string key) => SetGuide(key, null);
+
+    private void SetGuide(string key, object[]? args)
     {
         _guideKey = key;
+        _guideArgs = args;
         ApplyGuide();
     }
 
     private void ApplyGuide()
     {
-        try { Minigame.game.guideText.text = I18n.Tr(_guideKey); } catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
+        try
+        {
+            Minigame.game.guideText.text = _guideArgs != null && _guideArgs.Length > 0
+                ? I18n.TrFmt(_guideKey, _guideArgs)
+                : I18n.Tr(_guideKey);
+        }
+        catch (System.Exception ex) { Plugin.Log.LogWarning($"[Medical] ignored: {ex.Message}"); }
     }
 
-    private void Alert(string key)
+    /// <summary>静态协程里的提示：注射阶段本对象已经不在运行，只能直接喊话。</summary>
+    private static void AbortAlert(string key)
     {
-        PlayerCamera.main?.DoAlert(I18n.Tr(key), true);
+        try
+        {
+            PlayerCamera.main?.DoAlert(I18n.Tr(key), true);
+        }
+        catch (System.Exception ex)
+        {
+            Plugin.Log.LogWarning($"[OrganRepair] alert '{key}' failed: {ex.Message}");
+        }
+    }
+
+    private void Alert(string key) => Alert(key, null);
+
+    /// <summary>带参数的提示（例如「已修复 3/3 次」）。</summary>
+    private void Alert(string key, object[]? args)
+    {
+        string text = args != null && args.Length > 0 ? I18n.TrFmt(key, args) : I18n.Tr(key);
+        PlayerCamera.main?.DoAlert(text, true);
     }
 
     private static Sprite? _white;

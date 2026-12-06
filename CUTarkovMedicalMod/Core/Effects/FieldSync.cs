@@ -32,6 +32,8 @@ public static class FieldSync
     {
         "miscShakeIntensity", "fibrillationForced", "blockedBleeding",
         "specialCrying", "eyePanicTime",
+        // 由 immunity 经原版曲线派生的本地字段：主机写 immunity 后客户端会自行重算，不参与 HealthSync。
+        "curImmunityMult",
         // Limb
         "skinHealAmount",
     };

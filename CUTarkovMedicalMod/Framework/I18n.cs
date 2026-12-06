@@ -57,6 +57,16 @@ public static class I18n
     }
 
     /// <summary>
+    /// 翻译键是否存在。Tr 找不到时返回 key 本身，不能用返回值判断存在性——
+    /// MedicalLocalization.Refresh 就因为这点把物品描述覆盖成了 "hepatic_support.desc" 字面量（实机反馈 2026-12-06）。
+    /// </summary>
+    public static bool Has(string key)
+    {
+        EnsureLoaded();
+        return _translations.ContainsKey(key);
+    }
+
+    /// <summary>
     /// 带格式化参数的翻译查找。翻译文本中使用 {0}、{1} 占位符。
     /// </summary>
     public static string TrFmt(string key, params object[] args)
