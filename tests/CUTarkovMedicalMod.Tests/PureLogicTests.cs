@@ -136,12 +136,12 @@ internal static class PureLogicTests
             Check.Close(0f, o.KidneySupport, 0.001f, "肾支持计时清零");
             Check.Close(0f, o.StaminaPenalty, 0.001f, "术后虚弱清零");
 
-            // 修过 2 次的器官：heal 只能回到该上限，且不重置修复次数（不能被用来绕过上限疲劳）
+            // heal 是调试指令（cheat）：修复次数一并清零，不受 75/60/40 上限疲劳限制
             var repaired = new OrganData { LiverIntegrity = 5f, LiverLoad = 80f, LiverRepairs = 2 };
             OrganMath.Heal(repaired);
-            Check.Close(60f, repaired.LiverIntegrity, 0.001f, "修过 2 次的肝只能回到 60");
+            Check.Close(100f, repaired.LiverIntegrity, 0.001f, "修复次数清零后肝完好度回到 100");
             Check.Close(0f, repaired.LiverLoad, 0.001f, "负担清零");
-            Check.True(repaired.LiverRepairs == 2, "修复次数保留");
+            Check.True(repaired.LiverRepairs == 0, "修复次数清零");
         });
     }
 

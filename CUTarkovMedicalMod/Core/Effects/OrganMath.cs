@@ -233,15 +233,18 @@ public static class OrganMath
     }
 
     /// <summary>
-    /// 完全治疗：把肝肾状态恢复到该器官当前的修复上限（没修过是 100，修过 n 次是 75 / 60 / 40），
-    /// 负担清零、支持剂计时清零、术后虚弱清零。
+    /// 完全治疗：肝肾完好度回到 100、负担清零、支持剂计时清零、术后虚弱清零，
+    /// **修复次数也清零**。
     ///
-    /// 修复次数本身**不**清零：那是设计上的硬约束（同一器官最多修 3 次），
-    /// heal 不能被用来绕过它 —— 否则「heal 一下再修一次」就成了无限续命。
-    /// 用药窗口（Recent）也不清：那是重复用药的判定历史，不是伤病。
+    /// heal 走的是原版控制台的调试指令（cheat），语义是「完全恢复」：
+    /// 不应该被「同一器官最多修 3 次」这个面向正常游玩的约束挡住。
+    /// 用药窗口（Recent）不清：那是重复用药的判定历史，不是伤病。
     /// </summary>
     public static void Heal(OrganData o)
     {
+        // 先清零修复次数，IntegrityCap 才会回到 100（上限疲劳 75/60/40 随之解除）。
+        o.LiverRepairs = 0;
+        o.KidneyRepairs = 0;
         o.LiverIntegrity = Clamp(IntegrityCap(o, true), 0f, 100f);
         o.KidneyIntegrity = Clamp(IntegrityCap(o, false), 0f, 100f);
         o.LiverLoad = 0f;

@@ -735,7 +735,8 @@ internal static class SourceRules
             // 肝肾状态在 MedicalBodyState.Organs 里，原版完全不知道 → 必须补一个补丁。
             var math = SourceIndex.CodeOnly(src.Read("Core/Effects/OrganMath.cs"));
             Check.Contains(math, "public static void Heal(OrganData o)", "完全治疗的纯函数");
-            Check.DoesNotContain(math, "o.LiverRepairs = 0", "heal 不能清零修复次数（上限疲劳是硬约束）");
+            Check.Contains(math, "o.LiverRepairs = 0", "heal 是调试指令：修复次数一并清零");
+            Check.Contains(math, "o.KidneyRepairs = 0", "heal 是调试指令：修复次数一并清零");
 
             var patch = SourceIndex.CodeOnly(src.Read("Runtime/Simulation/OrganHealPatch.cs"));
             Check.Contains(patch, "[HarmonyPatch(typeof(Body), \"Heal\")]", "补丁挂在原版 Body.Heal");
