@@ -12,10 +12,7 @@
 
 **v0.6.5**：器官负担与免疫修正、止血按针计费、多处伤口依次缝合、手术包耐久重做。说明见 [Release/CHANGELOG_v0.6.5.md](Release/CHANGELOG_v0.6.5.md)。
 
-**v0.6.0 分层重写**：模拟只在主机、表现只画本机、物品全部是数据定义，删除 38 个物品系统文件。说明见 [docs/ARCHITECTURE_V2.md](docs/ARCHITECTURE_V2.md)、[docs/REWRITE_PLAN_V0.6.md](docs/REWRITE_PLAN_V0.6.md) 与 [Release/CHANGELOG_v0.6.0.md](Release/CHANGELOG_v0.6.0.md)。
-
 **v0.5.0 架构变化（完整说明见 [docs/REFACTOR_PLAN.md](docs/REFACTOR_PLAN.md) 与 [Release/CHANGELOG_v0.5.0.md](Release/CHANGELOG_v0.5.0.md)）：**
-
 | 旧实现 | v0.5.0 |
 |--------|--------|
 | 8~11 份平行物品 ID 清单 + 38 份复制粘贴注册样板 | `Core/MedicalItemSpec.cs` 单一物品定义源（42 项）+ `[MedicalUse]` / `[MedicalLiquid]` / `[MedicalEffect]` 特性扫描 |
