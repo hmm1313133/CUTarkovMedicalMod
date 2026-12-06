@@ -2,11 +2,11 @@
 
 **目标环境**：Casualties: Unknown v1.0.2 / CUCoreLib 1.1 / Together-CasualtiesMP 5.5.5 / HarmonyX 2.9
 
-**验证方式**：Release 构建 0 错误 0 警告；本地测试 167 条全绿（数值核对、结构性断言、纯逻辑）。
+**验证方式**：Release 构建 0 错误 0 警告；本地测试 169 条全绿（数值核对、结构性断言、纯逻辑）。
 联机行为仍需要双端日志确认。
 
-**对比上个版本**：v0.6.0（commit `fe1a03b`）。本次 36 个文件改动（+2235 / −529），另新增 7 个文件
-（`.cs` 3 个：`BleedSuturePlan.cs` / `ImmunityModifiers.cs` / `PeriodicChecks.cs`；贴图 4 张）。
+**对比上个版本**：v0.6.0（commit `fe1a03b`）。本次共 50 个文件改动（+2771 / −537），其中新增 9 个文件：
+`.cs` 4 个（`BleedSuturePlan.cs` / `ImmunityModifiers.cs` / `PeriodicChecks.cs` / `OrganHealPatch.cs`）、贴图 4 张、CHANGELOG 1 份。
 
 ---
 
